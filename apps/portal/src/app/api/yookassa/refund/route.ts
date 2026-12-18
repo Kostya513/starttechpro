@@ -20,6 +20,15 @@ type Payment = {
   metadata: Record<string, unknown> | null
 }
 
+type ProviderRefund = {
+  id: string
+  payment_id: string
+  status: string
+  amount: { value: string | number; currency: string }
+  metadata?: Record<string, unknown>
+  cancellation_details?: { reason?: string }
+}
+
 type RefundIntent = {
   id: string
   payment_id: string
@@ -31,6 +40,7 @@ type RefundIntent = {
   status: string
   provider_status: string | null
   failure_reason: string | null
+  reason: string | null
   created_at: string
 }
 
@@ -42,7 +52,7 @@ function getIdempotencyKey(request: Request, body: Record<string, unknown>): str
   return isValidPaymentIdempotencyKey(candidate) ? candidate : null
 }
 
-function matchesRefund(refund: Record<string, any>, intent: RefundIntent, payment: Payment): boolean {
+function matchesRefund(refund: ProviderRefund, intent: RefundIntent, payment: Payment): boolean {
   return refund.id === (intent.yookassa_refund_id || refund.id) &&
     refund.payment_id === payment.yookassa_id &&
     parseYooKassaAmount(refund.amount?.value) === intent.amount &&
@@ -170,7 +180,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: intent.failure_reason || "Этот возврат отменён. Для новой попытки используйте новый ключ." }, { status: 409 })
     }
 
-    let refund: Record<string, any>
+    let refund: ProviderRefund
     if (intent.yookassa_refund_id) {
       const existingResponse = await fetch(
         "https://api.yookassa.ru/v3/refunds/" + encodeURIComponent(intent.yookassa_refund_id),
@@ -180,7 +190,7 @@ export async function POST(request: Request) {
         console.error("[YooKassa refund] Could not retrieve linked refund:", intent.yookassa_refund_id, existingResponse.status)
         return NextResponse.json({ error: "Не удалось проверить существующий возврат. Повторите позже с тем же ключом." }, { status: 502 })
       }
-      refund = await existingResponse.json()
+      refund = await existingResponse.json() as ProviderRefund
     } else {
       const intentCreatedAt = Date.parse(intent.created_at)
       if (!Number.isFinite(intentCreatedAt) || Date.now() - intentCreatedAt >= 23 * 60 * 60 * 1000) {
@@ -225,7 +235,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Провайдер отклонил возврат" }, { status: 502 })
       }
 
-      refund = await providerResponse.json()
+      refund = await providerResponse.json() as ProviderRefund
     }
 
     if (!matchesRefund(refund, intent, payment)) {

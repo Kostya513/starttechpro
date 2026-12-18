@@ -118,9 +118,15 @@ BEGIN
         NEW.block_reason := 'Задолженность по возврату платежа';
       END IF;
     ELSIF OLD.block_reason = 'Задолженность по возврату платежа' THEN
-      NEW.is_blocked := false;
-      NEW.blocked_at := NULL;
-      NEW.block_reason := NULL;
+      IF NEW.balance = 0 THEN
+        NEW.is_blocked := true;
+        NEW.blocked_at := COALESCE(NEW.blocked_at, now());
+        NEW.block_reason := 'Нулевой баланс';
+      ELSE
+        NEW.is_blocked := false;
+        NEW.blocked_at := NULL;
+        NEW.block_reason := NULL;
+      END IF;
     END IF;
   END IF;
 
@@ -206,7 +212,7 @@ BEGIN
 
   v_payment_type := COALESCE(v_payment.metadata ->> 'payment_type', '');
   IF v_payment.status <> 'completed'
-     OR v_payment.provider_status <> 'succeeded'
+     OR v_payment.provider_status IS DISTINCT FROM 'succeeded'
      OR v_payment.yookassa_id IS NULL
      OR v_payment.currency <> 'RUB'
      OR v_payment_type NOT IN ('wallet_topup', 'subscription') THEN
@@ -311,7 +317,7 @@ BEGIN
   END IF;
 
   IF v_refund.status <> 'pending'
-     OR v_refund.yookassa_refund_id <> p_yookassa_refund_id
+     OR v_refund.yookassa_refund_id IS DISTINCT FROM p_yookassa_refund_id
      OR v_refund.amount <> p_amount
      OR v_refund.currency <> p_currency THEN
     RAISE EXCEPTION 'Refund data mismatch or refund is not pending';
@@ -323,7 +329,7 @@ BEGIN
   FOR UPDATE;
 
   IF NOT FOUND
-     OR v_payment.yookassa_id <> p_provider_payment_id
+     OR v_payment.yookassa_id IS DISTINCT FROM p_provider_payment_id
      OR v_payment.currency <> p_currency
      OR v_payment.status NOT IN ('completed', 'refunded')
      OR v_payment.provider_status <> 'succeeded'

@@ -18,6 +18,25 @@ const PAYMENT_EVENTS = ["payment.succeeded", "payment.canceled", "payment.waitin
 
 const REFUND_EVENTS = ["refund.succeeded", "refund.canceled"]
 
+type ProviderRefund = {
+  id: string
+  payment_id: string
+  status: string
+  amount: { value: string | number; currency: string }
+  metadata?: Record<string, unknown>
+  cancellation_details?: { reason?: string }
+}
+
+type RefundIntentRecord = {
+  id: string
+  payment_id: string
+  yookassa_refund_id: string | null
+  amount: number
+  currency: string
+  status: string
+  metadata: Record<string, unknown> | null
+}
+
 async function handleRefundNotification(refundId: string, auth: string) {
   const providerResponse = await fetch("https://api.yookassa.ru/v3/refunds/" + encodeURIComponent(refundId), {
     headers: { Authorization: "Basic " + auth },
@@ -28,13 +47,13 @@ async function handleRefundNotification(refundId: string, auth: string) {
     return NextResponse.json({ error: "Refund verification failed" }, { status: 502 })
   }
 
-  const refund = await providerResponse.json()
+  const refund = await providerResponse.json() as ProviderRefund
   if (refund.id !== refundId) return NextResponse.json({ error: "Refund ID mismatch" }, { status: 400 })
 
   const providerAmount = parseYooKassaAmount(refund.amount?.value)
   const service = createServiceClient()
   const refundSelect = "id,payment_id,yookassa_refund_id,amount,currency,status,metadata"
-  let intent: Record<string, any> | null = null
+  let intent: RefundIntentRecord | null = null
 
   const { data: byProviderId, error: lookupError } = await service
     .from("payment_refunds")
@@ -46,7 +65,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     console.error("[YooKassa webhook] Refund lookup failed:", lookupError)
     return NextResponse.json({ error: "Refund lookup failed" }, { status: 500 })
   }
-  intent = byProviderId
+  intent = byProviderId as RefundIntentRecord | null
 
   if (!intent && typeof refund.metadata?.refund_intent_id === "string" &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(refund.metadata.refund_intent_id)) {
@@ -60,7 +79,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
       console.error("[YooKassa webhook] Refund intent recovery lookup failed:", recoveryError)
       return NextResponse.json({ error: "Refund recovery lookup failed" }, { status: 500 })
     }
-    intent = recovered
+    intent = recovered as RefundIntentRecord | null
   }
 
   if (!intent) {
