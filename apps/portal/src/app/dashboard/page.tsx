@@ -160,7 +160,7 @@ export default function DashboardPage() {
             <span className="shimmer-text">{userName}</span>
           </h1>
           <p className="text-[#FAFAFA]/70 mt-2">
-            {user?.email} — Управляйте своими проектами и следите за прогрессом
+            {user?.email} — Просматривайте записи проектов и связывайтесь с командой
           </p>
         </div>
 
