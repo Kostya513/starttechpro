@@ -118,8 +118,7 @@ BEGIN
   SELECT * INTO v_existing
     FROM public.project_version_creation_receipts AS receipt
    WHERE receipt.project_id = p_project_id
-     AND receipt.idempotency_key = p_idempotency_key
-   FOR UPDATE;
+     AND receipt.idempotency_key = p_idempotency_key;
 
   IF FOUND THEN
     IF v_existing.request_payload IS DISTINCT FROM v_request_payload THEN
