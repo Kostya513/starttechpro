@@ -126,7 +126,7 @@ CREATE INDEX financial_obligation_items_source_idx
 CREATE TABLE public.financial_obligation_adjustments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   obligation_id uuid NOT NULL REFERENCES public.financial_obligations(id) ON DELETE RESTRICT,
-  adjustment_key text NOT NULL,
+  adjustment_key text NOT NULL CHECK (length(btrim(adjustment_key)) BETWEEN 1 AND 200),
   adjustment_type text NOT NULL CHECK (adjustment_type IN ('increase','decrease','compensating_obligation')),
   amount_minor bigint NOT NULL CHECK (amount_minor > 0),
   currency text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
@@ -140,7 +140,7 @@ CREATE TABLE public.financial_obligation_adjustments (
 CREATE TABLE public.financial_obligation_settlements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   obligation_id uuid NOT NULL REFERENCES public.financial_obligations(id) ON DELETE RESTRICT,
-  settlement_key text NOT NULL,
+  settlement_key text NOT NULL CHECK (length(btrim(settlement_key)) BETWEEN 1 AND 200),
   settlement_method text NOT NULL CHECK (settlement_method IN ('wallet_debit','wallet_credit','provider_payment','external_manual')),
   amount_minor bigint NOT NULL CHECK (amount_minor > 0),
   currency text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
