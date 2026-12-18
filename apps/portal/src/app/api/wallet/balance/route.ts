@@ -34,6 +34,7 @@ export async function GET() {
 
         return NextResponse.json({
           balance: newWallet.balance,
+          refundDebt: newWallet.refund_debt,
           subscriptionTier: newWallet.subscription_tier,
           nextBillingDate: newWallet.subscription_next_billing_date,
           isBlocked: newWallet.is_blocked,
@@ -47,6 +48,7 @@ export async function GET() {
 
     return NextResponse.json({
       balance: wallet.balance,
+      refundDebt: wallet.refund_debt,
       subscriptionTier: wallet.subscription_tier,
       nextBillingDate: wallet.subscription_next_billing_date,
       isBlocked: wallet.is_blocked,

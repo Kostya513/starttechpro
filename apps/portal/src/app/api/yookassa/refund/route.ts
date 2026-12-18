@@ -53,7 +53,7 @@ function getIdempotencyKey(request: Request, body: Record<string, unknown>): str
 }
 
 function matchesRefund(refund: ProviderRefund, intent: RefundIntent, payment: Payment): boolean {
-  return refund.id === (intent.yookassa_refund_id || refund.id) &&
+  return intent.payment_id === payment.id && refund.id === (intent.yookassa_refund_id || refund.id) &&
     refund.payment_id === payment.yookassa_id &&
     parseYooKassaAmount(refund.amount?.value) === intent.amount &&
     refund.amount?.currency === intent.currency &&
@@ -126,6 +126,29 @@ export async function POST(request: Request) {
     if (!stored) return NextResponse.json({ error: "Платёж не найден" }, { status: 404 })
 
     const payment = stored as Payment
+    const { data: existingIntent, error: existingIntentError } = await service
+      .from("payment_refunds")
+      .select("amount,status,yookassa_refund_id")
+      .eq("payment_id", payment.id)
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle()
+
+    if (existingIntentError) {
+      console.error("[YooKassa refund] Existing refund intent lookup failed:", existingIntentError)
+      return NextResponse.json({ error: "Не удалось проверить повторный запрос на возврат" }, { status: 503 })
+    }
+
+    if (payment.status === "refunded") {
+      if (existingIntent?.status === "succeeded") {
+        return NextResponse.json({
+          refundId: existingIntent.yookassa_refund_id,
+          status: "succeeded",
+          alreadyProcessed: true,
+        })
+      }
+      return NextResponse.json({ error: "Платёж уже полностью возвращён" }, { status: 409 })
+    }
+
     if (
       payment.status !== "completed" ||
       payment.provider_status !== "succeeded" ||
@@ -150,18 +173,6 @@ export async function POST(request: Request) {
     const providerRefunded = providerPayment.refunded_amount?.value === undefined
       ? 0
       : parseYooKassaAmount(providerPayment.refunded_amount.value)
-
-    const { data: existingIntent, error: existingIntentError } = await service
-      .from("payment_refunds")
-      .select("amount,status")
-      .eq("payment_id", payment.id)
-      .eq("idempotency_key", idempotencyKey)
-      .maybeSingle()
-
-    if (existingIntentError) {
-      console.error("[YooKassa refund] Existing refund intent lookup failed:", existingIntentError)
-      return NextResponse.json({ error: "Не удалось проверить повторный запрос на возврат" }, { status: 503 })
-    }
 
     const samePendingIntent = !!existingIntent &&
       existingIntent.amount === amount &&

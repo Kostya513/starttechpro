@@ -14,6 +14,30 @@ ALTER TABLE public.subscriptions
   ADD COLUMN IF NOT EXISTS last_payment_id uuid
   REFERENCES public.payments(id) ON DELETE SET NULL;
 
+-- Existing completed payments were settled only after the payment webhook had
+-- retrieved and verified the canonical succeeded object. Preserve that evidence
+-- when introducing the explicit provider_status column.
+UPDATE public.payments
+SET provider_status = 'succeeded'
+WHERE status = 'completed'
+  AND provider_status IS NULL;
+
+-- Link legacy active subscriptions to their latest matching completed payment.
+WITH latest_paid_subscription AS (
+  SELECT DISTINCT ON (user_id)
+    id, user_id, plan_id
+  FROM public.payments
+  WHERE status = 'completed'
+    AND metadata ->> 'payment_type' = 'subscription'
+  ORDER BY user_id, created_at DESC, id DESC
+)
+UPDATE public.subscriptions AS subscription
+SET last_payment_id = latest.id
+FROM latest_paid_subscription AS latest
+WHERE subscription.user_id = latest.user_id
+  AND subscription.plan_id = latest.plan_id
+  AND subscription.last_payment_id IS NULL;
+
 CREATE TABLE IF NOT EXISTS public.payment_refunds (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   payment_id uuid NOT NULL REFERENCES public.payments(id) ON DELETE RESTRICT,
@@ -172,6 +196,46 @@ CREATE TRIGGER sync_credit_ledger_balance_after_insert
   FOR EACH ROW EXECUTE FUNCTION public.sync_credit_ledger_balance_after();
 
 REVOKE ALL ON FUNCTION public.sync_credit_ledger_balance_after() FROM PUBLIC, anon, authenticated;
+
+-- Make the debt offset visible in the financial history as a separate debit.
+-- This keeps gross credits and debt repayment auditable instead of silently
+-- reducing the wallet increase.
+CREATE OR REPLACE FUNCTION public.record_refund_debt_repayment()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $
+BEGIN
+  IF NEW.refund_debt < OLD.refund_debt THEN
+    INSERT INTO public.wallet_transactions (
+      user_id, type, amount, currency, balance_after, description, metadata, created_at
+    ) VALUES (
+      NEW.user_id,
+      'refund',
+      OLD.refund_debt - NEW.refund_debt,
+      'RUB',
+      NEW.balance,
+      'Погашение задолженности по возврату платежа',
+      jsonb_build_object(
+        'refund_debt_repayment', true,
+        'debt_before', OLD.refund_debt,
+        'debt_after', NEW.refund_debt
+      ),
+      clock_timestamp()
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS record_refund_debt_repayment_after_wallet_update ON public.user_wallets;
+CREATE TRIGGER record_refund_debt_repayment_after_wallet_update
+  AFTER UPDATE ON public.user_wallets
+  FOR EACH ROW EXECUTE FUNCTION public.record_refund_debt_repayment();
+
+REVOKE ALL ON FUNCTION public.record_refund_debt_repayment() FROM PUBLIC, anon, authenticated;
 
 -- Create or return a reserved refund intent under a lock on the original payment.
 -- Pending refunds count against the refundable remainder to prevent concurrent

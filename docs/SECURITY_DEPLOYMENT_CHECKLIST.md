@@ -20,7 +20,7 @@ This checklist is mandatory before deploying the P0 hardening branch.
 
 ## Database migration
 
-Apply migrations `008_security_payment_hardening.sql` through `012_payment_intent_idempotency.sql` in order to the intended Supabase project using the normal migration/release process.
+Apply migrations `008_security_payment_hardening.sql` through `013_yookassa_refund_lifecycle.sql` in order to the intended Supabase project using the normal migration/release process.
 
 Migrations 008–011:
 - remove the authenticated user's direct UPDATE policy on `user_wallets`;
@@ -28,6 +28,7 @@ Migrations 008–011:
 - prevents authenticated users from editing consent evidence fields;
 - add service-role-only atomic and idempotent wallet debit/credit and payment settlement functions;
 - persist payment intents before YooKassa calls, enforce stable per-user/provider idempotency keys, and support webhook recovery when provider linkage persistence fails;
+- reserve full/partial refunds idempotently, verify canonical refund objects, reverse wallet and partner ledger entries, revoke only the refunded subscription period, and track wallet refund debt when funds have already been spent;
 - add stable partner codes and server-side referral attribution on signup;
 - ensure welcome notifications can be triggered only once per account;
 - rate-limit public contact intake using a keyed IP hash without storing raw IP addresses.

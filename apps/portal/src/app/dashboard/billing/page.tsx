@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase"
 
 interface WalletData {
   balance: number
+  refundDebt: number
   subscriptionTier: string
   nextBillingDate: string | null
   isBlocked: boolean
@@ -108,6 +109,12 @@ export default function BillingPage() {
           </div>
         )}
         {loadError && <div className="mb-6 rounded-lg border border-red-500/30 bg-red-500/5 p-4 text-sm text-red-300">{loadError}</div>}
+        {(wallet?.refundDebt ?? 0) > 0 && (
+          <div className="mb-6 rounded-lg border border-yellow-500/30 bg-yellow-500/5 p-4 text-sm text-yellow-200">
+            По результатам возврата платежа сформировалась задолженность {((wallet?.refundDebt || 0) / 100).toLocaleString("ru-RU")} ₽.
+            Будущие поступления будут автоматически направляться на её погашение; расходование средств кошелька ограничено до полного погашения.
+          </div>
+        )}
 
         <section className="glass rounded-xl p-6 neon-border">
           <div className="text-sm text-white/60">Баланс кошелька</div>
