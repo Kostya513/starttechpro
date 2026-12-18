@@ -1,8 +1,85 @@
-import { describe, expect, it } from "vitest"
-import { compareCommits, getABTestRecommendation } from "../live-editor"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { compareCommits, createCommit, getABTestRecommendation } from "../live-editor"
 import type { EditCommit } from "../live-editor"
+import { createServiceClient } from "../supabase"
+
+vi.mock("../supabase", () => ({
+  createServiceClient: vi.fn(),
+}))
 
 describe("LiveEditor", () => {
+  beforeEach(() => {
+    vi.mocked(createServiceClient).mockReset()
+  })
+
+  describe("createCommit version allocation", () => {
+    const params = {
+      projectId: "11111111-1111-4111-8111-111111111111",
+      title: "Test version",
+      description: "Version allocation regression",
+      files: [],
+      ragContext: { userRequest: "test", aiRationale: "test", relevantHistory: [] },
+    }
+
+    it("fails closed when the version RPC returns an error", async () => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "permission denied" },
+      })
+      const insert = vi.fn()
+      vi.mocked(createServiceClient).mockReturnValue({
+        rpc,
+        from: vi.fn(() => ({ insert })),
+      } as never)
+
+      await expect(createCommit(params)).rejects.toThrow("RPC get_next_version_number returned an error")
+      expect(rpc).toHaveBeenCalledWith("get_next_version_number", { p_project_id: params.projectId })
+      expect(insert).not.toHaveBeenCalled()
+    })
+
+    it("fails closed when the version RPC returns null or an invalid number", async () => {
+      for (const invalidValue of [null, 0, -1, 1.5, Number.NaN, "2"]) {
+        const rpc = vi.fn().mockResolvedValue({ data: invalidValue, error: null })
+        const insert = vi.fn()
+        vi.mocked(createServiceClient).mockReturnValue({
+          rpc,
+          from: vi.fn(() => ({ insert })),
+        } as never)
+
+        await expect(createCommit(params)).rejects.toThrow("RPC get_next_version_number returned an invalid version number")
+        expect(insert).not.toHaveBeenCalled()
+      }
+    })
+
+    it("uses a valid allocated version number for the insert", async () => {
+      const rpc = vi.fn().mockResolvedValue({ data: 7, error: null })
+      const row = {
+        id: "version-7",
+        project_id: params.projectId,
+        parent_version_id: null,
+        branch: "main",
+        author: "user",
+        created_at: "2026-12-18T00:00:00.000Z",
+        title: params.title,
+        description: params.description,
+        files: [],
+        rag_context: params.ragContext,
+        status: "draft",
+      }
+      const single = vi.fn().mockResolvedValue({ data: row, error: null })
+      const select = vi.fn(() => ({ single }))
+      const insert = vi.fn(() => ({ select }))
+      vi.mocked(createServiceClient).mockReturnValue({
+        rpc,
+        from: vi.fn(() => ({ insert })),
+      } as never)
+
+      const result = await createCommit(params)
+
+      expect(result.id).toBe("version-7")
+      expect(insert).toHaveBeenCalledWith(expect.objectContaining({ version_number: 7 }))
+    })
+  })
   const baseCommit: EditCommit = {
     id: "1",
     projectId: "proj_123",
