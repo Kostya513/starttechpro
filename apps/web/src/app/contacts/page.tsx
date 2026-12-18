@@ -9,6 +9,7 @@ export default function ContactsPage() {
   const [phone, setPhone] = useState("")
   const [message, setMessage] = useState("")
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false)
+  const [website, setWebsite] = useState("")
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState("")
@@ -43,7 +44,7 @@ export default function ContactsPage() {
       const response = await fetch("/api/contacts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, phone: phone || undefined, message, acceptedPrivacy: true, privacyVersion: "2026-12-18" }),
+        body: JSON.stringify({ name, email, phone: phone || undefined, message, acceptedPrivacy: true, privacyVersion: "2026-12-18", website }),
       })
 
       if (!response.ok) {
@@ -57,6 +58,7 @@ export default function ContactsPage() {
       setPhone("")
       setMessage("")
       setAcceptedPrivacy(false)
+      setWebsite("")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка отправки сообщения")
     }
@@ -150,6 +152,10 @@ export default function ContactsPage() {
                       placeholder="Опишите вашу задачу..."
                       className="bg-white/5 border border-violet-500/20 rounded-xl px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-violet-500/50 resize-none font-inter"
                     />
+                  </div>
+                  <div aria-hidden="true" className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden">
+                    <label htmlFor="company-website">Company website</label>
+                    <input id="company-website" name="companyWebsite" type="text" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
                   </div>
                   <label className="flex items-start gap-3 text-xs leading-relaxed text-gray-400">
                     <input
