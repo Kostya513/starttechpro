@@ -41,7 +41,6 @@ export default function RegisterPage() {
 
     setLoading(true)
 
-    const consentTimestamp = new Date().toISOString()
     const { data: authData, error: authError } = await supabase.auth.signUp({
       email,
       password,
@@ -52,7 +51,6 @@ export default function RegisterPage() {
           accepted_privacy: true,
           accepted_newsletter: acceptedNewsletter,
           consent_version: "2026-12-18",
-          consent_recorded_at: consentTimestamp,
         },
       },
     })
