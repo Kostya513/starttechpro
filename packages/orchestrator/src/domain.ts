@@ -72,9 +72,7 @@ function getDomainApi(): IDomainApi {
   if (!domainApiInstance) {
     const env = getCurrentEnvironment()
     if (env === "production") {
-      // В production: создаём реальную реализацию (будет добавлена позже)
-      // domainApiInstance = new ProductionDomainApi()
-      logger.warn("Domain", "init", "Production Domain API не реализован, используется mock")
+      throw new Error("Production Domain API is not configured. Mock domain operations are disabled.")
     }
     domainApiInstance = createMockDomainApi()
   }
