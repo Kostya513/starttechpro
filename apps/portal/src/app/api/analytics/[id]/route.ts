@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { createServerSupabase } from "@/lib/supabase"
+import { createServerSupabase } from "@/lib/supabase-server"
 
 /**
  * GET /api/analytics/[projectId]?period=7d|30d|90d
