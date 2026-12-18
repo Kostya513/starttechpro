@@ -71,8 +71,8 @@ let domainApiInstance: IDomainApi | null = null
 function getDomainApi(): IDomainApi {
   if (!domainApiInstance) {
     const env = getCurrentEnvironment()
-    if (env === "production") {
-      throw new Error("Production Domain API is not configured. Mock domain operations are disabled.")
+    if (env === "production" || process.env.ALLOW_MOCK_PROVISIONING !== "true") {
+      throw new Error("Domain API is unavailable. Real production adapters are not configured; local mocks require ALLOW_MOCK_PROVISIONING=true.")
     }
     domainApiInstance = createMockDomainApi()
   }
