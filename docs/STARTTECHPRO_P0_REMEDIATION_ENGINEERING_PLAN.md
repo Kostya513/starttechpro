@@ -795,3 +795,49 @@ No migration, runtime behavior, RLS policy or production data was changed. No li
 ### Next engineering action
 
 Conduct an application-level data-flow inventory: identify every code path that writes to JSONB/free-text/URL fields, all logs and telemetry sinks, file/object storage and external provider records. Then reconcile that inventory with the data classes and design the shared Principal-to-Account ownership model. Do not implement purge or account closure before policy approval and live-catalog verification.
+
+
+---
+
+## 18. WP-09 application data-flow and logging audit
+
+**Audit document:** `docs/STARTTECHPRO_APPLICATION_DATA_FLOW_AND_LOGGING_AUDIT.md`  
+**Audited source HEAD:** `f400a4bdb92bc334cbc852e62bfb56baba77ba27`  
+**Audit document commit:** `76b9371199a01919b39606502ee099861d9eca1c`
+
+### Scope completed
+
+- Traced the public contact intake route and its database-backed keyed-IP-hash rate limiter.
+- Traced customer support ticket creation and retrieval.
+- Traced analytics event writes, project/platform analytics reads and admin analytics.
+- Inspected admin agent, audit, task and user API projections.
+- Traced welcome delivery through the database idempotency record, SendPulse HTTP email API and Telegram Bot API.
+- Inspected YooKassa payment creation, refund, webhook and wallet top-up paths for persisted provider evidence and logging behavior.
+- Inspected project/list/live-editor/provisioning paths and the orchestrator logger.
+
+### Confirmed source-level findings
+
+1. Welcome Telegram notification template includes new user's name and email; the email service sends recipient address and HTML content to SendPulse.
+2. Email/Telegram helpers log full provider response text on failure and return raw response bodies to callers.
+3. Payment/refund handlers log provider IDs and response detail in selected error paths; financial records should retain canonical provider evidence while application logs should not duplicate raw payloads.
+4. Admin agent API returns execution input/output; audit API returns details, IP and user-agent; task and support endpoints expose free text.
+5. Analytics `trackEvent` accepts arbitrary metadata and session ID; admin analytics derives path/source from metadata without a central allowlist in the inspected helper.
+6. Contact intake writes a client-asserted privacy boolean and version with a server timestamp; this is not equivalent to the immutable approved-document evidence in migration 018.
+7. Contact intake trusts the first `x-forwarded-for` item unless the deployment proxy contract guarantees normalization.
+8. The email helper comment says Yandex SMTP, while the implementation calls SendPulse's HTTP API. Actual vendor/account configuration remains unverified.
+9. Sentry/DataDog/ELK are comments/TODOs in the orchestrator logger; no active integration was established by this audit.
+
+### WP-09 disposition
+
+**Repository application data-flow audit: complete for the inspected source paths.** It is a code-level trace, not proof of production provider use, actual transmissions or vendor contractual status. No code, database, provider configuration or external service was changed.
+
+### Next engineering action — WP-10
+
+Implement low-risk logging and outbound notification minimization with regression tests:
+- replace raw SendPulse/Telegram error bodies with bounded safe error categories and correlation IDs;
+- stop returning raw provider error bodies from helper functions;
+- remove name/email from the default Telegram welcome notification (send a non-identifying event summary);
+- remove raw provider response detail and direct personal identifiers from payment/refund application logs while preserving canonical financial records and correlation identifiers;
+- verify no secrets, recipient identifiers or provider response bodies appear in captured logs.
+
+Do not alter financial ledger semantics, provider idempotency, refund state transitions or external notification activation. Verify all callers and tests before changing helper contracts.
