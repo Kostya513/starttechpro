@@ -88,18 +88,18 @@ function createProjectSlug(projectName: string): string {
   return slug || "project"
 }
 
-function generateBranchName(userId: string, projectName: string, projectId: string): string {
+export function generateBranchName(userId: string, projectName: string, projectId: string): string {
   const userSuffix = userId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8)
   const projectSuffix = projectId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8)
   return `user-${userSuffix}-${createProjectSlug(projectName)}-${projectSuffix}`
 }
 
-function generateSubdomain(projectName: string, projectId: string): string {
+export function generateSubdomain(projectName: string, projectId: string): string {
   const projectSuffix = projectId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8)
   return `${createProjectSlug(projectName)}-${projectSuffix}.starttechpro.ru`
 }
 
-function generateEnvVars(provision: ProvisionRequest): Record<string, string> {
+export function generateEnvVars(provision: ProvisionRequest): Record<string, string> {
   const branchName = generateBranchName(provision.userId, provision.projectName, provision.projectId)
   const subdomain = generateSubdomain(provision.projectName, provision.projectId)
   const tenantId = `tenant_${provision.userId.slice(0, 8)}_${provision.projectId.slice(0, 8)}`
