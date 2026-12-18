@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 import { sendEmail, emailTemplates } from "@/lib/email"
 import { sendTelegram, telegramTemplates } from "@/lib/telegram"
+import { logSafeError } from "@/lib/safe-log"
 
 /**
  * Send the welcome notification once per account.
@@ -28,7 +29,7 @@ export async function POST() {
       if (claimError.code === "23505") {
         return NextResponse.json({ success: true, alreadyTriggered: true })
       }
-      console.error("[Welcome notification] Claim failed:", claimError)
+      logSafeError("Welcome notification claim failed", claimError)
       return NextResponse.json({ error: "Не удалось зарегистрировать отправку уведомления" }, { status: 500 })
     }
 
@@ -40,16 +41,19 @@ export async function POST() {
     try {
       const result = await sendEmail({ to: user.email, ...emailTemplates.welcome(name) })
       if (result.success) emailSentAt = new Date().toISOString()
-      else errors.push("welcome email delivery failed")
+      else errors.push(`welcome_email:${result.errorCode || "DELIVERY_FAILED"}:${result.correlationId}`)
     } catch (error) {
-      errors.push(`welcome email: ${String(error)}`)
+      errors.push("welcome_email:UNEXPECTED_FAILURE")
+      logSafeError("Welcome email unexpected failure", error)
     }
 
     try {
-      await sendTelegram(telegramTemplates.newUser(name, user.email))
-      adminNotifiedAt = new Date().toISOString()
+      const result = await sendTelegram(telegramTemplates.newUser())
+      if (result.success) adminNotifiedAt = new Date().toISOString()
+      else errors.push(`admin_telegram:${result.errorCode || "DELIVERY_FAILED"}:${result.correlationId}`)
     } catch (error) {
-      errors.push(`admin notification: ${String(error)}`)
+      errors.push("admin_telegram:UNEXPECTED_FAILURE")
+      logSafeError("Welcome Telegram unexpected failure", error)
     }
 
     const status = errors.length === 0 ? "sent" : emailSentAt || adminNotifiedAt ? "partial" : "failed"
@@ -64,16 +68,16 @@ export async function POST() {
       })
       .eq("user_id", user.id)
 
-    if (updateError) console.error("[Welcome notification] Status update failed:", updateError)
+    if (updateError) logSafeError("Welcome notification status update failed", updateError)
 
     if (errors.length) {
-      console.error("[Welcome notification] Partial delivery:", errors)
+      logSafeError("Welcome notification partial delivery", new Error("PARTIAL_DELIVERY"))
       return NextResponse.json({ success: false, status, error: "Не удалось доставить все уведомления" }, { status: 502 })
     }
 
     return NextResponse.json({ success: true, status })
   } catch (error) {
-    console.error("[Welcome notification] Error:", error)
+    logSafeError("Welcome notification request failed", error)
     return NextResponse.json({ error: "Внутренняя ошибка" }, { status: 500 })
   }
 }
