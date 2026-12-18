@@ -175,9 +175,6 @@ export interface INotificationApi {
 export type Environment = "mock" | "production"
 
 export function getCurrentEnvironment(): Environment {
-  // В production используем реальные API, в development — моки
-  if (process.env.NODE_ENV === "production" && process.env.USE_REAL_APIS === "true") {
-    return "production"
-  }
-  return "mock"
+  // Production must never silently fall back to mocks.
+  return process.env.NODE_ENV === "production" ? "production" : "mock"
 }
