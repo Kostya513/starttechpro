@@ -57,8 +57,8 @@ export async function sendTelegram({ chatId, message, parseMode = "HTML" }: Tele
  * Шаблоны Telegram-уведомлений
  */
 export const telegramTemplates = {
-  newUser: (name: string, email: string) => ({
-    message: `🎉 <b>Новый пользователь!</b>\n\nИмя: ${name}\nEmail: ${email}\n\n#регистрация`,
+  newUser: () => ({
+    message: "🎉 <b>В StartTechPro зарегистрирован новый аккаунт.</b>\n\nПодробности доступны в защищённой административной панели.\n\n#регистрация",
   }),
 
   newPayment: (name: string, amount: string, plan: string) => ({
