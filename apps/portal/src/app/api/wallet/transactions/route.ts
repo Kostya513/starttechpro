@@ -43,8 +43,19 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Не удалось загрузить историю операций" }, { status: 500 })
     }
 
+    type WalletTransactionRow = {
+      id: string
+      type: string
+      amount: number
+      currency: string
+      balance_after: number
+      description: string
+      metadata: Record<string, unknown> | null
+      created_at: string
+    }
+    const rows = (transactions || []) as WalletTransactionRow[]
     return NextResponse.json({
-      transactions: (transactions || []).map((t) => ({
+      transactions: rows.map((t) => ({
         id: t.id, type: t.type, amount: t.amount, currency: t.currency,
         balanceAfter: t.balance_after, description: t.description,
         metadata: t.metadata, createdAt: t.created_at,
