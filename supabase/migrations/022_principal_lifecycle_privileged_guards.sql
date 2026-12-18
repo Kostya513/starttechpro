@@ -232,8 +232,7 @@ CREATE OR REPLACE FUNCTION public.deduct_wallet_atomic_internal(
   p_currency text,
   p_type public.transaction_type,
   p_description text,
-  p_metadata jsonb,
-  p_allow_closed_principal boolean
+  p_metadata jsonb
 )
 RETURNS TABLE(success boolean, new_balance integer, transaction_id uuid, error_message text)
 LANGUAGE plpgsql
@@ -252,12 +251,6 @@ BEGIN
   IF p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0
      OR p_currency IS NULL OR p_currency <> 'RUB' THEN
     RETURN QUERY SELECT false, 0, NULL::uuid, 'Invalid debit parameters';
-    RETURN;
-  END IF;
-
-  IF p_allow_closed_principal IS TRUE
-     AND (p_type IS DISTINCT FROM 'royalty_deduction'::public.transaction_type) THEN
-    RETURN QUERY SELECT false, 0, NULL::uuid, 'Unsupported system obligation type';
     RETURN;
   END IF;
 
@@ -310,14 +303,8 @@ BEGIN
     RETURN;
   END IF;
 
-  IF p_allow_closed_principal IS DISTINCT FROM true
-     AND v_lifecycle_state <> 'active' THEN
+  IF v_lifecycle_state <> 'active' THEN
     RETURN QUERY SELECT false, v_wallet.balance, NULL::uuid, 'Principal is not active';
-    RETURN;
-  END IF;
-
-  IF p_allow_closed_principal IS TRUE AND v_idempotency_key IS NULL THEN
-    RETURN QUERY SELECT false, v_wallet.balance, NULL::uuid, 'System obligation requires an idempotency key';
     RETURN;
   END IF;
 
@@ -353,7 +340,7 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.deduct_wallet_atomic_internal(
-  uuid, integer, text, public.transaction_type, text, jsonb, boolean
+  uuid, integer, text, public.transaction_type, text, jsonb
 ) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.deduct_wallet_atomic(
@@ -370,7 +357,7 @@ SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
   SELECT * FROM public.deduct_wallet_atomic_internal(
-    p_user_id, p_amount, p_currency, p_type, p_description, p_metadata, false
+    p_user_id, p_amount, p_currency, p_type, p_description, p_metadata
   );
 $$;
 
@@ -381,41 +368,7 @@ GRANT EXECUTE ON FUNCTION public.deduct_wallet_atomic(
   uuid, integer, text, public.transaction_type, text, jsonb
 ) TO service_role;
 
-CREATE OR REPLACE FUNCTION public.deduct_wallet_obligation_atomic(
-  p_user_id uuid,
-  p_amount integer,
-  p_currency text,
-  p_type public.transaction_type,
-  p_description text,
-  p_metadata jsonb DEFAULT '{}'::jsonb
-)
-RETURNS TABLE(success boolean, new_balance integer, transaction_id uuid, error_message text)
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp
-AS $$
-BEGIN
-  IF p_type IS DISTINCT FROM 'royalty_deduction'::public.transaction_type
-     OR NULLIF(COALESCE(p_metadata ->> 'idempotency_key', p_metadata ->> 'idempotencyKey'), '') IS NULL THEN
-    RAISE EXCEPTION 'Only idempotent accrued royalty obligations may use this operation'
-      USING ERRCODE = '22023';
-  END IF;
-
-  RETURN QUERY
-  SELECT * FROM public.deduct_wallet_atomic_internal(
-    p_user_id, p_amount, p_currency, p_type, p_description, p_metadata, true
-  );
-END;
-$$;
-
-REVOKE ALL ON FUNCTION public.deduct_wallet_obligation_atomic(
-  uuid, integer, text, public.transaction_type, text, jsonb
-) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.deduct_wallet_obligation_atomic(
-  uuid, integer, text, public.transaction_type, text, jsonb
-) TO service_role;
-
 COMMENT ON FUNCTION public.deduct_wallet_atomic(uuid, integer, text, public.transaction_type, text, jsonb)
-IS 'User-initiated debit. Locks Principal lifecycle and rejects new debits unless the Principal is active.';
+IS 'User-initiated debit. Locks Principal lifecycle and rejects all new debits unless the Principal is active.';
 COMMENT ON FUNCTION public.deduct_wallet_obligation_atomic(uuid, integer, text, public.transaction_type, text, jsonb)
 IS 'Narrow system settlement for an already accrued, idempotent White Label royalty. Does not authorize new user activity.';
