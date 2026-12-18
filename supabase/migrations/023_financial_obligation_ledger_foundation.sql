@@ -343,9 +343,9 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT id, evidence_digest INTO v_id, v_existing_digest
-    FROM public.financial_source_events
-   WHERE source_domain = p_source_domain AND source_event_key = p_source_event_key
+  SELECT e.id, e.evidence_digest INTO v_id, v_existing_digest
+    FROM public.financial_source_events AS e
+   WHERE e.source_domain = p_source_domain AND e.source_event_key = p_source_event_key
    FOR SHARE;
 
   IF v_id IS NULL OR v_existing_digest IS DISTINCT FROM v_digest THEN
