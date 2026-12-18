@@ -173,7 +173,7 @@ CREATE OR REPLACE FUNCTION public.guard_legal_document_revision()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
-AS $
+AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> 'draft' OR NEW.approved_at IS NOT NULL OR NEW.approval_reference IS NOT NULL THEN
@@ -237,7 +237,7 @@ CREATE OR REPLACE FUNCTION public.guard_consent_intent_item_insert()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
-AS $
+AS $$
 DECLARE
   v_status text;
 BEGIN
@@ -252,7 +252,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$;
+$$;
 
 CREATE TRIGGER consent_intent_items_pending_insert
   BEFORE INSERT ON public.consent_intent_items
@@ -280,7 +280,7 @@ CREATE OR REPLACE FUNCTION public.guard_consent_intent_transition()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
-AS $
+AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> 'pending' OR NEW.consumed_at IS NOT NULL OR NEW.consumed_by IS NOT NULL THEN
@@ -330,7 +330,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, extensions, pg_temp
-AS $
+AS $$
 DECLARE
   v_token text;
   v_intent public.consent_intents%ROWTYPE;
