@@ -21,6 +21,8 @@ vi.mock("../supabase", () => ({
 }))
 
 import { checkBeforePublish, deductFromWallet } from "../billing"
+import { configureSubdomainDns } from "../domain"
+import { assignDomainToHosting, createHostingProject, deployProject } from "../hosting"
 import { createServiceClient } from "../supabase"
 import {
   generateBranchName,
