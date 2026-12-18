@@ -328,11 +328,11 @@ BEGIN
 
   INSERT INTO public.financial_source_events (
     source_domain, source_event_type, source_event_key, principal_id, project_id,
-    provider_name, provider_event_id, occurred_at, verification_method,
+    provider_name, provider_event_id, occurred_at, verified_at, verification_method,
     payload_schema_version, normalized_evidence, evidence_digest, correlation_id
   ) VALUES (
     p_source_domain, p_source_event_type, p_source_event_key, p_principal_id, p_project_id,
-    p_provider_name, p_provider_event_id, p_occurred_at, p_verification_method,
+    p_provider_name, p_provider_event_id, p_occurred_at, now(), p_verification_method,
     p_payload_schema_version, p_normalized_evidence, v_digest, COALESCE(p_correlation_id, gen_random_uuid())
   )
   ON CONFLICT (source_domain, source_event_key) DO NOTHING
