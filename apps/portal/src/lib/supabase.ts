@@ -1,4 +1,5 @@
 import { createBrowserClient } from "@supabase/ssr"
+import { createClient as createSupabaseClient } from "@supabase/supabase-js"
 import { createServerClient } from "@supabase/ssr"
 import { cookies } from "next/headers"
 import type { CookieOptions } from "@supabase/ssr"
@@ -49,8 +50,7 @@ export async function createServerSupabase() {
  * Только для серверных операций (не передавать на клиент!).
  */
 export function createServiceClient() {
-  const { createClient } = require("@supabase/supabase-js")
-  return createClient(
+  return createSupabaseClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
     {
