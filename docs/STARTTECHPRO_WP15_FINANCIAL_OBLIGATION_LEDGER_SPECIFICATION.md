@@ -596,4 +596,24 @@ WP-15 establishes one ecosystem-wide Financial Obligation Ledger inside Billing 
 
 Implementation is additive and staged. AI Usage and White Label are the first candidate adapters, but each remains gated by missing provider/source evidence and approved commercial policy. Existing subscription, refund and partner commission flows are preserved until an adapter can replace them atomically without double accounting.
 
-**WP-15A specification status:** prepared for architecture review and implementation planning. No application code, SQL migration, external provider, live database or production setting has been changed.
+**WP-15A specification status:** architecture and implementation plan prepared. WP-15B has since been implemented and accepted; see `docs/STARTTECHPRO_WP15B_IMPLEMENTATION_AND_SECURITY_ACCEPTANCE.md`.
+
+## 15. WP-15B implementation disposition
+
+**Status:** ACCEPTED — additive SQL foundation and disposable PostgreSQL CI verification.
+
+Delivered:
+- `supabase/migrations/023_financial_obligation_ledger_foundation.sql`;
+- `supabase/tests/financial_obligation_ledger_security.sql`;
+- `supabase/tests/financial_obligation_ledger_concurrency.sh`;
+- CI workflow integration.
+
+Seven FOL tables, FK RESTRICT protections, private RLS, least-privilege table grants, append-only evidence/history, immutable approved policy revisions, full-request idempotency and narrow server-only RPC contracts are implemented.
+
+CI run [#50405758979](https://github.com/Kostya513/starttechpro/actions/runs/50405758979) passed on tested code HEAD `d4480ce9bbf03ecf1033c1ec1f01a7417799b4a7`. This includes all migrations 001–023, FOL security/idempotency tests, concurrent first-write and obligation creation tests, existing payment/refund and wallet concurrency tests, account closure and WP-14A regression suites, TypeScript, unit tests, lint and production build.
+
+The implementation creates settlement intents only. It does not move money. Finance remains the sole source of truth for actual monetary movement.
+
+Migration 023 has not been deployed to live Supabase. No live user, wallet, payment, refund, provider or production configuration was changed.
+
+**Next:** WP-15C — deterministic, versioned calculation engine and evidence validation.
