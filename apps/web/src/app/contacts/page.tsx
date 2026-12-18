@@ -13,6 +13,23 @@ export default function ContactsPage() {
   const [sent, setSent] = useState(false)
   const [error, setError] = useState("")
 
+  if (process.env.NEXT_PUBLIC_ENABLE_CONTACT_FORM !== "true" && process.env.NODE_ENV === "production") {
+    return (
+      <main className="mx-auto max-w-3xl px-6 py-24">
+        <div className="premium-card p-8 text-center">
+          <h1 className="mb-4 text-3xl font-bold text-white">Связь со StartTechPro</h1>
+          <p className="mb-6 text-sm leading-relaxed text-gray-400">
+            Веб-форма временно отключена до завершения проверки документов и инфраструктуры обработки данных.
+            Для делового запроса используйте электронную почту.
+          </p>
+          <a href="mailto:info@starttechpro.com" className="inline-flex rounded-full bg-gradient-to-r from-violet-600 to-cyan-600 px-7 py-3 text-sm font-semibold text-white">
+            Написать по email
+          </a>
+        </div>
+      </main>
+    )
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
@@ -59,7 +76,7 @@ export default function ContactsPage() {
             Начнём диалог.
           </h1>
           <p className="mx-auto max-w-2xl text-xl text-gray-400 font-inter">
-            Расскажите о вашем проекте — мы ответим в течение 24 часов.
+            Расскажите о задаче. Мы изучим обращение и предложим следующий шаг.
           </p>
         </div>
       </section>
