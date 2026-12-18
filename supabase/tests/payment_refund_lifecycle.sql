@@ -21,7 +21,7 @@ DECLARE
   v_repaid integer;
   v_partner_balance integer;
   v_partner_earnings integer;
-  v_subscription_status text;
+  v_subscription_status public.subscription_status;
   v_tier public.subscription_tier;
   v_payment_status public.payment_status;
   v_refunded_amount integer;
