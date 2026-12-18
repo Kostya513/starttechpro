@@ -18,6 +18,7 @@ import { createServiceClient } from "./supabase"
 import { logger } from "./logger"
 import { cache, CacheKeys } from "./cache"
 import { randomUUID } from "crypto"
+import { assertPrincipalActive } from "./principal-lifecycle"
 
 // ============================================
 // Типы данных
@@ -177,8 +178,9 @@ export async function checkBalance(
 // 3. СПИСАНИЕ СРЕДСТВ
 // ============================================
 
-export async function deductFromWallet(
-  event: BillingEvent
+async function executeWalletDebit(
+  event: BillingEvent,
+  rpcName: "deduct_wallet_atomic" | "deduct_wallet_obligation_atomic" = "deduct_wallet_atomic",
 ): Promise<{
   success: boolean
   newBalance: number
@@ -191,7 +193,7 @@ export async function deductFromWallet(
     }
 
     const supabase = createServiceClient()
-    const { data, error } = await supabase.rpc("deduct_wallet_atomic", {
+    const { data, error } = await supabase.rpc(rpcName, {
       p_user_id: event.userId,
       p_amount: event.amount,
       p_currency: event.currency,
@@ -243,6 +245,42 @@ export async function deductFromWallet(
     })
     return { success: false, newBalance: 0, error: String(error) }
   }
+}
+
+/**
+ * User-initiated debits require an active Principal. The database RPC repeats
+ * this check while holding the lifecycle row lock.
+ */
+export async function deductFromWallet(event: BillingEvent): Promise<{
+  success: boolean
+  newBalance: number
+  transactionId?: string
+  error?: string
+}> {
+  try {
+    await assertPrincipalActive(event.userId)
+  } catch {
+    return { success: false, newBalance: 0, error: "Principal is not active; new debits are blocked" }
+  }
+  return executeWalletDebit(event)
+}
+
+/**
+ * Only an accrued White Label royalty with a stable source id may settle after
+ * closure has been requested. The database wrapper enforces the same type and
+ * idempotency restrictions; this helper is intentionally not exported.
+ */
+async function deductSystemRoyalty(event: BillingEvent): Promise<{
+  success: boolean
+  newBalance: number
+  transactionId?: string
+  error?: string
+}> {
+  const key = event.metadata?.idempotencyKey ?? event.metadata?.idempotency_key
+  if (event.type !== "royalty_deduction" || typeof key !== "string" || key.length < 8) {
+    return { success: false, newBalance: 0, error: "A stable royalty obligation idempotency key is required" }
+  }
+  return executeWalletDebit(event, "deduct_wallet_obligation_atomic")
 }
 
 // ============================================
@@ -328,6 +366,7 @@ export async function processSubscriptionRenewal(userId: string): Promise<{
   error?: string
 }> {
   try {
+    await assertPrincipalActive(userId)
     const wallet = await getWallet(userId)
     if (!wallet) {
       return { success: false, newBalance: 0, error: "Кошелёк не найден" }
@@ -827,6 +866,7 @@ export async function createSplitPayment(params: {
 }> {
   try {
     const { amount, description, platformFee } = params
+    await assertPrincipalActive(params.userId)
 
     logger.info("Billing", "split-payment", `Split payment: ${(amount / 100).toFixed(2)} ₽ (fee: ${(platformFee / 100).toFixed(2)} ₽)`, {
       userId: params.userId.slice(0, 8),
@@ -851,7 +891,8 @@ export async function createSplitPayment(params: {
 
 export async function processWhiteLabelRoyalty(
   licenseeId: string,
-  clientRevenue: number
+  clientRevenue: number,
+  idempotencyKey: string,
 ): Promise<{
   success: boolean
   royaltyAmount: number
@@ -876,13 +917,13 @@ export async function processWhiteLabelRoyalty(
 
     const royaltyAmount = Math.round(clientRevenue * (license.royalty_rate / 100))
 
-    const result = await deductFromWallet({
+    const result = await deductSystemRoyalty({
       userId: licenseeId,
       type: "royalty_deduction",
       amount: royaltyAmount,
       currency: "RUB",
       description: `Royalty (${license.royalty_rate}%) за White-Label лицензию`,
-      metadata: { clientRevenue, royaltyRate: license.royalty_rate },
+      metadata: { clientRevenue, royaltyRate: license.royalty_rate, idempotencyKey },
     })
 
     return {
