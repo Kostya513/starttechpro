@@ -757,3 +757,41 @@ Produce a table/column-level data classification and proposed retention matrix, 
 - Future provisioning must be implemented as a lifecycle owned by the shared StartTechPro Projects domain and orchestrated by CONNECTOR—not as a separate CONNECTOR project/account subsystem.
 
 **Next work package:** complete the table/column-level personal-data and financial-evidence classification; derive a reviewed retention matrix and account-closure lifecycle contract. Keep destructive deletion and automated closure disabled until legal/operator decisions and live-catalog verification are available.
+
+
+---
+
+## 17. WP-08 repository data classification — Principal, financial, content and evidence domains
+
+**Classification document:** `docs/STARTTECHPRO_P0_DATA_CLASSIFICATION_AND_RETENTION_MATRIX.md`  
+**Schema baseline:** migrations `001–018`, repository HEAD `70e25b1a8a02e0cc3b94033388a3dbf522e88999`  
+**Classification commit:** `7e64df3cdf97491a73d64bd99b67ea39d6b70044`
+
+### Work completed
+
+- Classified the schema's direct identity/contact fields, stable and pseudonymous identifiers, financial/contractual records, customer-authored content, operational/security evidence, analytics and consent evidence.
+- Recorded table/column-level fields for Auth/profile, wallet/ledger, payment/refund/subscription, partner/investment/licensing, projects/versions, tasks/agent executions, analytics, support/contact, notifications, audit and legal-consent tables.
+- Identified JSONB/free-text/URL payloads as an unresolved content boundary requiring application-level payload inventory.
+- Distinguished direct identifiers from pseudonymous identifiers; explicitly documented that NULLing a user FK or hashing an IP does not by itself anonymize the remaining record.
+- Added a preliminary retention decision matrix without inventing statutory periods, legal bases or deletion SLAs.
+- Recorded required ownership and tenant-isolation decisions for future Principal/Personal Account/Organization/Workspace scope.
+
+### Key engineering conclusions
+
+1. Financial and contractual evidence must remain reconciliable and tenant-isolated after access revocation or identity closure.
+2. Projects, versions, prompts, agent input/output and files are customer content, not merely disposable provisioning metadata.
+3. Analytics events currently include direct IP/user-agent fields and session identifiers; user_id nullification alone does not remove their linkability.
+4. Support/contact text, JSONB payloads, audit details and provider metadata may contain additional personal data not inferable from column types.
+5. Consent evidence without an Auth FK remains potentially linkable through Principal/scope IDs and correlation fields.
+6. Backups, application logs, external processors and provider dashboards are outside the SQL migration baseline and require a separate inventory.
+
+### WP-08 disposition
+
+**Repository data classification: complete as a schema-derived inventory.**  
+**Retention schedule: intentionally not approved.** The legal controller, jurisdiction, retention basis/periods, financial and contractual exceptions, customer-content rules, processor/backup behavior and deletion promises remain open decisions.
+
+No migration, runtime behavior, RLS policy or production data was changed. No live Supabase catalog or external processor was queried. Account closure, destructive purge and provider deletion remain disabled.
+
+### Next engineering action
+
+Conduct an application-level data-flow inventory: identify every code path that writes to JSONB/free-text/URL fields, all logs and telemetry sinks, file/object storage and external provider records. Then reconcile that inventory with the data classes and design the shared Principal-to-Account ownership model. Do not implement purge or account closure before policy approval and live-catalog verification.
