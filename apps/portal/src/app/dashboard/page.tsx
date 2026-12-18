@@ -26,6 +26,7 @@ export default function DashboardPage() {
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
   const [loadError, setLoadError] = useState("")
+  const [projectsLoadFailed, setProjectsLoadFailed] = useState(false)
 
   useEffect(() => {
     const getUser = async () => {
@@ -53,6 +54,7 @@ export default function DashboardPage() {
         const data = await projectsResponse.json()
         setProjects(data.projects || [])
       } catch {
+        setProjectsLoadFailed(true)
         setLoadError("Не удалось загрузить список проектов.")
       }
 
@@ -185,7 +187,9 @@ export default function DashboardPage() {
 
         {/* Проекты */}
         <h2 className="text-2xl font-bold text-[#FAFAFA] mb-6">Мои проекты</h2>
-        {projects.length === 0 ? (
+        {projectsLoadFailed ? (
+          <div className="glass rounded-xl p-8 text-center text-sm text-white/50">Список проектов временно недоступен. Попробуйте обновить страницу или обратитесь в поддержку.</div>
+        ) : projects.length === 0 ? (
           <div className="glass rounded-xl p-10 neon-border text-center">
             <div className="text-4xl mb-4">🚀</div>
             <div className="text-lg font-semibold text-[#FAFAFA] mb-2">У вас пока нет проектов</div>
