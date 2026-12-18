@@ -7,7 +7,7 @@ const MAX_AMOUNT = 50000000
 
 export async function POST(request: Request) {
   try {
-    if (process.env.NODE_ENV === "production" && process.env.ENABLE_SELF_SERVICE_BILLING !== "true") {
+    if (process.env.ENABLE_SELF_SERVICE_BILLING !== "true") {
       return NextResponse.json({ error: "Самостоятельные платежи временно отключены. Стоимость проекта и порядок оплаты согласуются индивидуально." }, { status: 503 })
     }
 
