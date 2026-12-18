@@ -381,6 +381,9 @@ DECLARE
   v_obligation public.financial_obligations%ROWTYPE;
   v_item jsonb;
   v_total bigint := 0;
+  v_event_principal uuid;
+  v_event_domain text;
+  v_event_occurred_at timestamptz;
   v_existing_count integer;
   v_snapshot jsonb;
   v_request_digest text;
@@ -410,8 +413,26 @@ BEGIN
        OR NULLIF(v_item ->> 'amount_minor','') IS NULL THEN
       RAISE EXCEPTION 'Each obligation item requires complete normalized fields' USING ERRCODE = '22023';
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM public.financial_source_events e WHERE e.id = (v_item ->> 'source_event_id')::uuid) THEN
+    SELECT e.principal_id, e.source_domain, e.occurred_at
+      INTO v_event_principal, v_event_domain, v_event_occurred_at
+      FROM public.financial_source_events e
+     WHERE e.id = (v_item ->> 'source_event_id')::uuid
+     FOR SHARE;
+    IF NOT FOUND THEN
       RAISE EXCEPTION 'Obligation item references an unknown source event' USING ERRCODE = '23503';
+    END IF;
+    IF v_event_domain <> p_source_domain THEN
+      RAISE EXCEPTION 'Source event domain does not match the obligation domain' USING ERRCODE = '23514';
+    END IF;
+    IF v_event_principal IS NOT NULL
+       AND v_event_principal IS DISTINCT FROM p_debtor_principal_id
+       AND v_event_principal IS DISTINCT FROM p_creditor_principal_id THEN
+      RAISE EXCEPTION 'Source event Principal is unrelated to the obligation parties' USING ERRCODE = '23514';
+    END IF;
+    IF v_event_occurred_at IS NOT NULL
+       AND (v_event_occurred_at < v_policy.effective_from
+         OR (v_policy.effective_until IS NOT NULL AND v_event_occurred_at >= v_policy.effective_until)) THEN
+      RAISE EXCEPTION 'Source event falls outside the approved policy effective period' USING ERRCODE = '23514';
     END IF;
     v_total := v_total + (v_item ->> 'amount_minor')::bigint;
   END LOOP;
