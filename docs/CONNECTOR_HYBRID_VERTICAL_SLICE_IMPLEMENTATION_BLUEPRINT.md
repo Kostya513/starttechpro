@@ -285,3 +285,12 @@ Gate P3: hybrid E2E on real device from user request to verified local artifact;
 - P0 acceptance gate is satisfied before P1 runtime implementation.
 
 Until these conditions are met, all runtime paths, APIs and schema names in this document remain design proposals, not implemented capabilities.
+
+## 15. P0 contract artifacts
+
+The following companion specifications refine this blueprint and remain design proposals until separately reviewed:
+
+- `docs/STARTTECHPRO_P0_RELATIONAL_OWNERSHIP_ERD_RLS.md` — shared StartTechPro Account/Workspace ownership, relational model, RLS, transaction boundaries, migration gates and security tests.
+- `docs/STARTTECHPRO_P0_API_EVENT_DEVICE_CONTRACTS.md` — task API, event envelope, task lifecycle, device command/receipt, pairing and artifact contracts.
+
+These documents intentionally do not introduce SQL migrations, production routes, external infrastructure, device credentials or runtime code. The physical schema, cryptographic protocol, worker/transport and desktop OS remain open until their respective review gates are satisfied.
