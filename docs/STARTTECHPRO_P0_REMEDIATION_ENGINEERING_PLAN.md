@@ -926,3 +926,34 @@ The first rerun exposed three malformed string literals in the refund/webhook ca
 The `MAX + 1` allocation and later insert remain a separate transaction and are not made atomic by this ACL hardening. A subsequent work package must design an atomic create-version command with concurrency and idempotency tests. No account/workspace ownership redesign, analytics event schema redesign, live Supabase deployment or external provider operation is included.
 
 **WP-11 disposition:** audit complete; proposed implementation plan is ready for review. No source code or migration has been changed for WP-11. Implementation awaits approval.
+
+
+---
+
+## 21. WP-11 implementation — analytics and version RPC trust boundaries
+
+**Implementation status:** source and CI changes committed; full CI verification pending.  
+**Implementation branch:** `connector/architecture-foundation`.
+
+### Changes applied
+
+| File | Change |
+|---|---|
+| `supabase/migrations/019_rpc_trust_boundary_hardening.sql` | Recreates `public.track_event` and `public.get_next_version_number` as `SECURITY INVOKER`; pins `search_path = pg_catalog, pg_temp`; schema-qualifies table/type references; revokes execution from `PUBLIC`, `anon`, and `authenticated`; grants execution only to `service_role`. |
+| `supabase/tests/rpc_trust_boundary_security.sql` | Verifies exact signatures, PUBLIC/client ACL isolation, service-role grants, invoker security, pinned search paths, qualified references and trusted execution of both functions. |
+| `packages/orchestrator/src/live-editor.ts` | Checks the RPC error field and rejects null, non-integer, unsafe or non-positive version numbers. Removes the `Date.now()` fallback; allocation failure now stops version creation/rollback before insert. |
+| `packages/orchestrator/src/__tests__/live-editor.test.ts` | Adds regression coverage for RPC errors, invalid results and valid version allocation. |
+| `.github/workflows/ci.yml` | Runs the new SQL trust-boundary test after migrations and the existing audit RPC test. |
+
+### Compatibility and security boundaries
+
+- Both SQL signatures and their argument names remain unchanged.
+- No application caller was added for `track_event`; the existing TypeScript analytics write path remains unchanged.
+- The Live Editor continues to use the server-only service client for version allocation.
+- No financial ledger behavior, project ownership model, account/workspace model or analytics event schema was redesigned.
+- The version allocation remains `MAX(version_number) + 1` followed by a separate insert. The unique constraint still prevents duplicate persisted numbers, but concurrent allocation can still cause an insert conflict. Atomic allocation/create remains a separate work package.
+- The migration has not been deployed to a live Supabase project. CI uses a disposable PostgreSQL database; no production data or external service was accessed.
+
+### Acceptance gates
+
+WP-11 remains pending until the exact implementation HEAD passes both CI jobs: TypeScript, unit tests, lint, production build, migrations 001–019, RPC trust-boundary SQL checks, consent checks, payment/refund lifecycle and concurrency checks.
