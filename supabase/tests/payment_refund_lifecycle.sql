@@ -11,6 +11,7 @@ DECLARE
   v_payer uuid := '10000000-0000-4000-8000-000000000002';
   v_partner uuid := '10000000-0000-4000-8000-000000000001';
   v_wallet_payment uuid;
+  v_full_wallet_payment uuid;
   v_subscription_payment uuid;
   v_refund_id uuid;
   v_duplicate_refund_id uuid;
@@ -27,6 +28,7 @@ DECLARE
   v_payment_status public.payment_status;
   v_refunded_amount integer;
   v_full_refund boolean;
+  v_cumulative_full_refund boolean;
   v_rejected boolean;
 BEGIN
   -- Wallet top-up: spend most of the funds, then refund more than the remainder.
@@ -228,12 +230,15 @@ BEGIN
     v_subscription_payment, 495000, 'subscription-refund-key-001', repeat('b', 64), 'CI first partial subscription refund'
   ) ->> 'id')::uuid INTO v_refund_id;
 
-  SELECT (metadata ->> 'full_refund')::boolean INTO v_full_refund
+  SELECT
+    (metadata ->> 'full_refund')::boolean,
+    (metadata ->> 'cumulative_full_refund')::boolean
+  INTO v_full_refund, v_cumulative_full_refund
   FROM public.payment_refunds
   WHERE id = v_refund_id;
 
-  IF v_full_refund THEN
-    RAISE EXCEPTION 'First partial refund was marked as a full refund';
+  IF v_full_refund OR v_cumulative_full_refund THEN
+    RAISE EXCEPTION 'First partial refund was incorrectly marked as a full refund';
   END IF;
 
   UPDATE public.payment_refunds
@@ -268,12 +273,15 @@ BEGIN
     v_subscription_payment, 495000, 'subscription-refund-key-002', repeat('c', 64), 'CI final subscription refund'
   ) ->> 'id')::uuid INTO v_refund_id;
 
-  SELECT (metadata ->> 'full_refund')::boolean INTO v_full_refund
+  SELECT
+    (metadata ->> 'full_refund')::boolean,
+    (metadata ->> 'cumulative_full_refund')::boolean
+  INTO v_full_refund, v_cumulative_full_refund
   FROM public.payment_refunds
   WHERE id = v_refund_id;
 
-  IF NOT v_full_refund THEN
-    RAISE EXCEPTION 'Final subscription refund was not marked as full';
+  IF v_full_refund OR NOT v_cumulative_full_refund THEN
+    RAISE EXCEPTION 'Final partial refund must remain partial while completing the cumulative refund';
   END IF;
 
   UPDATE public.payment_refunds
@@ -354,8 +362,63 @@ BEGIN
   IF v_success THEN
     RAISE EXCEPTION 'Duplicate full subscription refund was processed twice';
   END IF;
+
+  -- A single operation returning the entire original payment is a full refund.
+  INSERT INTO public.payments (
+    user_id, yookassa_id, amount, currency, status, metadata
+  ) VALUES (
+    v_payer, 'ci-one-shot-full-payment', 5000, 'RUB', 'pending',
+    jsonb_build_object('payment_type', 'wallet_topup')
+  )
+  RETURNING id INTO v_full_wallet_payment;
+
+  v_success := public.process_yookassa_payment(
+    'ci-one-shot-full-payment', v_payer, 5000, 'RUB', 'wallet_topup', NULL, NULL
+  );
+  IF NOT v_success THEN
+    RAISE EXCEPTION 'One-shot full-refund source payment did not settle';
+  END IF;
+
+  UPDATE public.payments
+  SET provider_status = 'succeeded'
+  WHERE id = v_full_wallet_payment;
+
+  SELECT (public.create_yookassa_refund_intent(
+    v_full_wallet_payment, 5000, 'one-shot-full-refund-001', repeat('e', 64), 'CI one-shot full refund'
+  ) ->> 'id')::uuid INTO v_refund_id;
+
+  SELECT
+    (metadata ->> 'full_refund')::boolean,
+    (metadata ->> 'cumulative_full_refund')::boolean
+  INTO v_full_refund, v_cumulative_full_refund
+  FROM public.payment_refunds
+  WHERE id = v_refund_id;
+
+  IF NOT v_full_refund OR NOT v_cumulative_full_refund THEN
+    RAISE EXCEPTION 'One-shot full refund must be marked as full and cumulative';
+  END IF;
+
+  UPDATE public.payment_refunds
+  SET yookassa_refund_id = 'ci-one-shot-full-refund',
+      provider_status = 'succeeded'
+  WHERE id = v_refund_id;
+
+  v_success := public.process_yookassa_refund(
+    v_refund_id, 'ci-one-shot-full-refund', 'ci-one-shot-full-payment', 5000, 'RUB'
+  );
+  IF NOT v_success THEN
+    RAISE EXCEPTION 'One-shot full wallet refund did not settle';
+  END IF;
+
+  SELECT balance, refund_debt INTO v_balance, v_debt
+  FROM public.user_wallets
+  WHERE user_id = v_payer;
+
+  IF v_balance <> 600 OR v_debt <> 0 THEN
+    RAISE EXCEPTION 'One-shot full refund did not preserve the correct wallet balance';
+  END IF;
 END;
-$$;
+$;
 
 -- The authenticated role may read its own wallet but must not mutate balance.
 BEGIN;
