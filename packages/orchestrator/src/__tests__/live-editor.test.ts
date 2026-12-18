@@ -89,7 +89,9 @@ describe("LiveEditor", () => {
 
       await expect(createCommit(params)).rejects.toThrow("Не удалось атомарно создать версию проекта")
       expect(rpc).toHaveBeenCalledTimes(1)
-      expect(from).not.toHaveBeenCalled()
+      expect(from).toHaveBeenNthCalledWith(1, "projects")
+      expect(from).toHaveBeenNthCalledWith(2, "principal_lifecycle")
+      expect(from).toHaveBeenCalledTimes(2)
     })
 
     it("rejects an invalid RPC result", async () => {
