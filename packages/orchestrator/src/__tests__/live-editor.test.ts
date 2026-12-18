@@ -84,8 +84,8 @@ describe("LiveEditor", () => {
         error: { message: "permission denied" },
       })
       const rpc = vi.fn(() => ({ single }))
-      const from = vi.fn()
-      vi.mocked(createServiceClient).mockReturnValue({ from: vi.fn(lifecycleLookup()), rpc } as never)
+      const from = vi.fn(lifecycleLookup())
+      vi.mocked(createServiceClient).mockReturnValue({ from, rpc } as never)
 
       await expect(createCommit(params)).rejects.toThrow("Не удалось атомарно создать версию проекта")
       expect(rpc).toHaveBeenCalledTimes(1)
@@ -95,7 +95,7 @@ describe("LiveEditor", () => {
     it("rejects an invalid RPC result", async () => {
       const single = vi.fn().mockResolvedValue({ data: null, error: null })
       const rpc = vi.fn(() => ({ single }))
-      vi.mocked(createServiceClient).mockReturnValue({ rpc } as never)
+      vi.mocked(createServiceClient).mockReturnValue({ from: vi.fn(lifecycleLookup()), rpc } as never)
 
       await expect(createCommit(params)).rejects.toThrow("RPC create_project_version returned an invalid version row")
     })
