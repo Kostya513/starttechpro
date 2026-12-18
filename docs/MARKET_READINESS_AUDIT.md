@@ -224,7 +224,7 @@ No runtime or CI test is claimed as passed. GitHub reports no workflow runs/chec
 - Конфигурация Turbo переведена на формат `tasks` для Turbo 2.
 - Добавлен GitHub Actions workflow: install, typecheck, lint, build.
 
-Наличие workflow не равно успешной проверке. На момент этого обновления успешный CI run, локальная сборка, runtime-тесты Supabase и YooKassa не подтверждены.
+Наличие workflow не равно успешной проверке. Успешный GitHub Actions run подтверждён для текущего HEAD: установка зависимостей, TypeScript validation, unit tests, lint и production build прошли. Локальная сборка, runtime-тесты Supabase, применение миграций на staging и YooKassa-платежи не подтверждены.
 
 ### 12.4. Что всё ещё блокирует коммерческий запуск
 
@@ -244,7 +244,7 @@ No runtime or CI test is claimed as passed. GitHub reports no workflow runs/chec
 **P1 — до self-service платформы**
 - Реализовать реальные LLM, Git, hosting, DNS, SSL, monitoring и deployment adapters.
 - Реализовать rollback/refund после частично выполненного provisioning, а не только логирование шагов отката.
-- Добавить интеграционные/E2E тесты, rate limiting, защиту от spam для контактной формы, audit events для административных действий и проверку 2FA.
+- Добавить интеграционные/E2E тесты для Supabase/RLS, платежей и пользовательских сценариев; расширить audit events для административных действий и проверить 2FA. Unit-тесты оркестратора уже добавлены в CI.
 - Добавить lockfile и добиться воспроизводимой установки зависимостей.
 - Подтвердить backup/restore, мониторинг, incident response и support process.
 
@@ -285,9 +285,9 @@ No runtime or CI test is claimed as passed. GitHub reports no workflow runs/chec
 ### Оставшиеся технические ограничения
 
 - Нет committed npm lockfile; установка пока не воспроизводима между сборками.
-- Нет полноценного automated test suite и E2E сценариев.
+- Добавлены unit-тесты для финансовых расчётов, чистых функций Live Editor и provisioner helpers; они проходят в CI. Интеграционные/E2E сценарии, SQL/RLS и платежные runtime-тесты ещё не реализованы.
 - SQL миграции 008–010 не были применены и проверены на реальной staging БД.
-- Контактная форма пока не имеет полноценного server-side rate limit; honeypot — только базовая антиспам-мера.
+- Server-side rate limit контактной формы реализован миграцией 011 (5 обращений за 10 минут по HMAC-хешу IP); перед production требуется применить и проверить миграцию на staging, а также проверить доверенность proxy IP headers.
 - Backup/restore, реальный мониторинг, incident response и rollback/refund после частичного provisioning не подтверждены.
 
 
