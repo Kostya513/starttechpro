@@ -147,7 +147,7 @@ export default function BillingPage() {
                   {transactions.length === 0 ? (
                     <tr><td colSpan={5} className="px-4 py-8 text-center text-xs text-white/40">История операций пуста</td></tr>
                   ) : transactions.map((tx) => {
-                    const credit = ["topup", "refund", "partner_commission", "investment_dividend"].includes(tx.type)
+                    const credit = ["topup", "partner_commission", "investment_dividend"].includes(tx.type)
                     return (
                       <tr key={tx.id} className="border-b border-violet-500/10 last:border-0">
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-white/40">{new Date(tx.createdAt).toLocaleString("ru-RU")}</td>

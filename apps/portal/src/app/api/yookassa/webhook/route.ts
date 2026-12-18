@@ -16,6 +16,122 @@ type StoredPayment = {
 
 const PAYMENT_EVENTS = ["payment.succeeded", "payment.canceled", "payment.waiting_for_capture"]
 
+const REFUND_EVENTS = ["refund.succeeded", "refund.canceled"]
+
+async function handleRefundNotification(refundId: string, auth: string) {
+  const providerResponse = await fetch("https://api.yookassa.ru/v3/refunds/" + encodeURIComponent(refundId), {
+    headers: { Authorization: "Basic " + auth },
+    cache: "no-store",
+  })
+  if (!providerResponse.ok) {
+    console.error("[YooKassa webhook] Could not verify refund:", refundId, providerResponse.status)
+    return NextResponse.json({ error: "Refund verification failed" }, { status: 502 })
+  }
+
+  const refund = await providerResponse.json()
+  if (refund.id !== refundId) return NextResponse.json({ error: "Refund ID mismatch" }, { status: 400 })
+
+  const providerAmount = parseYooKassaAmount(refund.amount?.value)
+  const service = createServiceClient()
+  const refundSelect = "id,payment_id,yookassa_refund_id,amount,currency,status,metadata"
+  let intent: Record<string, any> | null = null
+
+  const { data: byProviderId, error: lookupError } = await service
+    .from("payment_refunds")
+    .select(refundSelect)
+    .eq("yookassa_refund_id", refundId)
+    .maybeSingle()
+
+  if (lookupError) {
+    console.error("[YooKassa webhook] Refund lookup failed:", lookupError)
+    return NextResponse.json({ error: "Refund lookup failed" }, { status: 500 })
+  }
+  intent = byProviderId
+
+  if (!intent && typeof refund.metadata?.refund_intent_id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(refund.metadata.refund_intent_id)) {
+    const { data: recovered, error: recoveryError } = await service
+      .from("payment_refunds")
+      .select(refundSelect)
+      .eq("id", refund.metadata.refund_intent_id)
+      .maybeSingle()
+
+    if (recoveryError) {
+      console.error("[YooKassa webhook] Refund intent recovery lookup failed:", recoveryError)
+      return NextResponse.json({ error: "Refund recovery lookup failed" }, { status: 500 })
+    }
+    intent = recovered
+  }
+
+  if (!intent) {
+    console.error("[YooKassa webhook] Unknown refund notification:", refundId)
+    return NextResponse.json({ error: "Unknown refund" }, { status: 404 })
+  }
+
+  const { data: payment, error: paymentError } = await service
+    .from("payments")
+    .select("id,yookassa_id")
+    .eq("id", intent.payment_id)
+    .maybeSingle()
+
+  if (paymentError) {
+    console.error("[YooKassa webhook] Refund's original payment lookup failed:", paymentError)
+    return NextResponse.json({ error: "Original payment lookup failed" }, { status: 500 })
+  }
+
+  if (
+    !payment ||
+    refund.payment_id !== payment.yookassa_id ||
+    providerAmount === null ||
+    providerAmount !== intent.amount ||
+    refund.amount?.currency !== intent.currency ||
+    refund.metadata?.refund_intent_id !== intent.id ||
+    (intent.yookassa_refund_id && intent.yookassa_refund_id !== refundId)
+  ) {
+    console.error("[YooKassa webhook] Refund data mismatch:", refundId)
+    return NextResponse.json({ error: "Refund data mismatch" }, { status: 409 })
+  }
+
+  const refundPatch: Record<string, unknown> = { yookassa_refund_id: refundId, provider_status: refund.status }
+  if (refund.status === "canceled") {
+    refundPatch.status = "canceled"
+    refundPatch.failure_reason = refund.cancellation_details?.reason || "canceled"
+  }
+
+  const { error: attachError } = await service
+    .from("payment_refunds")
+    .update(refundPatch)
+    .eq("id", intent.id)
+
+  if (attachError) {
+    console.error("[YooKassa webhook] Could not persist canonical refund state:", refundId, attachError)
+    return NextResponse.json({ error: "Refund state persistence failed" }, { status: 500 })
+  }
+
+  if (refund.status === "canceled") return NextResponse.json({ ok: true, canceled: true })
+
+  if (refund.status === "pending") return NextResponse.json({ ok: true, pending: true })
+
+  if (refund.status !== "succeeded") {
+    return NextResponse.json({ error: "Unknown refund status" }, { status: 502 })
+  }
+
+  const { data: processed, error: processError } = await service.rpc("process_yookassa_refund", {
+    p_refund_intent_id: intent.id,
+    p_yookassa_refund_id: refundId,
+    p_provider_payment_id: payment.yookassa_id,
+    p_amount: intent.amount,
+    p_currency: intent.currency,
+  })
+
+  if (processError) {
+    console.error("[YooKassa webhook] Atomic refund settlement failed:", refundId, processError)
+    return NextResponse.json({ error: "Refund processing failed" }, { status: 500 })
+  }
+
+  return NextResponse.json({ ok: true, processed: processed === true })
+}
+
 export async function POST(request: Request) {
   try {
     const notification = await request.json()
@@ -26,7 +142,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid notification" }, { status: 400 })
     }
 
-    if (!PAYMENT_EVENTS.includes(event)) {
+    if (!PAYMENT_EVENTS.includes(event) && !REFUND_EVENTS.includes(event)) {
       return NextResponse.json({ ok: true, ignored: true })
     }
 
@@ -35,6 +151,10 @@ export async function POST(request: Request) {
     if (!shopId || !secretKey) {
       console.error("[YooKassa webhook] Credentials are not configured")
       return NextResponse.json({ error: "Webhook is not configured" }, { status: 503 })
+    }
+
+    if (REFUND_EVENTS.includes(event)) {
+      return handleRefundNotification(paymentId, auth)
     }
 
     // Notifications are only hints. Verify the canonical provider object over authenticated TLS.
