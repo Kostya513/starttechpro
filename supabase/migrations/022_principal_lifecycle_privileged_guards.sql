@@ -21,10 +21,7 @@ BEGIN
     RAISE EXCEPTION 'Project does not exist' USING ERRCODE = '23503';
   END IF;
 
-  SELECT lifecycle.state INTO v_lifecycle_state
-    FROM public.principal_lifecycle AS lifecycle
-   WHERE lifecycle.principal_id = v_owner
-   FOR SHARE;
+  v_lifecycle_state := public.lock_principal_lifecycle_state(v_owner);
 
   IF v_lifecycle_state IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'Project owner Principal is not active'
@@ -94,6 +91,30 @@ DROP TRIGGER IF EXISTS project_version_lifecycle_before_update_delete
 CREATE TRIGGER project_version_lifecycle_before_update_delete
 BEFORE UPDATE OR DELETE ON public.project_versions
 FOR EACH ROW EXECUTE FUNCTION public.guard_project_version_lifecycle();
+
+-- The invoker RPC cannot take a row lock with SELECT-only grants. A narrow
+-- definer helper performs only the lifecycle row lock/read and returns its state.
+CREATE OR REPLACE FUNCTION public.lock_principal_lifecycle_state(p_principal_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $
+DECLARE
+  v_state text;
+BEGIN
+  SELECT lifecycle.state INTO v_state
+    FROM public.principal_lifecycle AS lifecycle
+   WHERE lifecycle.principal_id = p_principal_id
+   FOR SHARE;
+  RETURN v_state;
+END;
+$;
+
+REVOKE ALL ON FUNCTION public.lock_principal_lifecycle_state(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.lock_principal_lifecycle_state(uuid)
+  TO service_role;
 
 -- Recreate the atomic create RPC with a lifecycle row lock. Existing idempotent
 -- replays remain readable, but a new version cannot race a closure request.
