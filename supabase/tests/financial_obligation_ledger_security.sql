@@ -77,7 +77,7 @@ BEGIN
     INTO v_source, v_digest, v_replayed
     FROM public.record_financial_source_event(
       'ci_test','usage_recorded','wp15b-source-001',
-      '08000000-0000-4000-8000-000000000001',NULL,NULL,NULL,now(),
+      '08000000-0000-4000-8000-000000000001','08400000-0000-4000-8000-000000000001',NULL,NULL,now(),
       'internal_transaction',1,'{"category":"test","units":1}'::jsonb,NULL
     );
   IF NOT v_replayed THEN
@@ -88,7 +88,7 @@ BEGIN
   BEGIN
     PERFORM * FROM public.record_financial_source_event(
       'ci_test','usage_recorded','wp15b-source-001',
-      '08000000-0000-4000-8000-000000000001',NULL,NULL,NULL,now(),
+      '08000000-0000-4000-8000-000000000001','08400000-0000-4000-8000-000000000001',NULL,NULL,now(),
       'internal_transaction',1,'{"units":2}'::jsonb,NULL
     );
   EXCEPTION WHEN unique_violation THEN
