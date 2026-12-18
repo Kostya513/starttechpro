@@ -27,9 +27,9 @@
   --color-startech-neon-blue: #1E90FF;
 
   /* Шрифты */
-  --font-sans: var(--font-inter), "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont,
-    "Segoe UI", Roboto, sans-serif;
-  --font-manrope: var(--font-manrope), "Manrope", sans-serif;
+  --font-inter: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: var(--font-inter);
+  --font-manrope: "Manrope", sans-serif;
   --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", monospace;
   --font-orbitron: "Orbitron", sans-serif;
 
@@ -114,11 +114,11 @@
 
 /* Шрифтовые классы */
 @utility font-manrope {
-  font-family: var(--font-manrope), "Manrope", sans-serif;
+  font-family: var(--font-manrope);
 }
 
 @utility font-inter {
-  font-family: var(--font-inter), "Inter", sans-serif;
+  font-family: var(--font-inter);
 }
 
 /* Glassmorphism-утилиты */
