@@ -370,5 +370,3 @@ GRANT EXECUTE ON FUNCTION public.deduct_wallet_atomic(
 
 COMMENT ON FUNCTION public.deduct_wallet_atomic(uuid, integer, text, public.transaction_type, text, jsonb)
 IS 'User-initiated debit. Locks Principal lifecycle and rejects all new debits unless the Principal is active.';
-COMMENT ON FUNCTION public.deduct_wallet_obligation_atomic(uuid, integer, text, public.transaction_type, text, jsonb)
-IS 'Narrow system settlement for an already accrued, idempotent White Label royalty. Does not authorize new user activity.';
