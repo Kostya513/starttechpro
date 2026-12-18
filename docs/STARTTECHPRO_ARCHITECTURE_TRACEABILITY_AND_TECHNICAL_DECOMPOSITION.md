@@ -590,6 +590,10 @@ Billing remediation and financial invariants remain a parallel protected workstr
 | D-12 | CI and release environments | Add staging/provider sandbox after authorized setup | Open; no external resources created |
 | D-13 | Architecture PR strategy | Create dedicated review PR from architecture branch after traceability review; do not reuse PR #1 | Open |
 
+## 14. P0 remediation execution
+
+The detailed, file-level P0/P1 remediation work packages, test matrix, dependencies and release gates are maintained in `docs/STARTTECHPRO_P0_REMEDIATION_ENGINEERING_PLAN.md`. This plan is the execution companion to this repository traceability baseline; it does not authorize production or external infrastructure changes.
+
 ## 14. Completion criteria for this traceability iteration
 
 This iteration is considered documented when:
