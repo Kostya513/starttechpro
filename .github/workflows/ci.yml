@@ -94,6 +94,11 @@ jobs:
             psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f "$migration"
           done
 
+      - name: Verify audit RPC privilege isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/audit_log_security.sql
+
       - name: Verify payment, refund and RLS invariants
         env:
           PGPASSWORD: postgres
