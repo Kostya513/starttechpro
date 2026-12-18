@@ -6,7 +6,7 @@ import "server-only"
  * В development режиме — mock-данные, в production — реальные запросы.
  */
 
-import { createServiceClient } from "./supabase"
+import { createServiceClient } from "./supabase-admin"
 
 export interface AnalyticsMetrics {
   totalUsers: number
