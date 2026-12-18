@@ -7,7 +7,6 @@ on:
   push:
     branches:
       - ecosystem-v1
-      - market-readiness/strategy-and-remediation
 
 permissions:
   contents: read
