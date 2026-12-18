@@ -364,6 +364,7 @@ DECLARE
   v_target_reversed integer;
   v_commission_reversal integer;
   v_subscription_user uuid;
+  v_payment_id uuid;
 BEGIN
   IF p_refund_intent_id IS NULL
      OR p_yookassa_refund_id IS NULL
@@ -376,7 +377,7 @@ BEGIN
   -- Use the same lock order as create_yookassa_refund_intent:
   -- original payment first, refund intent second. This prevents a deadlock
   -- between a retry reserving an intent and a webhook settling that intent.
-  SELECT payment_id INTO v_payment.id
+  SELECT payment_id INTO v_payment_id
   FROM public.payment_refunds
   WHERE id = p_refund_intent_id;
 
@@ -386,7 +387,7 @@ BEGIN
 
   SELECT * INTO v_payment
   FROM public.payments
-  WHERE id = v_payment.id
+  WHERE id = v_payment_id
   FOR UPDATE;
 
   IF NOT FOUND THEN
