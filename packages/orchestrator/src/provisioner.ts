@@ -182,54 +182,19 @@ export async function checkProvisionStatus(projectId: string): Promise<{
 }
 
 /**
- * Удаление инфраструктуры проекта (при отмене подписки)
+ * External deprovisioning is disabled until provider adapters can confirm
+ * each deletion and persist durable operation receipts.
+ *
+ * Returning false preserves the existing API contract while preventing the
+ * previous false-success behavior (log intent, archive row, claim completion).
  */
 export async function deprovisionProject(projectId: string): Promise<boolean> {
-  try {
-    logger.info("Provisioner", "deprovision", `Деактивация проекта: ${projectId.slice(0, 8)}`)
+  logger.warn(
+    "Provisioner",
+    "deprovision-disabled",
+    "Automatic deprovisioning is unavailable: provider deletion and reconciliation are not implemented.",
+    { projectId: projectId.slice(0, 8) }
+  )
 
-    const supabase = createServiceClient()
-    const { data: project } = await supabase
-      .from("projects")
-      .select("*")
-      .eq("id", projectId)
-      .single()
-
-    if (!project) {
-      logger.error("Provisioner", "deprovision-not-found", `Проект ${projectId.slice(0, 8)} не найден`)
-      return false
-    }
-
-    // Шаг 1: Удаление Vercel проекта
-    if (project.vercel_project_id) {
-      logger.info("Provisioner", "deprovision-vercel", `Удаление Vercel проекта: ${project.vercel_project_id}`)
-    }
-
-    // Шаг 2: Удаление поддомена
-    if (project.subdomain) {
-      logger.info("Provisioner", "deprovision-domain", `Удаление поддомена: ${project.subdomain}`)
-    }
-
-    // Шаг 3: Удаление ветки
-    if (project.branch_name) {
-      logger.info("Provisioner", "deprovision-branch", `Удаление ветки: ${project.branch_name}`)
-    }
-
-    // Шаг 4: Обновление статуса в БД
-    await supabase
-      .from("projects")
-      .update({
-        status: "archived",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", projectId)
-
-    logger.info("Provisioner", "deprovision-complete", `Проект ${projectId.slice(0, 8)} деактивирован`)
-    return true
-  } catch (error) {
-    logger.error("Provisioner", "deprovision-error", `Ошибка деактивации: ${String(error)}`, {
-      projectId: projectId.slice(0, 8),
-    })
-    return false
-  }
+  return false
 }
