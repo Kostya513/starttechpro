@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { createServerSupabase, createServiceClient } from "@/lib/supabase"
+import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 
 const MAX_LIMIT = 100
 const MAX_OFFSET = 100000
