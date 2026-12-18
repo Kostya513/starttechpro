@@ -27,6 +27,9 @@ export async function middleware(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser()
   const pathname = request.nextUrl.pathname
 
+  // API routes return JSON 401/403 from their own requireAdmin() guard.
+  if (pathname.startsWith("/api/")) return supabaseResponse
+
   if (pathname === "/login") {
     if (user && isAdminEmail(user.email)) {
       const url = request.nextUrl.clone()
