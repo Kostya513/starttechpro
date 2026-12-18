@@ -379,6 +379,21 @@ BEGIN
     p_description, v_metadata
   ) RETURNING id INTO v_transaction_id;
 
+  IF p_type = 'partner_commission' THEN
+    IF NULLIF(p_metadata ->> 'referredUserId', '') IS NULL THEN
+      RAISE EXCEPTION 'Partner commission requires referred user ID';
+    END IF;
+
+    UPDATE public.partner_referrals
+    SET lifetime_earnings = lifetime_earnings + p_amount
+    WHERE partner_id = p_user_id
+      AND referred_user_id = (p_metadata ->> 'referredUserId')::uuid;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Partner referral record not found for commission';
+    END IF;
+  END IF;
+
   RETURN QUERY SELECT true, v_new_balance, v_transaction_id, NULL::text;
 END;
 $$;
