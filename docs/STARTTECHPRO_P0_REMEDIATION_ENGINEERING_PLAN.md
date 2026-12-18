@@ -1107,3 +1107,38 @@ CI run #498 completed with conclusion \`success\` on exact HEAD \`c413847853e4cd
 Legal controller/entity, jurisdiction, retention basis/period by data class, project transfer/export rules, financial obligation policy, legal holds, processor/backup behavior and a verified live PostgreSQL catalog are still unavailable. No retention periods or legal bases are to be invented.
 
 **WP-13 disposition:** repository audit complete; implementation not started. Keep account deletion, automated closure and destructive purge disabled pending approval. WP-13A is ready for architectural review; WP-13B (retention/purge) remains blocked.
+
+
+---
+
+## 25. WP-13A technical design — non-destructive account closure foundation
+
+**Design document:** `docs/STARTTECHPRO_WP13A_ACCOUNT_CLOSURE_TECHNICAL_DESIGN.md`  
+**Design baseline:** `4898f9cec983fa1193ade44cc15877a7fd8ee673`  
+**Design commit:** `5894034016294a77826dad532b3b8ff055afe8a8`  
+**Status:** technical design prepared; implementation not started.
+
+### Confirmed integration constraints
+
+- `auth.users` remains the Principal and `profiles` remains its extension; no parallel Account/Identity domain is introduced.
+- Existing registration has independent Auth triggers for wallet and profile/consent. Lifecycle initialization must be additive and must not replace them.
+- Portal middleware explicitly bypasses API paths; it cannot be the only access gate.
+- RLS does not constrain service-role clients. Every privileged API mutation path needs an explicit lifecycle guard.
+- Existing Auth cascade FKs remain in place. A new backfilled `principal_lifecycle` FK with `ON DELETE RESTRICT` is proposed as a fail-closed barrier that blocks Auth deletion before any cascade executes.
+- Closure request and withdrawal are separate from session revocation, obligation settlement, final closure and erasure.
+
+### Proposed implementation contract
+
+- Add `principal_lifecycle` (one row per Auth Principal, backfilled and maintained by an additive Auth INSERT trigger).
+- Add idempotent `account_closure_requests` with one open request per Principal and append-only transition evidence.
+- Request/withdraw RPC derives the actor from `auth.uid()`; browser cannot supply Principal ID, lifecycle state, reviewer or timestamps.
+- Accepted request transitions to `closure_requested`, preserves read access needed for closure review, and blocks new business mutations.
+- Enforce gates in both authenticated RLS and all service-role API mutation paths. Middleware-only or RLS-only enforcement is insufficient.
+- No Auth deletion, data erasure, anonymization, FK cascade changes, automatic refunds/transfers or legal retention periods in WP-13A.
+- Admin review remains unavailable until a canonical staff authorization domain is verified.
+
+### Acceptance requirements
+
+Full inventory of RLS policies and privileged mutation routes; SQL tests for FK RESTRICT, request idempotency/concurrency, self-only actor binding, withdrawal, denied direct writes, mutation gates and unchanged financial/project/consent evidence; route tests for all service-role paths; complete CI.
+
+**Disposition:** technical design is documented. Implementation is gated on completion of the privileged mutation/RLS inventory and proof that every mutation path can enforce the lifecycle state. No migration or application code has been changed in this design iteration.
