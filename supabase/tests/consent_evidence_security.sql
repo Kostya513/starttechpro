@@ -297,6 +297,15 @@ BEGIN
     RAISE EXCEPTION 'Trusted server role is missing required consent privileges';
   END IF;
 
+  IF has_table_privilege('service_role', 'public.consent_events', 'INSERT')
+     OR has_table_privilege('service_role', 'public.consent_events', 'UPDATE')
+     OR has_table_privilege('service_role', 'public.consent_events', 'DELETE')
+     OR has_table_privilege('service_role', 'public.consent_intent_items', 'UPDATE')
+     OR has_table_privilege('service_role', 'public.consent_intent_items', 'DELETE')
+     OR has_table_privilege('service_role', 'public.consent_intents', 'DELETE') THEN
+    RAISE EXCEPTION 'Trusted API role must not rewrite or delete consent evidence';
+  END IF;
+
   IF has_function_privilege('anon', 'public.handle_new_user_profile()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.handle_new_user_profile()', 'EXECUTE') THEN
     RAISE EXCEPTION 'Untrusted roles must not execute the Auth trigger function directly';
