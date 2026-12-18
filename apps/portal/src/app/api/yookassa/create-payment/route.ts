@@ -2,7 +2,7 @@ import { createHash } from "crypto"
 import { NextResponse } from "next/server"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 import { PLANS, type PlanId } from "@/lib/plans"
-import { formatYooKassaAmount, isValidPaymentIdempotencyKey } from "@/lib/yookassa-money"
+import { formatYooKassaAmount, isValidPaymentIdempotencyKey, parseYooKassaAmount } from "@/lib/yookassa-money"
 
 type PaymentIntent = {
   id: string
@@ -16,6 +16,7 @@ type PaymentIntent = {
   idempotency_key: string | null
   provider_idempotence_key: string | null
   metadata: Record<string, unknown> | null
+  created_at: string
 }
 
 function getIdempotencyKey(request: Request, body: Record<string, unknown>): string | null {
@@ -92,7 +93,7 @@ export async function POST(request: Request) {
           provider_idempotence_key: providerIdempotenceKey,
         },
       })
-      .select("id,user_id,amount,currency,status,plan_id,yookassa_id,confirmation_url,idempotency_key,provider_idempotence_key,metadata")
+      .select("id,user_id,amount,currency,status,plan_id,yookassa_id,confirmation_url,idempotency_key,provider_idempotence_key,metadata,created_at")
       .single()
 
     if (insertError) {
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
 
       const { data: existingIntent, error: existingError } = await service
         .from("payments")
-        .select("id,user_id,amount,currency,status,plan_id,yookassa_id,confirmation_url,idempotency_key,provider_idempotence_key,metadata")
+        .select("id,user_id,amount,currency,status,plan_id,yookassa_id,confirmation_url,idempotency_key,provider_idempotence_key,metadata,created_at")
         .eq("user_id", user.id)
         .eq("idempotency_key", idempotencyKey)
         .maybeSingle()
@@ -127,12 +128,88 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Idempotency-Key уже использован для другого платежа" }, { status: 409 })
     }
 
+    if (intent.status === "completed") {
+      return NextResponse.json({
+        id: intent.yookassa_id,
+        status: "succeeded",
+        alreadyProcessed: true,
+      })
+    }
+
     if (intent.status !== "pending") {
       return NextResponse.json({ error: "Платёж с этим ключом уже завершён или отменён. Для новой попытки используйте новый ключ." }, { status: 409 })
     }
 
+    const auth = Buffer.from(shopId + ":" + secretKey).toString("base64")
+
+    // Never POST again when a provider ID is already linked: YooKassa idempotency
+    // keys expire after 24 hours. Retrieve the existing canonical payment instead.
+    if (intent.yookassa_id) {
+      const existingResponse = await fetch("https://api.yookassa.ru/v3/payments/" + encodeURIComponent(intent.yookassa_id), {
+        headers: { Authorization: "Basic " + auth },
+        cache: "no-store",
+      })
+      if (!existingResponse.ok) {
+        console.error("[Payment retry] Could not retrieve linked provider payment:", intent.yookassa_id, existingResponse.status)
+        return NextResponse.json({ error: "Не удалось проверить существующий платёж. Повторите позже с тем же Idempotency-Key." }, { status: 502 })
+      }
+
+      const existingPayment = await existingResponse.json()
+      if (
+        existingPayment.id !== intent.yookassa_id ||
+        parseYooKassaAmount(existingPayment.amount?.value) !== intent.amount ||
+        existingPayment.amount?.currency !== "RUB" ||
+        existingPayment.metadata?.user_id !== user.id ||
+        existingPayment.metadata?.type !== "subscription" ||
+        existingPayment.metadata?.payment_intent_key !== idempotencyKey || existingPayment.metadata?.plan_id !== planId
+      ) {
+        console.error("[Payment retry] Linked provider payment does not match local intent:", intent.id)
+        return NextResponse.json({ error: "Существующий платёж не совпадает с платёжным намерением; требуется сверка поддержки" }, { status: 409 })
+      }
+
+      const providerPatch: Record<string, unknown> = {
+        provider_status: existingPayment.status,
+        confirmation_url: existingPayment.confirmation?.confirmation_url || intent.confirmation_url || null,
+      }
+      if (existingPayment.status === "canceled") {
+        providerPatch.status = "failed"
+        providerPatch.failure_reason = existingPayment.cancellation_details?.reason || "canceled"
+      }
+
+      const { error: stateError } = await service
+        .from("payments")
+        .update(providerPatch)
+        .eq("id", intent.id)
+        .eq("status", "pending")
+
+      if (stateError) {
+        console.error("[Payment retry] Could not persist canonical provider state:", intent.id, stateError)
+        return NextResponse.json({ error: "Не удалось сохранить состояние существующего платежа" }, { status: 503 })
+      }
+
+      if (existingPayment.status === "canceled") {
+        return NextResponse.json({ error: "Платёж отменён. Для новой попытки используйте новый Idempotency-Key." }, { status: 409 })
+      }
+
+      return NextResponse.json({
+        id: existingPayment.id,
+        status: existingPayment.status,
+        confirmation_url: existingPayment.confirmation?.confirmation_url || intent.confirmation_url || null,
+        ...(existingPayment.status === "succeeded" ? { settlementPending: true } : {}),
+        
+      })
+    }
+
+    // YooKassa remembers Idempotence-Key for 24 hours only. Do not risk creating
+    // a second payment if a previous provider response could not be linked for too long.
+    const intentCreatedAt = Date.parse(intent.created_at)
+    if (!Number.isFinite(intentCreatedAt) || Date.now() - intentCreatedAt >= 23 * 60 * 60 * 1000) {
+      return NextResponse.json({
+        error: "Не удалось безопасно восстановить платёж в пределах срока идемпотентности провайдера. Нужна ручная сверка; не создавайте новый платёж.",
+      }, { status: 409 })
+    }
+
     const stableProviderKey = intent.provider_idempotence_key || providerIdempotenceKey
-    const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
     const response = await fetch("https://api.yookassa.ru/v3/payments", {
       method: "POST",
       headers: {
