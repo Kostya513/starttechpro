@@ -1,3 +1,5 @@
+import { describe, expect, it } from "vitest"
+
 /**
  * Тесты для Agent-Billing
  *
@@ -9,7 +11,7 @@
  * - calculateAITokenCost: расчёт стоимости AI-токенов
  */
 
-import { calculateAITokenCost, SUBSCRIPTION_PRICES, AI_TOKEN_RATES } from "./billing"
+import { calculateAITokenCost, SUBSCRIPTION_PRICES, AI_TOKEN_RATES } from "../billing"
 
 describe("Billing", () => {
   describe("SUBSCRIPTION_PRICES", () => {
