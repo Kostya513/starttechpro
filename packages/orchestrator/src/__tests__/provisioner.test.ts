@@ -23,18 +23,18 @@ describe("Provisioner", () => {
 
   describe("generateBranchName", () => {
     it("должен генерировать корректное имя ветки", () => {
-      const branch = generateBranchName("user_abc12345", "Мой проект")
+      const branch = generateBranchName("user_abc12345", "Мой проект", "proj_12345_abc")
       expect(branch).toMatch(/^user-[a-z0-9]+-[a-z0-9-]+$/)
     })
 
     it("должен обрезать длинные имена", () => {
       const longName = "a".repeat(100)
-      const branch = generateBranchName("user_abc12345", longName)
+      const branch = generateBranchName("user_abc12345", longName, "proj_12345_abc")
       expect(branch.length).toBeLessThanOrEqual(60)
     })
 
     it("должен заменять спецсимволы на дефисы", () => {
-      const branch = generateBranchName("user_abc12345", "test!@#project")
+      const branch = generateBranchName("user_abc12345", "test!@#project", "proj_12345_abc")
       expect(branch).not.toContain("!")
       expect(branch).not.toContain("@")
       expect(branch).not.toContain("#")
@@ -43,12 +43,12 @@ describe("Provisioner", () => {
 
   describe("generateSubdomain", () => {
     it("должен генерировать корректный поддомен", () => {
-      const subdomain = generateSubdomain("Мой проект")
+      const subdomain = generateSubdomain("Мой проект", "proj_12345_abc")
       expect(subdomain).toMatch(/^[a-z0-9-]+\.starttechpro\.ru$/)
     })
 
     it("должен заканчиваться на starttechpro.ru", () => {
-      const subdomain = generateSubdomain("test")
+      const subdomain = generateSubdomain("test", "proj_12345_abc")
       expect(subdomain).toContain(".starttechpro.ru")
     })
   })
