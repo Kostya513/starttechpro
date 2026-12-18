@@ -13,7 +13,7 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 "${PSQL[@]}" <<SQL
 INSERT INTO auth.users (id, email, raw_user_meta_data)
-VALUES ('$USER_ID', 'ci-concurrency@example.test', '{}'::jsonb);
+VALUES ('$USER_ID', 'ci-concurrency@example.test', jsonb_build_object('full_name', 'CI Concurrency', 'stp_consent_intent', 'ci-payment-concurrency-consent-token-v1'));
 
 UPDATE public.user_wallets
 SET balance = 10000,
