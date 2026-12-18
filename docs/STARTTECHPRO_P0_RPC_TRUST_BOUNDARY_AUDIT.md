@@ -2,7 +2,7 @@
 
 Version: 1.0  
 Date: 18.12.2026  
-Status: repository audit complete; WP-11 implementation committed; CI verification pending  
+Status: WP-11 implemented and accepted; CI run #50384573651 passed  
 Branch: `connector/architecture-foundation`  
 Audit baseline: source code at `bc7344101c6117860d736d2a4c47ad7626c2bf05` (WP-10 verified); documentation-only WP-10 acceptance commit follows.
 
@@ -150,4 +150,19 @@ WP-11 may be accepted only when:
 4. Existing Live Editor tests and project/version behavior remain compatible.
 5. The exact final implementation commit is green in both CI jobs.
 
-**Audit disposition:** both RPC trust boundaries had concrete repository-level exposure. The additive WP-11 remediation is now implemented on `connector/architecture-foundation` in migration `019_rpc_trust_boundary_hardening.sql`, with matching SQL and Live Editor regression tests and a CI step. The implementation preserves the existing StartTechPro domains and contracts. Final acceptance remains conditional on both CI jobs passing for the exact implementation HEAD. The `MAX + 1` allocation/insert race remains an explicit follow-up.
+**Audit disposition:** both RPC trust boundaries had concrete repository-level exposure. The additive WP-11 remediation is now implemented on `connector/architecture-foundation` in migration `019_rpc_trust_boundary_hardening.sql`, with matching SQL and Live Editor regression tests and a CI step. The implementation preserves the existing StartTechPro domains and contracts. Both CI jobs passed on the exact implementation HEAD `a7fe05195090ea6a76c63e2671556928f0498b0c` in run [#50384573651](https://github.com/Kostya513/starttechpro/actions/runs/50384573651), including TypeScript validation, unit tests, lint, production build, migrations 001–019 and the RPC trust-boundary SQL test. WP-11 is accepted and CI-verified; migration 019 has not been deployed to live Supabase. The `MAX + 1` allocation/insert race remains an explicit follow-up.
+
+
+## 8. WP-11 implementation and acceptance record
+
+- Migration: `supabase/migrations/019_rpc_trust_boundary_hardening.sql`.
+- Live Editor fail-closed handling and focused regression tests were added.
+- SQL trust-boundary test was integrated into CI.
+- Exact implementation HEAD: `a7fe05195090ea6a76c63e2671556928f0498b0c`.
+- GitHub Actions run [#50384573651](https://github.com/Kostya513/starttechpro/actions/runs/50384573651): both validation and PostgreSQL jobs completed successfully.
+- The subsequent branch HEAD `5247cef238e54d0eff6c2cfdc580b55f52808180` only updated documentation.
+- **Disposition:** WP-11 accepted and CI-verified. No live Supabase deployment or external service operation occurred.
+
+## 9. Follow-up
+
+The separate `MAX(version_number) + 1` request followed by an independent insert remains a concurrency race. The accepted WP-11 changes intentionally did not claim to solve it. The proposed follow-up is documented as WP-12 in `docs/STARTTECHPRO_P0_REMEDIATION_ENGINEERING_PLAN.md`; implementation requires separate architectural approval.
