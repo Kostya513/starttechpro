@@ -12,9 +12,11 @@
 
 ## 0. Executive architecture statement
 
-**StartTechPro is one integrated, intelligent digital ecosystem that combines customer-facing digital services, project and product delivery, business operations, shared information capabilities, financial mechanisms, integrations, and an intelligent execution environment.**
+**StartTechPro is one integrated IT company-ecosystem: a unified, intelligent system for creating digital products, services, platforms and business infrastructure from zero, delivering them turnkey, launching them, operating them, managing them and continuously evolving them.**
 
-StartTechPro is not merely a website, a collection of independent applications, a conventional SaaS dashboard, or an AI wrapper. It is a unified environment in which people and organizations can define goals, manage digital work, use ecosystem capabilities, coordinate human and automated execution, and obtain verifiable outcomes.
+StartTechPro is not a collection of independent applications, service shells, technical skeletons or disconnected providers. It is one coherent operating environment that combines customer engagement, discovery, product and solution design, engineering, integrations, infrastructure, deployment, operations, governance, finance and intelligent execution into a full-lifecycle delivery capability. People and organizations express an outcome they need; the ecosystem organizes the required capabilities and human/automated work, produces the solution, verifies the result and supports its ongoing operation and development.
+
+The phrase **“turnkey, full lifecycle”** describes the target business and product capability, not a claim that every capability is already implemented or production-ready. Current maturity must continue to be reported using the evidence states in this document.
 
 **CONNECTOR is a foundational internal capability of StartTechPro.** It provides intent understanding, planning, model and agent routing, orchestration, permissions, cloud and local execution, Computer Use, verification, and task-level observability. It is not a separate product, application, identity system, backend, database, workspace or parallel platform.
 
@@ -74,9 +76,11 @@ StartTechPro unifies the following capabilities:
 
 The current repository most strongly supports a project-based digital studio and customer/operations platform. The broader intelligent ecosystem is the target evolution, not a claim about current completeness.
 
+The target operating model is one end-to-end IT company-ecosystem, not a federation of loosely connected products. Its unified lifecycle is: understand the need → define the solution and scope → design architecture and experience → build and integrate → prepare infrastructure → deploy and launch → operate and manage → support, optimize and evolve. These are coordinated capabilities and domain responsibilities inside one system; they are not separate product shells or a requirement for separate microservices.
+
 ### 2.2 Non-negotiable principles
 
-1. **One ecosystem:** all capabilities belong to StartTechPro.
+1. **One ecosystem, one operating system:** all capabilities belong to StartTechPro and jointly serve the full lifecycle from discovery and creation to launch, operation, management and evolution; no capability is designed as an unrelated product shell.
 2. **One identity foundation:** no duplicate CONNECTOR identity or auth system.
 3. **One Account/Workspace model:** shared ecosystem primitives, not separate workspaces per module.
 4. **Domain ownership:** every business fact has one authoritative owner.
