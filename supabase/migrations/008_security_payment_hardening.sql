@@ -80,7 +80,7 @@ DECLARE
   v_partner_wallet public.user_wallets%ROWTYPE;
   v_partner_balance integer;
 BEGIN
-  IF p_payment_id IS NULL OR p_user_id IS NULL OR p_amount <= 0 OR p_currency <> 'RUB' THEN
+  IF p_payment_id IS NULL OR p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_currency IS NULL OR p_currency <> 'RUB' THEN
     RAISE EXCEPTION 'Invalid payment parameters';
   END IF;
 
@@ -281,7 +281,7 @@ DECLARE
   v_idempotency_key text;
   v_metadata jsonb;
 BEGIN
-  IF p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_currency <> 'RUB' THEN
+  IF p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_currency IS NULL OR p_currency <> 'RUB' THEN
     RETURN QUERY SELECT false, 0, NULL::uuid, 'Invalid debit parameters';
     RETURN;
   END IF;
@@ -379,7 +379,7 @@ DECLARE
   v_transaction_id uuid;
   v_metadata jsonb;
 BEGIN
-  IF p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_currency <> 'RUB'
+  IF p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_currency IS NULL OR p_currency <> 'RUB'
      OR p_idempotency_key IS NULL OR length(p_idempotency_key) < 8 THEN
     RETURN QUERY SELECT false, 0, NULL::uuid, 'Invalid credit parameters';
     RETURN;
