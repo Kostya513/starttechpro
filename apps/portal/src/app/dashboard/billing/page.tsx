@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { createClient } from "@/lib/supabase"
 
@@ -37,7 +37,7 @@ const labels: Record<string, string> = {
 
 export default function BillingPage() {
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const [paymentReturned, setPaymentReturned] = useState(false)
   const [loading, setLoading] = useState(true)
   const [wallet, setWallet] = useState<WalletData | null>(null)
   const [transactions, setTransactions] = useState<Transaction[]>([])
@@ -45,6 +45,7 @@ export default function BillingPage() {
 
   useEffect(() => {
     const load = async () => {
+      setPaymentReturned(new URLSearchParams(window.location.search).get("payment") === "return")
       const supabase = createClient()
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) {
@@ -101,7 +102,7 @@ export default function BillingPage() {
         <h1 className="mb-2 text-3xl font-bold text-white">Финансовая информация</h1>
         <p className="mb-8 text-sm text-gray-400">История операций и сведения по ранее проведённым платежам.</p>
 
-        {searchParams.get("payment") === "return" && (
+        {paymentReturned && (
           <div className="mb-6 rounded-lg border border-yellow-500/30 bg-yellow-500/5 p-4 text-sm text-yellow-200">
             Возврат со страницы платёжной системы не подтверждает оплату. Если у вас есть вопрос по платежу, обратитесь в поддержку.
           </div>
