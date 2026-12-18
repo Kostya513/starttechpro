@@ -7,7 +7,7 @@ export async function GET() {
   if (!auth.ok) return NextResponse.json({ error: "Недостаточно прав" }, { status: auth.status })
   try {
     const supabase = createServiceClient()
-    const { data: tasks, error } = await supabase.from("tasks").select("*").order("created_at", { ascending: false })
+    const { data: tasks, error } = await supabase.from("tasks").select("*").order("created_at", { ascending: false }).limit(500)
     if (error) return NextResponse.json({ error: "Не удалось загрузить задачи" }, { status: 500 })
     return NextResponse.json({ tasks: (tasks || []).map((t) => ({
       id: t.id, projectId: t.project_id, userId: t.user_id, assigneeId: t.assignee_id,
