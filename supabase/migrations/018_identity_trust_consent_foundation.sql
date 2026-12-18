@@ -133,7 +133,6 @@ CREATE TABLE public.consent_events (
   recorded_at timestamptz NOT NULL DEFAULT now(),
   source text NOT NULL DEFAULT 'registration' CHECK (source IN ('registration', 'account_settings', 'administrative')),
   request_id uuid,
-  UNIQUE (intent_id, purpose),
   CHECK (scope_type = 'principal' OR scope_id IS NOT NULL)
 );
 
@@ -157,7 +156,7 @@ REVOKE ALL ON TABLE
   public.consent_intents,
   public.consent_intent_items,
   public.consent_events
-FROM PUBLIC, anon, authenticated;
+FROM PUBLIC, anon, authenticated, service_role;
 
 GRANT SELECT, INSERT, UPDATE ON TABLE
   public.legal_documents,
@@ -166,7 +165,7 @@ GRANT SELECT, INSERT, UPDATE ON TABLE
   public.consent_intent_items
 TO service_role;
 
-GRANT SELECT, INSERT ON TABLE public.consent_events TO service_role;
+GRANT SELECT ON TABLE public.consent_events TO service_role;
 
 CREATE OR REPLACE FUNCTION public.guard_legal_document_revision()
 RETURNS trigger
@@ -196,10 +195,19 @@ BEGIN
     RAISE EXCEPTION 'Legal document revision content is immutable; create a new revision';
   END IF;
 
-  IF NEW.approved_at IS DISTINCT FROM OLD.approved_at
-     OR NEW.approval_reference IS DISTINCT FROM OLD.approval_reference
-     OR NEW.effective_at IS DISTINCT FROM OLD.effective_at THEN
-    RAISE EXCEPTION 'Legal approval evidence and effective date are immutable';
+  IF OLD.status <> 'draft' AND (
+       NEW.approved_at IS DISTINCT FROM OLD.approved_at
+       OR NEW.approval_reference IS DISTINCT FROM OLD.approval_reference
+       OR NEW.effective_at IS DISTINCT FROM OLD.effective_at
+     ) THEN
+    RAISE EXCEPTION 'Legal approval evidence and effective date are immutable after approval';
+  END IF;
+
+  IF OLD.status = 'draft' AND NEW.status = 'draft' AND (
+       NEW.approved_at IS DISTINCT FROM OLD.approved_at
+       OR NEW.approval_reference IS DISTINCT FROM OLD.approval_reference
+     ) THEN
+    RAISE EXCEPTION 'Draft documents cannot contain legal approval evidence';
   END IF;
 
   IF NEW.status IS DISTINCT FROM OLD.status THEN
@@ -223,6 +231,31 @@ CREATE TRIGGER legal_documents_revision_guard
   BEFORE INSERT OR UPDATE OR DELETE ON public.legal_documents
   FOR EACH ROW EXECUTE FUNCTION public.guard_legal_document_revision();
 
+CREATE OR REPLACE FUNCTION public.guard_consent_intent_item_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $
+DECLARE
+  v_status text;
+BEGIN
+  SELECT status INTO v_status
+    FROM public.consent_intents
+   WHERE id = NEW.intent_id
+   FOR UPDATE;
+
+  IF NOT FOUND OR v_status <> 'pending' THEN
+    RAISE EXCEPTION 'Consent intent items can only be added to a pending intent';
+  END IF;
+
+  RETURN NEW;
+END;
+$;
+
+CREATE TRIGGER consent_intent_items_pending_insert
+  BEFORE INSERT ON public.consent_intent_items
+  FOR EACH ROW EXECUTE FUNCTION public.guard_consent_intent_item_insert();
+
 CREATE OR REPLACE FUNCTION public.reject_immutable_evidence_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -245,8 +278,15 @@ CREATE OR REPLACE FUNCTION public.guard_consent_intent_transition()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
-AS $$
+AS $
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' OR NEW.consumed_at IS NOT NULL OR NEW.consumed_by IS NOT NULL THEN
+      RAISE EXCEPTION 'Consent intents must be created in pending state';
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'Consent intents cannot be deleted';
   END IF;
@@ -280,7 +320,7 @@ END;
 $$;
 
 CREATE TRIGGER consent_intents_transition_guard
-  BEFORE UPDATE OR DELETE ON public.consent_intents
+  BEFORE INSERT OR UPDATE OR DELETE ON public.consent_intents
   FOR EACH ROW EXECUTE FUNCTION public.guard_consent_intent_transition();
 
 CREATE OR REPLACE FUNCTION public.handle_new_user_profile()
