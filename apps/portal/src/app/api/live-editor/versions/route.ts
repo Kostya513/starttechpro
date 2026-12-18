@@ -35,9 +35,10 @@ export async function GET(request: Request) {
 
     const { data: versions, error } = await supabase
       .from("project_versions")
-      .select("*")
+      .select("id, project_id, version_number, parent_version_id, branch, title, description, author, agent_name, status, files, created_at")
       .eq("project_id", projectId)
       .order("version_number", { ascending: false })
+      .limit(100)
 
     if (error) {
       return NextResponse.json({ error: "Ошибка загрузки версий" }, { status: 500 })
