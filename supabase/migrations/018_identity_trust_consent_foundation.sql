@@ -3,6 +3,8 @@
 -- unavailable until counsel-approved documents and an explicitly reviewed policy
 -- are installed through a trusted administrative process.
 
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 CREATE TABLE public.legal_documents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   document_key text NOT NULL CHECK (document_key ~ '^[a-z][a-z0-9_.-]{1,99}$'),
@@ -327,8 +329,8 @@ CREATE OR REPLACE FUNCTION public.handle_new_user_profile()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
-AS $$
+SET search_path = pg_catalog, public, extensions, pg_temp
+AS $
 DECLARE
   v_token text;
   v_intent public.consent_intents%ROWTYPE;
@@ -349,7 +351,7 @@ BEGIN
   SELECT *
     INTO v_intent
     FROM public.consent_intents
-   WHERE token_hash = public.digest(v_token, 'sha256')
+   WHERE token_hash = digest(v_token, 'sha256')
    FOR UPDATE;
 
   IF NOT FOUND THEN
