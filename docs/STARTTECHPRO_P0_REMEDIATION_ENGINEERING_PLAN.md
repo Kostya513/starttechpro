@@ -1156,3 +1156,24 @@ Full inventory of RLS policies and privileged mutation routes; SQL tests for FK 
 - Portal middleware bypasses all API paths, confirming it cannot be the only gate.
 
 **Implementation status remains not started.** The technical design is now refined with the complete repository route/RLS classification. Next: implement the narrow lifecycle data model, FK RESTRICT barrier, request/withdraw RPC and direct-write gates; then integrate service-role user-route guards while preserving provider settlement and admin authorization. If full coverage cannot be proven, keep the package split and do not claim global access restriction.
+
+
+### WP-13A implementation status — code and regression suite added
+
+**Implementation snapshot:** commit `3451fd2150b271629024e19b7601f6db764e46af` (documentation snapshot; code commits precede it). CI is being rerun against the final implementation/docs HEAD.
+
+Implemented:
+- migration `021_account_closure_foundation.sql`: Principal lifecycle backfill and Auth INSERT trigger; Auth FK `ON DELETE RESTRICT`; closure request/event tables; self-bound authenticated request/withdraw RPCs; RLS read boundaries and restrictive write gates;
+- authenticated API `/api/account/closure` and Settings UI controls;
+- server-only lifecycle guard for user-originated service-role operations;
+- guard integration for partner claim/code creation, welcome notification, wallet top-up and subscription payment creation;
+- wallet balance GET made read-only (no wallet creation side effect);
+- YooKassa provider webhook settlement remains allowed for existing obligations; admin refund route remains under separate admin authorization;
+- SQL regression suite `supabase/tests/account_closure_foundation.sql` and helper tests `principal-lifecycle.test.ts`;
+- CI step executes the new SQL suite after registration consent fixtures.
+
+**Initial CI feedback:** migration 021 applied successfully; TypeScript validation, unit tests and lint passed. The first SQL test run exposed that the duplicate-open-request path returned the lifecycle-state error before the expected conflict. The migration was corrected to detect an existing open request before the state check. The test and full CI are being rerun; no acceptance claim until the final HEAD is green.
+
+**No deployment:** migration 021 has not been applied to any live Supabase instance. No production Auth Principal, wallet, ledger, payment, refund, project or consent record has been modified.
+
+**Remaining acceptance gates:** final CI green; inspect final branch diff and source branch immutability; verify that route-level user mutation guards and RLS policies are represented by tests. Admin review, access revocation, final closure, erasure and WP-13B remain out of scope.
