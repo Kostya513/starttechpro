@@ -14,7 +14,7 @@ export async function GET() {
 
     const serviceClient = createServiceClient()
 
-    let { data: partnerCode, error: codeError } = await serviceClient
+    const { data: initialPartnerCode, error: codeError } = await serviceClient
       .from("partner_codes")
       .select("referral_code, commission_rate, is_active")
       .eq("partner_id", user.id)
@@ -25,6 +25,7 @@ export async function GET() {
       return NextResponse.json({ error: "Не удалось загрузить партнёрский код" }, { status: 500 })
     }
 
+    let partnerCode = initialPartnerCode
     if (!partnerCode) {
       const candidate = `stp_${randomBytes(8).toString("hex")}`
       const { error: insertError } = await serviceClient.from("partner_codes").insert({
