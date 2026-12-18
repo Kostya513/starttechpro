@@ -27,7 +27,7 @@ BEGIN
     RAISE EXCEPTION 'Failed legacy registration left partial Auth/profile state';
   END IF;
 END;
-$;
+$$;
 
 -- A valid-looking token cannot authorize signup while no legal policy is configured.
 INSERT INTO public.consent_intents (
@@ -38,7 +38,7 @@ INSERT INTO public.consent_intents (
   'no-policy@example.test', 'ru', 'registration', now() + interval '10 minutes'
 );
 
-DO $
+DO $$
 DECLARE
   v_failed boolean := false;
 BEGIN
@@ -59,7 +59,7 @@ BEGIN
     RAISE EXCEPTION 'Signup succeeded without a configured legal policy';
   END IF;
 END;
-$;
+$$;
 
 -- Create legal revisions as drafts, then explicitly approve fixture revisions.
 INSERT INTO public.legal_documents (
@@ -235,7 +235,7 @@ BEGIN
     RAISE EXCEPTION 'Email-mismatched consent intent was accepted';
   END IF;
 END;
-$;
+$$;
 
 -- A document hash/version snapshot that differs from the approved registry must fail.
 INSERT INTO public.consent_intents (
@@ -258,7 +258,7 @@ INSERT INTO public.consent_intent_items (
   ('05200000-0000-4000-8000-000000000006', 'newsletter_opt_in', 'not_selected', false, 'policy-test-1',
    '05100000-0000-4000-8000-000000000003', 'newsletter', 'test-1', 'ru', repeat('c', 64));
 
-DO $
+DO $$
 DECLARE
   v_failed boolean := false;
 BEGIN
@@ -279,7 +279,7 @@ BEGIN
     RAISE EXCEPTION 'Document hash mismatch was accepted';
   END IF;
 END;
-$;
+$$;
 
 -- Expired intents cannot authorize registration.
 INSERT INTO public.consent_intents (
