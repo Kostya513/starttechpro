@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     const allowedTypes: ProjectType[] = ["website", "platform", "ai-agent", "telegram-bot", "mobile", "other"]
 
     if (typeof projectName !== "string" || !projectName.trim() || projectName.trim().length > 120 ||
-        typeof projectType !== "string" || !allowedTypes.includes(projectType)) {
+        typeof projectType !== "string" || !allowedTypes.includes(projectType as ProjectType)) {
       return NextResponse.json({ error: "Укажите корректное название и тип проекта" }, { status: 400 })
     }
     if (description !== undefined && (typeof description !== "string" || description.length > 10000)) {
