@@ -93,3 +93,40 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/payment_refund_lifecycle.sql
+
+  generate-lockfile:
+    name: Generate reproducible npm lockfile
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'market-readiness/strategy-and-remediation'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout working branch
+        uses: actions/checkout@v4
+        with:
+          ref: market-readiness/strategy-and-remediation
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Pin npm version
+        run: npm install --global npm@10.0.0
+
+      - name: Generate lockfile without lifecycle scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Commit lockfile if it changed
+        run: |
+          if [ -z "$(git status --porcelain package-lock.json)" ]; then
+            echo "package-lock.json is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "build: add reproducible npm lockfile"
+          git push origin HEAD:refs/heads/market-readiness/strategy-and-remediation
