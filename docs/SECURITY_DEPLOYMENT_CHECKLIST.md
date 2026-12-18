@@ -8,6 +8,7 @@ This checklist is mandatory before deploying the P0 hardening branch.
 - `NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION`: keep unset until legal documents and data-processing configuration are approved.
 - `NEXT_PUBLIC_ENABLE_CONTACT_FORM` and `ENABLE_CONTACT_INTAKE`: keep unset until the public data-intake legal basis and storage location are verified.
 - `ENABLE_SELF_SERVICE_BILLING`: keep unset. The current commercial model is project-based and self-service payments are not part of the initial pilot.
+- `ENABLE_PARTNER_PROGRAM`: keep unset until partner agreements, commission calculation, payout and tax handling are approved.
 - `ALLOW_MOCK_PROVISIONING`: never set in production. It is an explicit local-only opt-in for mock tests and is required before any development mock can deduct from a test wallet.
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
