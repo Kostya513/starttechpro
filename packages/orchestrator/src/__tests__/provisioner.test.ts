@@ -1,15 +1,34 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-/**
- * Тесты для Provisioner
- *
- * Проверяют:
- * - generateBranchName: генерация имени ветки
- * - generateSubdomain: генерация поддомена
- * - generateEnvVars: генерация переменных окружения
- */
+vi.mock("../billing", () => ({
+  checkBeforePublish: vi.fn(),
+  deductFromWallet: vi.fn(),
+}))
+vi.mock("../domain", () => ({
+  registerDomain: vi.fn(),
+  configureSubdomainDns: vi.fn(),
+  attachCustomDomain: vi.fn(),
+}))
+vi.mock("../hosting", () => ({
+  createHostingProject: vi.fn(),
+  deployProject: vi.fn(),
+  assignDomainToHosting: vi.fn(),
+}))
+vi.mock("../supabase", () => ({
+  createServiceClient: vi.fn(() => {
+    throw new Error("Provisioning must not create a database client")
+  }),
+}))
 
-import { generateBranchName, generateSubdomain, generateEnvVars } from "../provisioner"
+import { checkBeforePublish, deductFromWallet } from "../billing"
+import { createServiceClient } from "../supabase"
+import {
+  generateBranchName,
+  generateSubdomain,
+  generateEnvVars,
+  provisionProject,
+  simulateProvisionProject,
+} from "../provisioner"
 import type { ProvisionRequest } from "../provisioner"
 
 describe("Provisioner", () => {
@@ -21,6 +40,11 @@ describe("Provisioner", () => {
     planId: "starter",
   }
 
+  afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllEnvs()
+  })
+
   describe("generateBranchName", () => {
     it("должен генерировать корректное имя ветки", () => {
       const branch = generateBranchName("user_abc12345", "Мой проект", "proj_12345_abc")
@@ -28,8 +52,7 @@ describe("Provisioner", () => {
     })
 
     it("должен обрезать длинные имена", () => {
-      const longName = "a".repeat(100)
-      const branch = generateBranchName("user_abc12345", longName, "proj_12345_abc")
+      const branch = generateBranchName("user_abc12345", "a".repeat(100), "proj_12345_abc")
       expect(branch.length).toBeLessThanOrEqual(60)
     })
 
@@ -43,18 +66,17 @@ describe("Provisioner", () => {
 
   describe("generateSubdomain", () => {
     it("должен генерировать корректный поддомен", () => {
-      const subdomain = generateSubdomain("Мой проект", "proj_12345_abc")
-      expect(subdomain).toMatch(/^[a-z0-9-]+\.starttechpro\.ru$/)
+      expect(generateSubdomain("Мой проект", "proj_12345_abc"))
+        .toMatch(/^[a-z0-9-]+\\.starttechpro\\.ru$/)
     })
 
     it("должен заканчиваться на starttechpro.ru", () => {
-      const subdomain = generateSubdomain("test", "proj_12345_abc")
-      expect(subdomain).toContain(".starttechpro.ru")
+      expect(generateSubdomain("test", "proj_12345_abc")).toContain(".starttechpro.ru")
     })
   })
 
   describe("generateEnvVars", () => {
-    it("должен генерировать все необходимые переменные", () => {
+    it("должен генерировать необходимые переменные", () => {
       const envVars = generateEnvVars(mockProvision)
       expect(envVars.NEXT_PUBLIC_TENANT_ID).toBeDefined()
       expect(envVars.NEXT_PUBLIC_PROJECT_ID).toBe(mockProvision.projectId)
@@ -72,6 +94,45 @@ describe("Provisioner", () => {
       const enterprise = generateEnvVars({ ...mockProvision, planId: "enterprise" })
       expect(enterprise.NEXT_PUBLIC_ENABLE_PAYMENTS).toBe("true")
       expect(enterprise.NEXT_PUBLIC_ENABLE_ANALYTICS).toBe("true")
+    })
+  })
+
+  describe("mock financial isolation", () => {
+    it("returns simulation metadata without reporting real infrastructure creation", () => {
+      const result = simulateProvisionProject(mockProvision)
+      expect(result.executionMode).toBe("simulation")
+      expect(result.status).toBe("simulated")
+      expect(result.infrastructureCreated).toBe(false)
+      expect(result.financialOperationsPerformed).toBe(false)
+    })
+
+    it("never invokes Billing, database, domain, or hosting adapters when called directly", async () => {
+      vi.stubEnv("NODE_ENV", "development")
+      vi.stubEnv("ALLOW_MOCK_PROVISIONING", "true")
+
+      const result = await provisionProject(mockProvision)
+
+      expect(result.success).toBe(false)
+      expect(result.error).toContain("Mock-провижининг отключён")
+      expect(checkBeforePublish).not.toHaveBeenCalled()
+      expect(deductFromWallet).not.toHaveBeenCalled()
+      expect(createServiceClient).not.toHaveBeenCalled()
+      expect(configureSubdomainDns).not.toHaveBeenCalled()
+      expect(createHostingProject).not.toHaveBeenCalled()
+      expect(deployProject).not.toHaveBeenCalled()
+      expect(assignDomainToHosting).not.toHaveBeenCalled()
+    })
+
+    it("remains fail-closed in production even when the mock flag is enabled", async () => {
+      vi.stubEnv("NODE_ENV", "production")
+      vi.stubEnv("ALLOW_MOCK_PROVISIONING", "true")
+
+      const result = await provisionProject(mockProvision)
+
+      expect(result.success).toBe(false)
+      expect(result.error).toContain("реальные интеграции провайдеров не подключены")
+      expect(deductFromWallet).not.toHaveBeenCalled()
+      expect(createServiceClient).not.toHaveBeenCalled()
     })
   })
 })
