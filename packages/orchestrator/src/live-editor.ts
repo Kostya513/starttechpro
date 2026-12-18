@@ -9,6 +9,7 @@
  * - Проверка баланса перед ресурсоёмкими операциями
  */
 
+import { randomUUID } from "node:crypto"
 import { checkBalance, deductFromWallet } from "./billing"
 import { createServiceClient } from "./supabase"
 import { logger } from "./logger"
@@ -65,27 +66,48 @@ const OPERATION_COSTS = {
 /**
  * Получение следующего номера версии для проекта
  */
-async function getNextVersionNumber(projectId: string): Promise<number> {
-  try {
-    const supabase = createServiceClient()
-    const { data, error } = await supabase
-      .rpc("get_next_version_number", { p_project_id: projectId })
+async function createProjectVersion(params: {
+  projectId: string
+  idempotencyKey: string
+  parentId?: string | null
+  branch: string
+  title: string
+  description: string
+  author: EditCommit["author"]
+  agentName?: string
+  status: EditCommit["status"]
+  files: EditCommit["files"]
+  ragContext: EditCommit["ragContext"]
+}): Promise<EditCommit> {
+  const supabase = createServiceClient()
+  const { data, error } = await supabase
+    .rpc("create_project_version", {
+      p_project_id: params.projectId,
+      p_idempotency_key: params.idempotencyKey,
+      p_parent_version_id: params.parentId ?? null,
+      p_branch: params.branch,
+      p_title: params.title,
+      p_description: params.description,
+      p_author: params.author,
+      p_agent_name: params.agentName ?? null,
+      p_status: params.status,
+      p_files: params.files,
+      p_rag_context: params.ragContext,
+    })
+    .single()
 
-    if (error) {
-      throw new Error("RPC get_next_version_number returned an error")
-    }
-
-    if (typeof data !== "number" || !Number.isSafeInteger(data) || data < 1) {
-      throw new Error("RPC get_next_version_number returned an invalid version number")
-    }
-
-    return data
-  } catch (error) {
-    logger.error("LiveEditor", "version-number", "Не удалось получить корректный номер версии")
-    throw error instanceof Error
-      ? error
-      : new Error("Не удалось получить следующий номер версии")
+  if (error) {
+    logger.error("LiveEditor", "version-create", "Атомарное создание версии завершилось ошибкой", {
+      projectId: params.projectId.slice(0, 8),
+    })
+    throw new Error("Не удалось атомарно создать версию проекта")
   }
+
+  if (!data || typeof data !== "object" || !("id" in data)) {
+    throw new Error("RPC create_project_version returned an invalid version row")
+  }
+
+  return dbRowToCommit(data as Record<string, unknown>)
 }
 
 /**
@@ -127,45 +149,31 @@ export async function createCommit(params: {
   ragContext: EditCommit["ragContext"]
   author?: EditCommit["author"]
   agentName?: string
+  /** Reuse this UUID when retrying the same logical request after an uncertain response. */
+  idempotencyKey?: string
 }): Promise<EditCommit> {
-  const supabase = createServiceClient()
-  const versionNumber = await getNextVersionNumber(params.projectId)
-
-  const commitData = {
-    project_id: params.projectId,
-    version_number: versionNumber,
-    parent_version_id: params.parentId || null,
+  const commit = await createProjectVersion({
+    projectId: params.projectId,
+    idempotencyKey: params.idempotencyKey ?? randomUUID(),
+    parentId: params.parentId ?? null,
     branch: params.branch || "main",
     title: params.title,
     description: params.description,
     author: params.author || "user",
-    agent_name: params.agentName || null,
-    status: "draft" as const,
-    files: JSON.stringify(params.files),
-    rag_context: JSON.stringify(params.ragContext),
-  }
-
-  const { data, error } = await supabase
-    .from("project_versions")
-    .insert(commitData)
-    .select()
-    .single()
-
-  if (error) {
-    logger.error("LiveEditor", "commit-error", `Ошибка создания коммита: ${error.message}`, {
-      projectId: params.projectId.slice(0, 8),
-    })
-    throw new Error(`Ошибка создания версии: ${error.message}`)
-  }
-
-  logger.info("LiveEditor", "commit-created", `Создана версия #${versionNumber}`, {
-    projectId: params.projectId.slice(0, 8),
-    branch: commitData.branch,
-    filesCount: params.files.length,
-    author: commitData.author,
+    agentName: params.agentName,
+    status: "draft",
+    files: params.files,
+    ragContext: params.ragContext,
   })
 
-  return dbRowToCommit(data)
+  logger.info("LiveEditor", "commit-created", \`Создана версия \${commit.id.slice(0, 12)}\`, {
+    projectId: params.projectId.slice(0, 8),
+    branch: commit.branch,
+    filesCount: params.files.length,
+    author: commit.author,
+  })
+
+  return commit
 }
 
 /**
@@ -313,7 +321,11 @@ export async function approveAndMerge(commit: EditCommit, userId: string): Promi
 /**
  * Откат к указанной версии
  */
-export async function rollbackToCommit(projectId: string, commitId: string): Promise<{
+export async function rollbackToCommit(
+  projectId: string,
+  commitId: string,
+  idempotencyKey: string = randomUUID(),
+): Promise<{
   success: boolean
   rolledBackCommit: EditCommit
 }> {
@@ -321,61 +333,51 @@ export async function rollbackToCommit(projectId: string, commitId: string): Pro
     throw new Error("Rollback is unavailable until a real version-control and deployment adapter is configured.")
   }
 
-  logger.info("LiveEditor", "rollback", `Откат проекта ${projectId.slice(0, 8)} к версии ${commitId.slice(0, 12)}`)
+  logger.info("LiveEditor", "rollback", \`Откат проекта \${projectId.slice(0, 8)} к версии \${commitId.slice(0, 12)}\`)
 
   const supabase = createServiceClient()
-
-  // Получаем коммит, к которому откатываемся
-  const { data: targetCommit } = await supabase
+  const { data: targetCommit, error: targetError } = await supabase
     .from("project_versions")
     .select("*")
     .eq("id", commitId)
+    .eq("project_id", projectId)
     .single()
 
-  if (!targetCommit) {
-    throw new Error(`Версия ${commitId} не найдена`)
+  if (targetError || !targetCommit) {
+    throw new Error(\`Версия \${commitId} не найдена в указанном проекте\`)
   }
 
-  // Создаём новый коммит "rollback"
-  const versionNumber = await getNextVersionNumber(projectId)
-  const rollbackData = {
-    project_id: projectId,
-    version_number: versionNumber,
-    parent_version_id: commitId,
+  const rolledBackCommit = await createProjectVersion({
+    projectId,
+    idempotencyKey,
+    parentId: commitId,
     branch: "main",
-    title: `Откат к версии #${targetCommit.version_number}`,
-    description: `Автоматический откат к состоянию версии #${targetCommit.version_number}`,
-    author: "system" as const,
-    status: "merged" as const,
+    title: \`Откат к версии #\${targetCommit.version_number}\`,
+    description: \`Автоматический откат к состоянию версии #\${targetCommit.version_number}\`,
+    author: "system",
+    status: "merged",
     files: targetCommit.files,
-    rag_context: JSON.stringify({
+    ragContext: {
       userRequest: "Откат изменений",
-      aiRationale: `Выполнен откат к версии #${targetCommit.version_number}`,
+      aiRationale: \`Выполнен откат к версии #\${targetCommit.version_number}\`,
       relevantHistory: [commitId],
-    }),
-  }
+    },
+  })
 
-  const { data, error } = await supabase
-    .from("project_versions")
-    .insert(rollbackData)
-    .select()
-    .single()
-
-  if (error) {
-    logger.error("LiveEditor", "rollback-error", `Ошибка отката: ${error.message}`)
-    throw new Error(`Ошибка отката: ${error.message}`)
-  }
-
-  // Помечаем старый коммит как rolled_back
-  await supabase
+  const { error: statusError } = await supabase
     .from("project_versions")
     .update({ status: "rolled_back", updated_at: new Date().toISOString() })
     .eq("id", commitId)
+    .eq("project_id", projectId)
 
-  return {
-    success: true,
-    rolledBackCommit: dbRowToCommit(data),
+  if (statusError) {
+    logger.error("LiveEditor", "rollback-status", "Не удалось обновить статус исходной версии", {
+      projectId: projectId.slice(0, 8),
+    })
+    throw new Error("Откат создан, но статус исходной версии не удалось обновить")
   }
+
+  return { success: true, rolledBackCommit }
 }
 
 /**
