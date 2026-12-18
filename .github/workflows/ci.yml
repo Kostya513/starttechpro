@@ -99,6 +99,11 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/audit_log_security.sql
 
+      - name: Verify analytics and version RPC trust boundaries
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/rpc_trust_boundary_security.sql
+
       - name: Verify consent evidence and registration security
         env:
           PGPASSWORD: postgres
