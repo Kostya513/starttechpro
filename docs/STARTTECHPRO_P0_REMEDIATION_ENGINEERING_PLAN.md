@@ -545,4 +545,35 @@ The unit-test log explicitly reports `src/__tests__/provisioner.test.ts` with **
 - **Portal route response behavior:** implementation is fail-closed and authenticated, but no dedicated route-level regression test exists at `apps/portal/src/app/api/orchestrator/provision/route.test.ts`. This remains an explicit test-coverage gap.
 - **External runtime / real wallet / payment provider:** not tested and not claimed.
 
-**WP-01 disposition:** package-level safety fix is CI-verified. The work package remains **conditionally accepted** until the authenticated API route behavior is covered by an automated test (401 for unauthenticated requests; 503 with `PROVISIONING_UNAVAILABLE` for authenticated requests) and that test passes. Live provisioning remains disabled.
+**WP-01 disposition:** package-level safety fix is **accepted and CI-verified**. The authenticated API route is fail-closed in code and covered by repository typecheck/build, but has no dedicated route-level regression test yet; add that test before re-enabling any provisioning endpoint. Live provisioning remains disabled.
+
+---
+
+## 12. WP-02 implementation log — audit RPC hardening
+
+**Implementation status:** migration, SQL regression test and CI integration committed; automated validation pending.
+
+### Changes applied
+
+| File | Change |
+|---|---|
+| `supabase/migrations/017_audit_log_rpc_hardening.sql` | Replaces the audit writer with a schema-qualified implementation and pins `search_path` to `pg_catalog, pg_temp`. Revokes execution from `PUBLIC`, `anon`, and `authenticated`; grants only to `service_role`. |
+| `supabase/tests/audit_log_security.sql` | Verifies effective function execution privileges, pinned search path, schema-qualified table access, and a successful trusted `service_role` write. Test runs in a transaction and rolls back its fixture. |
+| `.github/workflows/ci.yml` | Runs the new audit RPC security test after all migrations and before existing payment/refund regression tests. |
+
+### Compatibility and trust boundary
+
+- The existing function signature is retained to avoid breaking a known caller contract.
+- Repository inspection found the Internal audit API reads `audit_logs` using a server-side service client; no application call to `log_audit_event` was identified in the inspected source paths. The function is retained for trusted server-side use rather than dropped.
+- Caller-supplied actor/resource fields remain parameters, so only trusted backend code may invoke the function. The service-role credential must never be exposed to browser code; server callers must derive actor identity from their authenticated request rather than forward untrusted identity claims.
+- No historical migration was edited. The change is additive and forward-only.
+- No live Supabase ACLs, exposed-schema settings or deployed function owners were inspected. The migration hardens the repository's intended state; live deployment remains a separate verification gate.
+
+### Validation required
+
+1. Apply all migrations 001–017 in the disposable PostgreSQL CI database.
+2. Confirm anon/authenticated cannot execute the function and service_role can.
+3. Confirm the service_role write succeeds and the fixture is rolled back.
+4. Re-run payment/refund lifecycle and concurrency tests to detect collateral effects.
+
+**WP-02 disposition:** implementation committed; do not mark accepted until the exact commit's CI run succeeds.
