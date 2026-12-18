@@ -1,7 +1,7 @@
 # StartTechPro — WP-15 Financial Obligation Ledger
 
 **Версия:** 1.0  
-**Статус:** архитектурная спецификация утверждена; реализация не начата  
+**Статус:** WP-15A утверждён; WP-15B реализован и принят; WP-15C — проектирование  
 **Рабочая ветка:** connector/architecture-foundation  
 **Архитектурный baseline:** 997c1f0007432f44c99bd506d3c46c3e4b5c3999  
 **Решения владельца продукта:** единый реестр для всей экосистемы; существующее Finance остаётся единственным источником истины по движению денег.
@@ -617,3 +617,25 @@ The implementation creates settlement intents only. It does not move money. Fina
 Migration 023 has not been deployed to live Supabase. No live user, wallet, payment, refund, provider or production configuration was changed.
 
 **Next:** WP-15C — deterministic, versioned calculation engine and evidence validation.
+
+## 16. WP-15C — deterministic calculation engine design
+
+**Detailed design:** `docs/STARTTECHPRO_WP15C_DETERMINISTIC_CALCULATION_ENGINE_DESIGN.md`  
+**Status:** audit complete; design proposal ready for owner approval. No WP-15C code has been implemented.
+
+The repository audit found that legacy `calculateAITokenCost` and storefront AI pricing use floating-point calculations and default rates for unknown models. `processWhiteLabelRoyalty` accepts caller-supplied revenue, reads mutable license terms and immediately debits the wallet. None of these functions is an authoritative FOL source or calculator. They remain outside the new engine.
+
+Proposed implementation is an isolated `@starttechpro/financial-engine` workspace package with no database, provider, network, wallet or UI dependencies. It provides:
+- strict normalized evidence validation through a closed source/event/schema registry;
+- exact-one approved pricing-policy resolution by source, obligation type, currency and half-open effective interval;
+- a closed, versioned calculator registry (`unit_rate.v1`, `percentage_of_basis.v1`, `fixed_amount.v1`);
+- decimal-string inputs, BigInt/rational arithmetic, explicit rounding modes and overflow protection;
+- canonical JSON, policy/snapshot SHA-256 digest and reproducible output;
+- typed fail-closed errors for unknown schema, metric, unit, policy, calculator, engine version or currency.
+
+V1 calculation currency is restricted to RUB/two decimal places. Quantity precision is capped at eight decimal places to match WP-15B `numeric(24,8)`. No floating-point financial input is accepted. Only per-line rounding is supported in v1; complex tiered pricing, tax/VAT, FX and other commercial formulas remain excluded.
+
+WP-15C does not seed or approve tariffs, activate AI Usage or White Label, modify legacy billing, create source adapters, write obligations, call Finance RPCs, move money, add workers or deploy migrations. It is a pure calculation/evidence layer. If implementation reveals a necessary database approval or integrity change, that must be separately designed and approved before SQL changes.
+
+**Next:** owner review and approval of the WP-15C design before implementation.
+
