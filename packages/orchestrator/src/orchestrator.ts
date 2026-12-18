@@ -54,7 +54,11 @@ export class AgentOrchestrator {
    * Запуск производства для проекта
    */
   async startProduction(project: ProjectContext, productType: string = "website"): Promise<ProductionChain> {
-    const roles = getChainForProductType(productType as keyof ReturnType<typeof getChainForProductType>)
+    const supportedProductTypes = ["website", "aiAgent", "b2bPlatform", "landing"] as const
+    const chainType = supportedProductTypes.includes(productType as (typeof supportedProductTypes)[number])
+      ? productType as (typeof supportedProductTypes)[number]
+      : "website"
+    const roles = getChainForProductType(chainType)
     
     const steps: ChainStep[] = roles.map((role) => ({
       agent: role,
