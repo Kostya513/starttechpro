@@ -2,7 +2,7 @@
 
 Version: 1.0  
 Date: 18.12.2026  
-Status: repository audit complete; remediation proposal pending approval  
+Status: repository audit complete; WP-11 implementation committed; CI verification pending  
 Branch: `connector/architecture-foundation`  
 Audit baseline: source code at `bc7344101c6117860d736d2a4c47ad7626c2bf05` (WP-10 verified); documentation-only WP-10 acceptance commit follows.
 
@@ -150,4 +150,4 @@ WP-11 may be accepted only when:
 4. Existing Live Editor tests and project/version behavior remain compatible.
 5. The exact final implementation commit is green in both CI jobs.
 
-**Audit disposition:** both RPC trust boundaries have concrete repository-level exposure. The remediation above is intentionally additive and keeps the existing StartTechPro domains and contracts. Implementation is pending approval of this work-package plan.
+**Audit disposition:** both RPC trust boundaries had concrete repository-level exposure. The additive WP-11 remediation is now implemented on `connector/architecture-foundation` in migration `019_rpc_trust_boundary_hardening.sql`, with matching SQL and Live Editor regression tests and a CI step. The implementation preserves the existing StartTechPro domains and contracts. Final acceptance remains conditional on both CI jobs passing for the exact implementation HEAD. The `MAX + 1` allocation/insert race remains an explicit follow-up.
