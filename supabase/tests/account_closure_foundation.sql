@@ -226,7 +226,6 @@ DO $$
 DECLARE
   v_failed boolean := false;
   v_success boolean;
-  v_balance integer;
   v_count integer;
 BEGIN
   BEGIN
@@ -293,43 +292,15 @@ BEGIN
     RAISE EXCEPTION 'New privileged user debit was not blocked during closure';
   END IF;
 
-  SELECT success, new_balance INTO v_success, v_balance
-    FROM public.deduct_wallet_obligation_atomic(
-      '07000000-0000-4000-8000-000000000001', 500, 'RUB',
-      'royalty_deduction'::public.transaction_type,
-      'Accrued White Label royalty',
-      jsonb_build_object('idempotency_key', 'wp14a-royalty-invoice-001')
-    );
-  IF v_success IS DISTINCT FROM true OR v_balance <> 12000 THEN
-    RAISE EXCEPTION 'Idempotent accrued royalty obligation did not settle: success %, balance %',
-      v_success, v_balance;
-  END IF;
-
-  -- A retry must return the original transaction and must not debit twice.
-  SELECT success, new_balance INTO v_success, v_balance
-    FROM public.deduct_wallet_obligation_atomic(
-      '07000000-0000-4000-8000-000000000001', 500, 'RUB',
-      'royalty_deduction'::public.transaction_type,
-      'Accrued White Label royalty',
-      jsonb_build_object('idempotency_key', 'wp14a-royalty-invoice-001')
-    );
-  IF v_success IS DISTINCT FROM true OR v_balance <> 12000 THEN
-    RAISE EXCEPTION 'Royalty obligation replay was not idempotent';
-  END IF;
-
-  v_failed := false;
-  BEGIN
-    PERFORM * FROM public.deduct_wallet_obligation_atomic(
+  SELECT success INTO v_success
+    FROM public.deduct_wallet_atomic(
       '07000000-0000-4000-8000-000000000001', 100, 'RUB',
-      'subscription_deduction'::public.transaction_type,
-      'Unsupported obligation',
-      jsonb_build_object('idempotency_key', 'wp14a-invalid-obligation-001')
+      'royalty_deduction'::public.transaction_type,
+      'Unverified royalty while closing',
+      jsonb_build_object('idempotency_key', 'wp14a-unverified-royalty-001')
     );
-  EXCEPTION WHEN SQLSTATE '22023' THEN
-    v_failed := true;
-  END;
-  IF NOT v_failed THEN
-    RAISE EXCEPTION 'Obligation RPC accepted a non-royalty debit type';
+  IF v_success IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'Unverified White Label royalty debit was allowed during closure';
   END IF;
 
   SELECT count(*) INTO v_count FROM public.project_versions
@@ -404,9 +375,9 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM public.user_wallets
-                  WHERE user_id = '07000000-0000-4000-8000-000000000001' AND balance = 12000)
+                  WHERE user_id = '07000000-0000-4000-8000-000000000001' AND balance = 12500)
      OR (SELECT count(*) FROM public.wallet_transactions
-          WHERE user_id = '07000000-0000-4000-8000-000000000001') <> 2
+          WHERE user_id = '07000000-0000-4000-8000-000000000001') <> 1
      OR (SELECT count(*) FROM public.projects
           WHERE user_id = '07000000-0000-4000-8000-000000000001') <> 2
      OR (SELECT count(*) FROM public.consent_events
@@ -431,18 +402,18 @@ BEGIN
   END IF;
 
   IF has_function_privilege('service_role',
-       'public.deduct_wallet_atomic_internal(uuid,integer,text,public.transaction_type,text,jsonb,boolean)',
+       'public.deduct_wallet_atomic_internal(uuid,integer,text,public.transaction_type,text,jsonb)',
        'EXECUTE')
      OR has_function_privilege('anon',
-       'public.deduct_wallet_obligation_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
+       'public.deduct_wallet_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
        'EXECUTE')
      OR has_function_privilege('authenticated',
-       'public.deduct_wallet_obligation_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
+       'public.deduct_wallet_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
        'EXECUTE')
      OR NOT has_function_privilege('service_role',
-       'public.deduct_wallet_obligation_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
+       'public.deduct_wallet_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
        'EXECUTE') THEN
-    RAISE EXCEPTION 'Wallet debit wrappers expose an unsafe privilege boundary';
+    RAISE EXCEPTION 'Wallet debit RPC privilege boundary is unsafe';
   END IF;
 
   IF has_function_privilege('anon', 'public.request_account_closure(uuid,boolean)', 'EXECUTE')
