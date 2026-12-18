@@ -87,7 +87,7 @@ It does not claim to audit or control workers, cron jobs or services outside the
 
 ## 7. Acceptance record
 
-<badge>WP-14A ACCEPTED</badge>
+**WP-14A: ACCEPTED**
 
 **Tested code HEAD:** `d224eaa449139336438f34b9b97e8c50b2c48a60`  
 **CI:** [Run #50399250185 — successful](https://github.com/Kostya513/starttechpro/actions/runs/50399250185)
