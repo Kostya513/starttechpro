@@ -205,7 +205,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
-AS $
+AS $$
 BEGIN
   IF NEW.refund_debt < OLD.refund_debt THEN
     INSERT INTO public.wallet_transactions (
@@ -228,7 +228,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS record_refund_debt_repayment_after_wallet_update ON public.user_wallets;
 CREATE TRIGGER record_refund_debt_repayment_after_wallet_update
