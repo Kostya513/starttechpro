@@ -22,13 +22,14 @@ This checklist is mandatory before deploying the P0 hardening branch.
 
 Apply migrations `008_security_payment_hardening.sql` through `015_refund_debt_ledger_type.sql` in order to the intended Supabase project using the normal migration/release process.
 
-Migrations 008–014:
+Migrations 008–015:
 - remove the authenticated user's direct UPDATE policy on `user_wallets`;
 - record consent evidence through the database trigger and prevent authenticated users from editing consent evidence fields;
 - add service-role-only atomic and idempotent wallet debit/credit and payment settlement functions;
 - persist payment intents before YooKassa calls, enforce stable per-user/provider idempotency keys, and support webhook recovery when provider linkage persistence fails;
 - reserve full/partial refunds idempotently, verify canonical refund objects, reverse wallet and partner ledger entries atomically, revoke only the refunded subscription period, and track wallet refund debt when refunded funds have already been spent;
 - preserve YooKassa fiscal receipt registration state separately from refund money-transfer status;
+- record refund-debt repayment as a separate transaction type so later debt recovery is not counted as a second provider refund;
 - add stable partner codes and server-side referral attribution on signup;
 - ensure welcome notifications can be triggered only once per account;
 - rate-limit public contact intake using a keyed IP hash without storing raw IP addresses.
