@@ -278,6 +278,34 @@ These two values can drift. The API is still the authoritative operation boundar
 9. Decide legal retention and withdrawal behavior with counsel; consent withdrawal must not automatically erase legally required financial records.
 10. Do not infer that a server-side timestamp alone proves legal sufficiency. Counsel must approve the evidence model and document text.
 
+### WP-05A — SQL identity/trust foundation (implemented; CI verification pending)
+
+**Additive migration:** `supabase/migrations/018_identity_trust_consent_foundation.sql`
+
+**Regression test:** `supabase/tests/consent_evidence_security.sql`
+
+**CI:** the PostgreSQL migration job now runs the WP-05A regression test after migration application and audit-RPC security checks.
+
+**Implemented contracts:**
+- `legal_documents`: versioned document registry with SHA-256, locale, effective date, approval reference and draft → approved → retired lifecycle. Revisions cannot be rewritten or deleted; new content requires a new revision.
+- `consent_purpose_policies`: trusted, versioned purpose policy for a flow. It is intentionally empty; no legal text or purpose policy is represented as approved by this migration.
+- `consent_intents`: email/locale/flow-bound, expiring, single-use intent; only a SHA-256 token hash is stored.
+- `consent_intent_items`: immutable server-side snapshot of purpose decision, policy version and exact document revision/hash.
+- `consent_events`: append-only evidence with Principal and future scope references, document snapshot, server occurrence/recording times and request correlation. No IP or user-agent collection is introduced.
+- Auth trigger replacement: registration fails closed without a valid pending intent, matching normalized email, current policy, required decisions and approved/effective exact document snapshots. Intent consumption, profile creation, event insertion and token/legacy-claim scrubbing execute in the Auth INSERT transaction.
+- Legacy profile fields remain compatibility projections. A privacy-notice acknowledgement is deliberately not projected as personal-data consent.
+- RLS and explicit least-privilege grants prevent anon/authenticated access; the service role cannot directly update/delete evidence or directly insert consent events.
+- No duplicate Identity/Account system is introduced. Current Auth subject is the adapter input; Account/Organization/Workspace scope remains representable without creating parallel entities now.
+
+**Explicitly not implemented in WP-05A:**
+- no approved legal documents or registration policies are seeded;
+- no Consent Intent API or registration UI integration exists yet;
+- the current browser registration flow does not send the new intent token and therefore remains fail-closed at the database boundary;
+- external Supabase Auth signup configuration has not been inspected or changed;
+- no live Supabase deployment or Auth-provider transaction behavior has been verified.
+
+**Disposition:** SQL foundation and regression test are committed to the working branch. Acceptance remains pending CI success, SQL review and subsequent server/API integration. Registration must remain disabled until legal approval, project-level Auth controls and the complete end-to-end flow are verified.
+
 **Required tests:**
 - changing browser metadata cannot manufacture an acceptance event;
 - wrong/expired/replayed intent is rejected;
