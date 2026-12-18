@@ -334,7 +334,7 @@ This remediation is code-level only until migration 012 is applied and verified 
 - Migration 014 persists YooKassa fiscal receipt registration state independently from refund settlement status.
 - The admin refund endpoint is restricted to the exact `ADMIN_EMAILS` allowlist, checks same-origin browser requests, and records the initiating and retrying administrator IDs in refund metadata. Self-service billing remains disabled by default.
 
-These are repository-level changes only. Migrations 012–014 have not been applied to a real Supabase staging project, no YooKassa merchant test-shop payment/refund cycle has been executed, and no real Supabase concurrency test has been run. Those remain release gates.
+These are repository-level changes only. Migrations 012–016 have not been applied to a real Supabase staging project, no YooKassa merchant test-shop payment/refund cycle has been executed, and no real Supabase concurrency test has been run. Those remain release gates.
 
 
 ## 14. Reproducible dependency installation
@@ -364,3 +364,13 @@ Source: YooKassa receipt guidance, checked 18.12.2026: https://yookassa.ru/devel
 - Unit tests assert the canonical minor-unit subscription values. SQL smoke tests assert both the debt-repayment amount and that the original refund ledger remains exactly equal to the provider refund amount.
 
 These changes are repository-level only. Migration 015 is exercised by the PostgreSQL CI smoke test; it has not been applied to a real Supabase staging project. Self-service billing remains disabled by default.
+
+
+## 17. Runtime and fiscal receipt semantics
+
+- CI and the repository runtime floor now use Node.js 22, matching the engine requirement of the resolved Supabase JS packages in the committed lockfile. The previous Node.js 20 install emitted EBADENGINE warnings.
+- Migration 016 makes `full_refund` describe the current refund operation, while `cumulative_full_refund` describes whether the sum of refunds now returns the entire payment. Existing refund-intent metadata is backfilled without losing the cumulative marker.
+- The refund API decides whether to send receipt data from the amount of the current refund operation versus the original payment amount. It no longer relies on a cumulative marker that could incorrectly classify the final partial installment as a full refund.
+- Unit tests cover full versus partial operation classification; PostgreSQL smoke tests cover the final partial installment and a one-shot full refund.
+
+Official YooKassa 54-FZ guidance distinguishes full refunds (receipt data omitted) from partial refunds (receipt object required): https://yookassa.ru/developers/payment-acceptance/receipts/54fz/yoomoney/refunds

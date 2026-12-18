@@ -20,7 +20,7 @@ This checklist is mandatory before deploying the P0 hardening branch.
 
 ## Database migration
 
-Apply migrations `008_security_payment_hardening.sql` through `015_refund_debt_ledger_type.sql` in order to the intended Supabase project using the normal migration/release process.
+Apply migrations `008_security_payment_hardening.sql` through `016_refund_operation_receipt_semantics.sql` in order to the intended Supabase project using the normal migration/release process.
 
 Migrations 008–015:
 - remove the authenticated user's direct UPDATE policy on `user_wallets`;
@@ -34,7 +34,7 @@ Migrations 008–015:
 - ensure welcome notifications can be triggered only once per account;
 - rate-limit public contact intake using a keyed IP hash without storing raw IP addresses.
 
-Do not deploy the application changes without applying all eight migrations first. Back up the database and test the migration against a staging copy before production.
+Do not deploy the application changes without applying all nine migrations first. Back up the database and test the migration against a staging copy before production.
 
 ## YooKassa configuration and validation
 
