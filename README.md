@@ -80,6 +80,7 @@ Feature flags, которые по умолчанию должны остава�
 - `NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION=true` — показать форму регистрации после юридической проверки. Дополнительно проверьте настройки Supabase Auth: скрытый UI не отключает прямую регистрацию через Auth API.
 - `NEXT_PUBLIC_ENABLE_CONTACT_FORM=true` и server-side `ENABLE_CONTACT_INTAKE=true` — включить сбор обращений только после проверки оператора, правового основания, регионов хранения и обработчиков.
 - `ENABLE_SELF_SERVICE_BILLING=true` — включить платежные endpoints только после проверки оферты, цен, чеков, возвратов и тестовых сценариев.
+- `ENABLE_PARTNER_PROGRAM=true` — включить партнёрские коды и начисления только после отдельного договора, налоговой и payout-проверки.
 
 ## Миграции Supabase
 
