@@ -841,3 +841,56 @@ Implement low-risk logging and outbound notification minimization with regressio
 - verify no secrets, recipient identifiers or provider response bodies appear in captured logs.
 
 Do not alter financial ledger semantics, provider idempotency, refund state transitions or external notification activation. Verify all callers and tests before changing helper contracts.
+
+
+---
+
+## 19. WP-10 implementation and verification — privacy-safe logs and notification minimization
+
+**Verified implementation HEAD:** `bc7344101c6117860d736d2a4c47ad7626c2bf05`  
+**GitHub Actions:** [CI run #475](https://github.com/Kostya513/starttechpro/actions/runs/50381108799) — completed successfully on the exact HEAD.
+
+### Changes applied
+
+| File | Change |
+|---|---|
+| `apps/portal/src/lib/safe-log.ts` | Adds a bounded safe-error logger with correlation IDs and allowlisted error codes/statuses; excludes messages, payloads, provider IDs and secrets. |
+| `apps/portal/src/lib/safe-log.test.ts` | Verifies that sensitive error messages/details are not emitted. |
+| `apps/portal/src/lib/email.ts` | Stops reading, logging and returning raw SendPulse rejection bodies; returns a bounded error code and correlation ID. |
+| `apps/portal/src/lib/email.test.ts` | Verifies provider rejection bodies and network error text are not exposed. |
+| `apps/portal/src/lib/telegram.ts` | Removes name/email from the default new-user notification and suppresses raw Telegram response bodies. |
+| `apps/portal/src/lib/telegram.test.ts` | Verifies notification minimization and safe error handling. |
+| `apps/portal/src/app/api/notifications/welcome/route.ts` | Uses the generic notification and records notification success only after a successful Telegram send. |
+| `apps/portal/src/app/api/wallet/topup/route.ts` | Replaces raw provider/error logging with safe structured logging. |
+| `apps/portal/src/app/api/yookassa/create-payment/route.ts` | Removes raw provider response details from application logs. |
+| `apps/portal/src/app/api/yookassa/refund/route.ts` | Removes raw provider response details; normalizes cancellation/rejection reason; repairs string-literal syntax verified by CI. |
+| `apps/portal/src/app/api/yookassa/webhook/route.ts` | Removes raw provider response details; normalizes cancellation reason; repairs string-literal syntax verified by CI. |
+
+### Acceptance evidence
+
+Both jobs in CI run #475 completed with conclusion `success`:
+
+| Verification | Result |
+|---|---|
+| TypeScript validation | Passed |
+| Unit tests | Passed |
+| Lint | Passed |
+| Production build | Passed |
+| PostgreSQL migrations 001–018 | Passed |
+| Audit RPC privilege isolation | Passed |
+| Consent evidence and registration security | Passed |
+| Payment/refund lifecycle and RLS invariants | Passed |
+| Concurrent wallet/refund idempotency | Passed |
+
+The first rerun exposed three malformed string literals in the refund/webhook cancellation normalization. Those were corrected in the two route files, and the full workflow passed on the resulting final HEAD above. The SQL job also passed independently.
+
+### Security and compatibility boundaries
+
+- Provider response bodies and raw network error messages are not copied into application logs or helper return values.
+- The default Telegram new-user event no longer includes the user's name or email.
+- The welcome notification's delivery timestamp now reflects the actual Telegram send result.
+- Canonical provider identifiers and financial evidence remain in the financial domain records where needed for reconciliation; they are not duplicated into application logs.
+- Refund/payment ledger semantics, idempotency keys and state-transition logic were not intentionally redesigned in this work package.
+- Tests use mocks and CI's disposable PostgreSQL environment. No live YooKassa, SendPulse, Telegram, Supabase or production service was contacted.
+
+**WP-10 disposition:** repository implementation is **accepted and CI-verified** on `bc7344101c6117860d736d2a4c47ad7626c2bf05`. This acceptance is limited to source code and CI validation; it does not establish provider configuration, live deployment, external transmission behavior or production log-sink configuration.
