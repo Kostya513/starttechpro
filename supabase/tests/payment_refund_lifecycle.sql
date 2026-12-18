@@ -138,6 +138,32 @@ BEGIN
     RAISE EXCEPTION 'Refund debt repayment ledger does not balance: %', v_repaid;
   END IF;
 
+  -- Paying refund debt must never clear an unrelated administrative restriction.
+  UPDATE public.user_wallets
+  SET refund_debt = 100,
+      is_blocked = true,
+      blocked_at = now(),
+      block_reason = 'Administrative fraud review'
+  WHERE user_id = v_payer;
+
+  UPDATE public.user_wallets
+  SET balance = balance + 200
+  WHERE user_id = v_payer;
+
+  SELECT balance, refund_debt, is_blocked INTO v_balance, v_debt, v_blocked
+  FROM public.user_wallets
+  WHERE user_id = v_payer;
+
+  IF v_balance <> 600 OR v_debt <> 0 OR NOT v_blocked
+     OR (SELECT block_reason FROM public.user_wallets WHERE user_id = v_payer) <> 'Administrative fraud review' THEN
+    RAISE EXCEPTION 'Refund debt repayment cleared or altered an independent administrative restriction';
+  END IF;
+
+  -- Restore the test account before exercising subscription settlement.
+  UPDATE public.user_wallets
+  SET is_blocked = false, blocked_at = NULL, block_reason = NULL
+  WHERE user_id = v_payer;
+
   -- A repeated client idempotency key resolves to the original refund intent.
   SELECT (public.create_yookassa_refund_intent(
     v_wallet_payment, 5000, 'wallet-refund-key-001', repeat('a', 64), 'CI partial top-up refund'
@@ -351,6 +377,17 @@ BEGIN
   END IF;
   IF NOT has_function_privilege('service_role', 'public.process_yookassa_refund(uuid,text,text,integer,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Service role cannot execute refund settlement';
+  END IF;
+  IF has_function_privilege('anon', 'public.create_yookassa_refund_intent(uuid,integer,text,text,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.create_yookassa_refund_intent(uuid,integer,text,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Untrusted roles can reserve YooKassa refunds';
+  END IF;
+  IF NOT has_function_privilege('service_role', 'public.create_yookassa_refund_intent(uuid,integer,text,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Service role cannot reserve YooKassa refunds';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.payment_refunds', 'SELECT')
+     OR has_table_privilege('anon', 'public.payment_refunds', 'SELECT') THEN
+    RAISE EXCEPTION 'Untrusted roles can read private refund records';
   END IF;
 END;
 $$;
