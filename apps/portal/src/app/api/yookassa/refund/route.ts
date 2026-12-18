@@ -103,15 +103,13 @@ export async function POST(request: Request) {
     }
 
     const origin = request.headers.get("origin")
-    if (origin) {
-      try {
-        const expectedOrigin = process.env.NEXT_PUBLIC_SITE_URL
-        if (!expectedOrigin || new URL(origin).origin !== new URL(expectedOrigin).origin) {
-          return NextResponse.json({ error: "Недопустимый источник запроса" }, { status: 403 })
-        }
-      } catch {
-        return NextResponse.json({ error: "Некорректный источник запроса" }, { status: 403 })
+    try {
+      const expectedOrigin = process.env.NEXT_PUBLIC_SITE_URL
+      if (!origin || !expectedOrigin || new URL(origin).origin !== new URL(expectedOrigin).origin) {
+        return NextResponse.json({ error: "Недопустимый источник запроса" }, { status: 403 })
       }
+    } catch {
+      return NextResponse.json({ error: "Некорректный источник запроса" }, { status: 403 })
     }
 
     const service = createServiceClient()
@@ -130,7 +128,7 @@ export async function POST(request: Request) {
     const payment = stored as Payment
     const { data: existingIntent, error: existingIntentError } = await service
       .from("payment_refunds")
-      .select("amount,status,yookassa_refund_id")
+      .select("amount,status,yookassa_refund_id,id")
       .eq("payment_id", payment.id)
       .eq("idempotency_key", idempotencyKey)
       .maybeSingle()
@@ -138,6 +136,10 @@ export async function POST(request: Request) {
     if (existingIntentError) {
       console.error("[YooKassa refund] Existing refund intent lookup failed:", existingIntentError)
       return NextResponse.json({ error: "Не удалось проверить повторный запрос на возврат" }, { status: 503 })
+    }
+
+    if (existingIntent && existingIntent.amount !== amount) {
+      return NextResponse.json({ error: "Idempotency-Key уже использован для возврата с другой суммой" }, { status: 409 })
     }
 
     if (payment.status === "refunded") {
