@@ -1,5 +1,7 @@
+import { randomUUID } from "crypto"
+
 /**
- * Telegram-сервис для отправки уведомлений
+ * Telegram notification delivery. Provider payloads are never written to logs.
  */
 
 interface TelegramOptions {
@@ -11,19 +13,20 @@ interface TelegramOptions {
 /**
  * Отправка сообщения в Telegram
  */
-export async function sendTelegram({ chatId, message, parseMode = "HTML" }: TelegramOptions): Promise<{ success: boolean; error?: string }> {
+export async function sendTelegram({ chatId, message, parseMode = "HTML" }: TelegramOptions): Promise<{ success: boolean; errorCode?: string; correlationId: string }> {
+  const correlationId = randomUUID()
   try {
     const token = process.env.TELEGRAM_BOT_TOKEN
     const defaultChatId = process.env.TELEGRAM_CHAT_ID
 
     if (!token) {
-      return { success: false, error: "TELEGRAM_BOT_TOKEN не настроен" }
+      return { success: false, errorCode: "NOT_CONFIGURED", correlationId }
     }
 
     const targetChatId = chatId || defaultChatId
 
     if (!targetChatId) {
-      return { success: false, error: "Не указан chatId" }
+      return { success: false, errorCode: "MISSING_RECIPIENT", correlationId }
     }
 
     const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
@@ -38,15 +41,15 @@ export async function sendTelegram({ chatId, message, parseMode = "HTML" }: Tele
     })
 
     if (!response.ok) {
-      const error = await response.text()
-      console.error("Telegram send error:", error)
-      return { success: false, error }
+      console.error("[Telegram] Provider rejected delivery", { correlationId, providerStatus: response.status })
+      return { success: false, errorCode: "PROVIDER_REJECTED", correlationId }
     }
 
-    return { success: true }
+    return { success: true, correlationId }
   } catch (error) {
-    console.error("Telegram send error:", error)
-    return { success: false, error: String(error) }
+    const errorCode = error instanceof Error ? error.name : "UNKNOWN"
+    console.error("[Telegram] Delivery request failed", { correlationId, errorCode })
+    return { success: false, errorCode, correlationId }
   }
 }
 
