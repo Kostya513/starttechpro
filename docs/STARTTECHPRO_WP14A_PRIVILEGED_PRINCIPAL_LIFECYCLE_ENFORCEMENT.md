@@ -25,10 +25,12 @@ Before Live Editor operations, server-side guards require:
 The application checks cover version creation, rollback, preview, merge and A/B test entry points. Read-only history retrieval remains available.
 
 The database repeats enforcement under locks:
-- `create_project_version` locks the project row, validates the idempotency receipt, then locks the Principal lifecycle row `FOR SHARE` before a new version is inserted;
-- the existing version-number trigger now also checks the owner lifecycle under a row lock, covering direct/legacy inserts;
+- `create_project_version` locks the project row, validates the idempotency receipt, then invokes a narrowly granted definer helper that locks the Principal lifecycle row `FOR SHARE` before a new version is inserted. The RPC remains `SECURITY INVOKER`;
+- the existing version-number trigger checks the owner lifecycle under a row lock, covering direct/legacy inserts;
 - a database trigger rejects project-version UPDATE and DELETE while the owner is not active;
-- an idempotent replay of an already-created version may return the original row without creating new state.
+- an idempotent replay of an already-created version may return the original row without creating new state;
+- new payment-intent INSERTs, partner-code INSERTs and partner-referral INSERTs are checked in database triggers, covering the service-role routes that create these records;
+- payment UPDATEs remain available for provider settlement, while payment Principal ownership is immutable.
 
 The lifecycle row lock serializes a new project-version mutation against the closure request's `FOR UPDATE` lock. If version creation acquires the lock first, closure waits until it commits; if closure commits first, the version mutation sees the non-active state and fails.
 
@@ -44,6 +46,8 @@ The public server-side `deduct_wallet_atomic` signature remains unchanged for co
 The internal debit implementation is not executable by `service_role`, `authenticated`, `anon` or `PUBLIC`; only the public wrapper is granted to `service_role`. The lifecycle row lock prevents a new debit from racing a closure request.
 
 The orchestrator's exported `deductFromWallet` performs an early fail-closed application check as well. Subscription renewal and Split Payment entry points explicitly check lifecycle. The database RPC remains the authoritative race-safe boundary.
+
+The Portal partner claim, partner-code creation and YooKassa payment-intent paths retain their application checks; the new INSERT triggers are the race-safe database boundary. Authenticated support-ticket creation remains protected by the existing RLS restriction, and read-only account/history access is not removed.
 
 ## 4. Financial operations and deliberate exclusions
 
@@ -68,6 +72,7 @@ The WP-14A regression suite verifies:
 - direct privileged project-version INSERT, UPDATE and DELETE are rejected during closure;
 - the atomic project-version RPC rejects a new version while closure is pending;
 - ordinary privileged wallet debits, including royalty-type debits without trusted source evidence, are rejected during closure;
+- new privileged payment intents, partner codes and partner referrals are rejected during closure, while provider updates to an existing payment remain possible;
 - the internal wallet debit function is not executable by service roles;
 - the public debit RPC remains service-role-only;
 - existing wallet, ledger, project and consent evidence is preserved;
