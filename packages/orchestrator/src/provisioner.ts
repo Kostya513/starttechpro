@@ -89,11 +89,14 @@ function createProjectSlug(projectName: string): string {
 }
 
 function generateBranchName(userId: string, projectName: string, projectId: string): string {
-  return `user-${userId.slice(0, 8)}-${createProjectSlug(projectName)}-${projectId.slice(0, 8)}`
+  const userSuffix = userId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8)
+  const projectSuffix = projectId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8)
+  return `user-${userSuffix}-${createProjectSlug(projectName)}-${projectSuffix}`
 }
 
 function generateSubdomain(projectName: string, projectId: string): string {
-  return `${createProjectSlug(projectName)}-${projectId.slice(0, 8)}.starttechpro.ru`
+  const projectSuffix = projectId.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8)
+  return `${createProjectSlug(projectName)}-${projectSuffix}.starttechpro.ru`
 }
 
 function generateEnvVars(provision: ProvisionRequest): Record<string, string> {
