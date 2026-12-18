@@ -113,10 +113,8 @@ Feature flags, которые по умолчанию должны остава�
 12. `012_payment_intent_idempotency.sql`
 13. `013_yookassa_refund_lifecycle.sql`
 14. `014_yookassa_refund_receipt_status.sql`
-12. `012_payment_intent_idempotency.sql`
-13. `013_yookassa_refund_lifecycle.sql`
 
-Миграции 008–013 добавляют ограничения доступа к финансовым и проектным данным, атомарные операции кошелька, платёжный settlement, серверную атрибуцию рефералов, устойчивую регистрацию платёжных намерений с идемпотентностью, полный учёт возвратов, сторнирование партнёрских комиссий и погашение задолженности кошелька. Применять их к production можно только после staging-прогона, backup и проверки схемы/грантов.
+Миграции 008–014 добавляют ограничения доступа к финансовым и проектным данным, атомарные операции кошелька, платёжный settlement, серверную атрибуцию рефералов, устойчивую регистрацию платёжных намерений с идемпотентностью, полный учёт возвратов, сторнирование партнёрских комиссий, погашение задолженности кошелька и отдельный статус фискального чека возврата. Применять их к production можно только после staging-прогона, backup и проверки схемы/грантов.
 
 ## Release gates
 
@@ -124,7 +122,7 @@ Feature flags, которые по умолчанию должны остава�
 - Провести юридическую проверку оферты, политики ПДн, согласий, cookie/analytics и платёжных условий.
 - Подтвердить фактические регионы хранения основной БД, логов и резервных копий, а также основания передачи данных обработчикам.
 - Отключить public signups в Supabase до готовности legal pack.
-- Применить и проверить миграции 001–013 на staging.
+- Применить и проверить миграции 001–014 на staging.
 - Прогнать YooKassa: success, canceled, pending, duplicate webhook, mismatch amount/currency/metadata, database failure, full/partial refund, refund receipt, external refund and wallet debt repayment.
 - Подключить и проверить реальные LLM, hosting, DNS, deployment, monitoring, backup/restore adapters.
 - Проверить изоляцию пользователей, admin allowlist, RLS и отсутствие service-role ключей в browser bundle.

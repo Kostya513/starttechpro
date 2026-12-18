@@ -20,21 +20,23 @@ This checklist is mandatory before deploying the P0 hardening branch.
 
 ## Database migration
 
-Apply migrations `008_security_payment_hardening.sql` through `013_yookassa_refund_lifecycle.sql` in order to the intended Supabase project using the normal migration/release process.
+Apply migrations `008_security_payment_hardening.sql` through `014_yookassa_refund_receipt_status.sql` in order to the intended Supabase project using the normal migration/release process.
 
-Migrations 008–013:
+Migrations 008–014:
 - remove the authenticated user's direct UPDATE policy on `user_wallets`;
 - records initial consent facts from signup metadata in the database trigger;
 - prevents authenticated users from editing consent evidence fields;
 - add service-role-only atomic and idempotent wallet debit/credit and payment settlement functions;
 - persist payment intents before YooKassa calls, enforce stable per-user/provider idempotency keys, and support webhook recovery when provider linkage persistence fails;
+- reserve full/partial refunds idempotently, reverse wallet and partner ledger entries atomically, and record wallet debt when refunded funds have already been spent;
+- preserve YooKassa fiscal receipt registration state separately from the refund money-transfer state;
 - reserve full/partial refunds idempotently, verify canonical refund objects, reverse wallet and partner ledger entries, revoke only the refunded subscription period, and track wallet refund debt when funds have already been spent;
 - add stable partner codes and server-side referral attribution on signup;
 - persist YooKassa payment intents before provider calls, implement idempotent refund settlement and preserve fiscal receipt registration status separately from money movement;
 - ensure welcome notifications can be triggered only once per account;
 - rate-limit public contact intake using a keyed IP hash without storing raw IP addresses.
 
-Do not deploy the application changes without applying all six migrations first. Back up the database and test the migration against a staging copy before production.
+Do not deploy the application changes without applying all seven migrations first. Back up the database and test the migration against a staging copy before production.
 
 ## YooKassa configuration and validation
 

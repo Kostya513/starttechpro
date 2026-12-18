@@ -236,7 +236,7 @@ At the time of the initial audit, no runtime or CI test had been confirmed. Subs
 - Включать contact intake только после подтверждения правового основания и фактической конфигурации обработки.
 
 **P0 — до приёма оплаты**
-- Прогнать миграции 008–009 на staging и проверить grants, RLS, trigger functions, enum types и function ownership.
+- Прогнать миграции 001–014 на staging и проверить grants, RLS, trigger functions, enum types, function ownership и обратимость релиза.
 - Провести тестовую матрицу YooKassa, включая duplicate notifications, несовпадение суммы/валюты/metadata, отмену и сбой БД.
 - Проверить фискализацию, НДС/ставку налога, режим налогообложения и тексты чеков с бухгалтером.
 - Согласовать цену, объём услуги, этапы оплаты, возвраты и права на результаты работ.
@@ -308,7 +308,7 @@ At the time of the initial audit, no runtime or CI test had been confirmed. Subs
 - Прямые authenticated INSERT/UPDATE/DELETE для проектов и финансовых таблиц отозваны; проект создаётся серверным API после проверки сессии.
 - Исправлены несовместимости типов в partner, wallet, analytics и middleware коде, а также добавлены тесты для pure helper функций.
 - Актуальная CI-проверка прошла: install, typecheck, unit tests, lint и production builds.
-- Миграции 008–011 всё ещё требуют отдельного применения и проверки на staging; успешный build не проверяет поведение RLS, SQL-триггеров, RPC и платёжных интеграций.
+- Миграции 008–014 всё ещё требуют отдельного применения и проверки на реальном staging; успешный build и локальный PostgreSQL smoke test не подтверждают фактическую схему Supabase, grants, Auth triggers, RLS-поведение и интеграцию YooKassa.
 
 
 ## 12. Payment intent hardening — implementation in progress
@@ -331,9 +331,10 @@ This remediation is code-level only until migration 012 is applied and verified 
 - Refund intents reserve the refundable remainder under a row lock. Full and partial refunds settle atomically and idempotently; wallet top-up refunds debit available funds and create non-spendable debt for any shortfall; future credits repay that debt before becoming spendable.
 - Subscription refunds reverse partner commissions proportionally and cancel only the subscription period linked to the refunded payment. Partial refunds include the configured fiscal receipt; full refunds rely on the original receipt. The billing history displays refunds as debits and exposes outstanding refund debt.
 - Migration 013 backfills provider success evidence for legacy completed payments and links matching active subscriptions to their latest completed payment.
+- Migration 014 persists YooKassa fiscal receipt registration state independently from refund settlement status.
 - The admin refund endpoint is restricted to the exact `ADMIN_EMAILS` allowlist, checks same-origin browser requests, and records the initiating and retrying administrator IDs in refund metadata. Self-service billing remains disabled by default.
 
-These are repository-level changes only. Migration 013 has not been applied to staging, and no YooKassa merchant test-shop refund cycle or real database concurrency test has been executed. Those remain release gates.
+These are repository-level changes only. Migrations 012–014 have not been applied to a real Supabase staging project, no YooKassa merchant test-shop payment/refund cycle has been executed, and no real Supabase concurrency test has been run. Those remain release gates.
 
 
 ## 14. Reproducible dependency installation
