@@ -112,11 +112,9 @@ export default function AuditLogPage() {
             <option value="subscription">Подписка</option>
             <option value="task">Задача</option>
             <option value="agent">Агент</option>
-            <option value="settings">Нас��ройки</option>
+            <option value="settings">Настройки</option>
           </select>
-          <button className="glass rounded-lg px-3 py-1.5 text-xs text-[#FAFAFA] hover:bg-white/[0.04] transition-all">
-            Экспорт
-          </button>
+          
         </div>
       </div>
 
