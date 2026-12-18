@@ -244,10 +244,6 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF public.lock_principal_lifecycle_state(v_partner_id) IS DISTINCT FROM 'active' THEN
-    RETURN NEW;
-  END IF;
-
   BEGIN
     INSERT INTO public.partner_referrals (
       partner_id, referred_user_id, commission_rate, referral_code,
