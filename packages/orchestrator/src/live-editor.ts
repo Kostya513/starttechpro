@@ -166,7 +166,7 @@ export async function createCommit(params: {
     ragContext: params.ragContext,
   })
 
-  logger.info("LiveEditor", "commit-created", \`Создана версия \${commit.id.slice(0, 12)}\`, {
+  logger.info("LiveEditor", "commit-created", `Создана версия ${commit.id.slice(0, 12)}`, {
     projectId: params.projectId.slice(0, 8),
     branch: commit.branch,
     filesCount: params.files.length,
@@ -333,7 +333,7 @@ export async function rollbackToCommit(
     throw new Error("Rollback is unavailable until a real version-control and deployment adapter is configured.")
   }
 
-  logger.info("LiveEditor", "rollback", \`Откат проекта \${projectId.slice(0, 8)} к версии \${commitId.slice(0, 12)}\`)
+  logger.info("LiveEditor", "rollback", `Откат проекта ${projectId.slice(0, 8)} к версии ${commitId.slice(0, 12)}`)
 
   const supabase = createServiceClient()
   const { data: targetCommit, error: targetError } = await supabase
@@ -344,7 +344,7 @@ export async function rollbackToCommit(
     .single()
 
   if (targetError || !targetCommit) {
-    throw new Error(\`Версия \${commitId} не найдена в указанном проекте\`)
+    throw new Error(`Версия ${commitId} не найдена в указанном проекте`)
   }
 
   const rolledBackCommit = await createProjectVersion({
@@ -352,14 +352,14 @@ export async function rollbackToCommit(
     idempotencyKey,
     parentId: commitId,
     branch: "main",
-    title: \`Откат к версии #\${targetCommit.version_number}\`,
-    description: \`Автоматический откат к состоянию версии #\${targetCommit.version_number}\`,
+    title: `Откат к версии #${targetCommit.version_number}`,
+    description: `Автоматический откат к состоянию версии #${targetCommit.version_number}`,
     author: "system",
     status: "merged",
     files: targetCommit.files,
     ragContext: {
       userRequest: "Откат изменений",
-      aiRationale: \`Выполнен откат к версии #\${targetCommit.version_number}\`,
+      aiRationale: `Выполнен откат к версии #${targetCommit.version_number}`,
       relevantHistory: [commitId],
     },
   })
