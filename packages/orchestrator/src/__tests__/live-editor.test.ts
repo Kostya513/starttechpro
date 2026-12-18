@@ -7,6 +7,19 @@ vi.mock("../supabase", () => ({
   createServiceClient: vi.fn(),
 }))
 
+function lifecycleLookup(state = "active") {
+  return (table: string) => {
+    const query: Record<string, unknown> = {}
+    query.select = vi.fn(() => query)
+    query.eq = vi.fn(() => query)
+    query.maybeSingle = vi.fn().mockResolvedValue({
+      data: table === "projects" ? { user_id: "project-owner" } : { state },
+      error: null,
+    })
+    return query
+  }
+}
+
 describe("LiveEditor", () => {
   beforeEach(() => {
     vi.mocked(createServiceClient).mockReset()
@@ -40,7 +53,7 @@ describe("LiveEditor", () => {
     it("uses one atomic RPC and passes the stable idempotency key", async () => {
       const single = vi.fn().mockResolvedValue({ data: row, error: null })
       const rpc = vi.fn(() => ({ single }))
-      vi.mocked(createServiceClient).mockReturnValue({ rpc } as never)
+      vi.mocked(createServiceClient).mockReturnValue({ from: vi.fn(lifecycleLookup()), rpc } as never)
 
       const result = await createCommit(params)
 
@@ -54,6 +67,17 @@ describe("LiveEditor", () => {
       }))
     })
 
+    it("blocks version creation when the owning Principal is closing", async () => {
+      const rpc = vi.fn()
+      vi.mocked(createServiceClient).mockReturnValue({
+        from: vi.fn(lifecycleLookup("closure_requested")),
+        rpc,
+      } as never)
+
+      await expect(createCommit(params)).rejects.toThrow("Principal is not active")
+      expect(rpc).not.toHaveBeenCalled()
+    })
+
     it("does not fall back to a separate insert when the atomic RPC fails", async () => {
       const single = vi.fn().mockResolvedValue({
         data: null,
@@ -61,7 +85,7 @@ describe("LiveEditor", () => {
       })
       const rpc = vi.fn(() => ({ single }))
       const from = vi.fn()
-      vi.mocked(createServiceClient).mockReturnValue({ rpc, from } as never)
+      vi.mocked(createServiceClient).mockReturnValue({ from: vi.fn(lifecycleLookup()), rpc } as never)
 
       await expect(createCommit(params)).rejects.toThrow("Не удалось атомарно создать версию проекта")
       expect(rpc).toHaveBeenCalledTimes(1)
