@@ -33,12 +33,34 @@ AS $$
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(NEW.referred_user_id::text, 0));
 
+  IF NEW.partner_id = NEW.referred_user_id THEN
+    RAISE EXCEPTION 'Self referrals are not allowed'
+      USING ERRCODE = '23514';
+  END IF;
+
   IF EXISTS (
     SELECT 1 FROM public.partner_referrals
     WHERE referred_user_id = NEW.referred_user_id
   ) THEN
     RAISE EXCEPTION 'User already has a partner referral'
       USING ERRCODE = '23505';
+  END IF;
+
+  -- A referral edge partner -> referred must not create a cycle.
+  IF EXISTS (
+    WITH RECURSIVE referral_chain(user_id) AS (
+      SELECT referred_user_id
+      FROM public.partner_referrals
+      WHERE partner_id = NEW.referred_user_id
+      UNION
+      SELECT r.referred_user_id
+      FROM public.partner_referrals r
+      INNER JOIN referral_chain chain ON r.partner_id = chain.user_id
+    )
+    SELECT 1 FROM referral_chain WHERE user_id = NEW.partner_id
+  ) THEN
+    RAISE EXCEPTION 'Referral cycle is not allowed'
+      USING ERRCODE = '23514';
   END IF;
 
   RETURN NEW;
