@@ -29,6 +29,7 @@ import {
   generateSubdomain,
   generateEnvVars,
   provisionProject,
+  deprovisionProject,
   simulateProvisionProject,
 } from "../provisioner"
 import type { ProvisionRequest } from "../provisioner"
@@ -136,5 +137,14 @@ describe("Provisioner", () => {
       expect(deductFromWallet).not.toHaveBeenCalled()
       expect(createServiceClient).not.toHaveBeenCalled()
     })
+  describe("deprovisioning safety", () => {
+    it("does not claim deletion or archive a project without provider confirmation", async () => {
+      const result = await deprovisionProject(mockProvision.projectId)
+
+      expect(result).toBe(false)
+      expect(createServiceClient).not.toHaveBeenCalled()
+    })
+  })
+
   })
 })
