@@ -238,8 +238,8 @@ CREATE TRIGGER legal_documents_revision_guard
 CREATE OR REPLACE FUNCTION public.guard_consent_intent_item_insert()
 RETURNS trigger
 LANGUAGE plpgsql
-SET search_path = pg_catalog, public, pg_temp
-AS $$
+SET search_path = pg_catalog, pg_temp
+AS $
 DECLARE
   v_status text;
 BEGIN
@@ -331,7 +331,7 @@ CREATE OR REPLACE FUNCTION public.handle_new_user_profile()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, extensions, pg_temp
+SET search_path = pg_catalog, extensions, public, pg_temp
 AS $$
 DECLARE
   v_token text;
