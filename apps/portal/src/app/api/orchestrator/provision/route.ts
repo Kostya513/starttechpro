@@ -12,6 +12,10 @@ export async function POST(request: Request) {
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
 
+    if (process.env.NODE_ENV === "production" || process.env.ALLOW_MOCK_PROVISIONING !== "true") {
+      return NextResponse.json({ error: "Автоматическое развёртывание пока недоступно." }, { status: 503 })
+    }
+
     const body = await request.json()
     const projectId = typeof body?.projectId === "string" ? body.projectId : ""
     if (!projectId) return NextResponse.json({ error: "Не указан проект" }, { status: 400 })
@@ -24,8 +28,8 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (projectError || !project) return NextResponse.json({ error: "Проект не найден" }, { status: 404 })
-    if (project.status !== "provisioning") {
-      return NextResponse.json({ error: "Проект не находится в состоянии подготовки" }, { status: 409 })
+    if (!["draft", "failed", "provisioning"].includes(project.status)) {
+      return NextResponse.json({ error: "Проект нельзя повторно запустить в текущем состоянии" }, { status: 409 })
     }
 
     const result = await provisionProject({
