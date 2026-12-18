@@ -69,7 +69,7 @@ describe("Provisioner", () => {
   describe("generateSubdomain", () => {
     it("должен генерировать корректный поддомен", () => {
       expect(generateSubdomain("Мой проект", "proj_12345_abc"))
-        .toMatch(/^[a-z0-9-]+\\.starttechpro\\.ru$/)
+        .toMatch(/^[a-z0-9-]+\.starttechpro\.ru$/)
     })
 
     it("должен заканчиваться на starttechpro.ru", () => {
