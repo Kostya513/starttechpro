@@ -289,3 +289,6 @@ No runtime or CI test is claimed as passed. GitHub reports no workflow runs/chec
 - SQL миграции 008–010 не были применены и проверены на реальной staging БД.
 - Контактная форма пока не имеет полноценного server-side rate limit; honeypot — только базовая антиспам-мера.
 - Backup/restore, реальный мониторинг, incident response и rollback/refund после частичного provisioning не подтверждены.
+
+
+Итерация 3 — дополнительная защита публичной формы: миграция 011 добавляет атомарный rate limit (5 запросов за 10 минут на хешированный IP), а API хранит только HMAC-хеш адреса и отклоняет превышение лимита. Honeypot остаётся дополнительным, но не единственным механизмом защиты.
