@@ -2,7 +2,7 @@
 
 **Версия:** 1.0  
 **Дата:** 18 декабря 2026 г.  
-**Статус:** WP-01 и WP-02 приняты; WP-05A database foundation принят и CI-верифицирован; WP-06 FK/retention audit завершён; правовые решения и реализация closure workflow остаются открытыми  
+**Статус:** WP-01, WP-02, WP-05A и WP-10 приняты и CI-верифицированы; WP-11 принят по CI #50384573651; WP-06 FK/retention audit завершён; правовые решения и реализация closure workflow остаются открытыми  
 **Ветка:** `connector/architecture-foundation`  
 **Baseline audited:** `connector/architecture-foundation` после документационной итерации 7  
 **Область текущей итерации:** только инженерный план и критерии приёмки. Production-код, SQL, внешние ресурсы и deployments не изменялись.
@@ -902,7 +902,7 @@ The first rerun exposed three malformed string literals in the refund/webhook ca
 
 **Audit:** `docs/STARTTECHPRO_P0_RPC_TRUST_BOUNDARY_AUDIT.md`  
 **Audit baseline:** WP-10 verified source HEAD `bc7344101c6117860d736d2a4c47ad7626c2bf05`  
-**Status:** audit complete; implementation plan prepared; awaiting approval.
+**Status:** implementation accepted; CI #50384573651 completed successfully on exact implementation HEAD.
 
 ### Confirmed findings
 
@@ -925,14 +925,14 @@ The first rerun exposed three malformed string literals in the refund/webhook ca
 
 The `MAX + 1` allocation and later insert remain a separate transaction and are not made atomic by this ACL hardening. A subsequent work package must design an atomic create-version command with concurrency and idempotency tests. No account/workspace ownership redesign, analytics event schema redesign, live Supabase deployment or external provider operation is included.
 
-**WP-11 disposition:** audit complete; proposed implementation plan is ready for review. No source code or migration has been changed for WP-11. Implementation awaits approval.
+**WP-11 disposition:** superseded by the implementation and acceptance record in section 21. The audit findings were remediated in migration 019 and the exact implementation HEAD passed both CI jobs.
 
 
 ---
 
 ## 21. WP-11 implementation — analytics and version RPC trust boundaries
 
-**Implementation status:** source and CI changes committed; full CI verification pending.  
+**Implementation status:** accepted; exact implementation HEAD passed both CI jobs in GitHub Actions run #50384573651.  
 **Implementation branch:** `connector/architecture-foundation`.
 
 ### Changes applied
@@ -956,4 +956,64 @@ The `MAX + 1` allocation and later insert remain a separate transaction and are 
 
 ### Acceptance gates
 
-WP-11 remains pending until the exact implementation HEAD passes both CI jobs: TypeScript, unit tests, lint, production build, migrations 001–019, RPC trust-boundary SQL checks, consent checks, payment/refund lifecycle and concurrency checks.
+WP-11 acceptance evidence — GitHub Actions run [#50384573651](https://github.com/Kostya513/starttechpro/actions/runs/50384573651), tied to exact implementation HEAD `a7fe05195090ea6a76c63e2671556928f0498b0c`: both jobs completed with `success`. TypeScript validation, unit tests, lint, production build, migrations 001–019, RPC trust-boundary SQL checks, consent checks, payment/refund lifecycle and concurrency checks all passed. Subsequent commit `5247cef238e54d0eff6c2cfdc580b55f52808180` only updates audit documentation. **WP-11 disposition: accepted and CI-verified; not deployed to live Supabase.**
+
+
+---
+
+## 22. WP-12 design — atomic project-version creation and idempotency
+
+**Status:** design and source audit prepared; implementation not started.  
+**Design branch:** `connector/architecture-foundation`.  
+**Prerequisite:** WP-11 accepted; CI run [#50384573651](https://github.com/Kostya513/starttechpro/actions/runs/50384573651) passed both jobs.
+
+### 22.1. Problem statement
+
+WP-11 closed the RPC trust boundary and removed the unsafe timestamp fallback, but the current lifecycle still performs two independent requests:
+
+1. `get_next_version_number(projectId)` calculates `MAX(version_number) + 1`;
+2. the application inserts a row into `project_versions`.
+
+Two concurrent requests can receive the same number. The unique constraint prevents duplicate persisted numbers but one operation fails instead of both creating valid sequential versions. A retry after a lost response can also create a second version because there is no request idempotency contract.
+
+### 22.2. Source facts and compatibility
+
+- `project_versions` has `UNIQUE(project_id, version_number)`, `project_id` references `projects`, and `parent_version_id` references a version.
+- `projects` is the existing per-project ownership/root row. Locking this row provides a stable serialization key without introducing a new account/workspace model.
+- The inspected Live Editor module has two write paths: `createCommit` and `rollbackToCommit`. Both currently allocate a number and insert separately.
+- The Portal Live Editor versions API inspected in this audit is read-only.
+- No schema, finance, project ownership or deployment redesign is needed for this work package.
+
+### 22.3. Proposed database design
+
+1. Add a server-only idempotency receipt table keyed by `(project_id, idempotency_key)`. It stores the normalized request payload and the resulting `project_version_id`. The same key with the same payload returns the original version; reuse with a different payload is rejected.
+2. Add a `BEFORE INSERT` trigger on `public.project_versions`. It locks the owning `public.projects` row with `FOR UPDATE`, verifies the project exists, and assigns `COALESCE(MAX(version_number), 0) + 1` while that lock is held. This makes number allocation and row insertion one database transaction and also protects any remaining direct insert path from the same-project race.
+3. Add a single `public.create_project_version(...)` RPC. It is `SECURITY INVOKER`, pins `search_path = pg_catalog, pg_temp`, qualifies every object, and is executable only by `service_role`. It locks the project row before checking the idempotency receipt, validates that an optional parent belongs to the same project, inserts the version, records the receipt, and returns the persisted row as one transaction.
+4. Keep `UNIQUE(project_id, version_number)` as the final invariant. Do not remove or weaken it.
+5. Retain `get_next_version_number(uuid)` temporarily for compatibility, but document it as advisory/deprecated and remove all application write dependencies on it. No new code may use a read-then-insert allocation sequence.
+
+### 22.4. Application changes
+
+- Replace the Live Editor's separate RPC allocation plus table insert with one call to `create_project_version`.
+- Require a caller-supplied stable UUID idempotency key for externally retryable create operations. Internal callers must generate the key once per logical operation and reuse it across retries; do not generate a fresh key for every retry.
+- Route both normal commits and rollback commits through the same atomic command.
+- Verify the rollback target belongs to the requested project before copying its content.
+- Preserve current version fields, status semantics, parent linkage, file snapshots and RAG context. Do not activate real deployment or billing behavior.
+
+### 22.5. Required regression and concurrency tests
+
+- Two concurrent different-key creates for one project both succeed and receive distinct sequential numbers.
+- Two concurrent identical requests with the same key return the same version ID and create exactly one row.
+- Same idempotency key with a different payload is rejected without creating another row.
+- Different projects allocate independently.
+- A missing project and a parent version belonging to another project are rejected.
+- A failed transaction leaves neither a version row nor an idempotency receipt.
+- Authenticated/anon roles cannot execute the server-only RPC; service_role can.
+- Existing read history and Live Editor mapping remain compatible.
+- CI must run migrations, SQL idempotency tests and a real multi-connection concurrency script against disposable PostgreSQL.
+
+### 22.6. Scope exclusions and acceptance
+
+No changes to finance, wallet, pricing, deployment providers, Account/Workspace architecture, project ownership semantics or production database configuration. No live Supabase deployment.
+
+WP-12 is not implemented yet. The design is ready for architectural approval; implementation begins only after approval.
