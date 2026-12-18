@@ -134,7 +134,7 @@ BEGIN
     );
 
   ELSIF p_payment_type = 'subscription' THEN
-    IF p_plan_id NOT IN ('starter', 'pro', 'enterprise') THEN
+    IF p_plan_id IS NULL OR p_plan_id NOT IN ('starter', 'pro', 'enterprise') THEN
       RAISE EXCEPTION 'Invalid subscription plan';
     END IF;
 
