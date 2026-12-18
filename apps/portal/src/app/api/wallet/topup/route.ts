@@ -1,5 +1,6 @@
 import { createHash } from "crypto"
 import { NextResponse } from "next/server"
+import { logSafeError } from "@/lib/safe-log"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 import { formatYooKassaAmount, isValidPaymentIdempotencyKey, parseYooKassaAmount } from "@/lib/yookassa-money"
 
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
 
     if (insertError) {
       if (insertError.code !== "23505") {
-        console.error("[Topup API] Intent persistence error:", insertError)
+        logSafeError("[Topup API] Intent persistence error", undefined)
         return NextResponse.json({ error: "Не удалось зарегистрировать платёжное намерение" }, { status: 503 })
       }
 
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
         .maybeSingle()
 
       if (existingError || !existingIntent) {
-        console.error("[Topup API] Idempotent intent lookup failed:", existingError)
+        logSafeError("[Topup API] Idempotent intent lookup failed", undefined)
         return NextResponse.json({ error: "Не удалось восстановить платёжное намерение" }, { status: 503 })
       }
       intent = existingIntent as PaymentIntent
@@ -150,7 +151,7 @@ export async function POST(request: Request) {
         cache: "no-store",
       })
       if (!existingResponse.ok) {
-        console.error("[Payment retry] Could not retrieve linked provider payment:", intent.yookassa_id, existingResponse.status)
+        logSafeError("[Payment retry] Could not retrieve linked provider payment", undefined, existingResponse.status)
         return NextResponse.json({ error: "Не удалось проверить существующий платёж. Повторите позже с тем же Idempotency-Key." }, { status: 502 })
       }
 
@@ -163,7 +164,7 @@ export async function POST(request: Request) {
         existingPayment.metadata?.type !== "wallet_topup" ||
         existingPayment.metadata?.payment_intent_key !== idempotencyKey
       ) {
-        console.error("[Payment retry] Linked provider payment does not match local intent:", intent.id)
+        logSafeError("[Payment retry] Linked provider payment does not match local intent", undefined)
         return NextResponse.json({ error: "Существующий платёж не совпадает с платёжным намерением; требуется сверка поддержки" }, { status: 409 })
       }
 
@@ -183,7 +184,7 @@ export async function POST(request: Request) {
         .eq("status", "pending")
 
       if (stateError) {
-        console.error("[Payment retry] Could not persist canonical provider state:", intent.id, stateError)
+        logSafeError("[Payment retry] Could not persist canonical provider state", undefined)
         return NextResponse.json({ error: "Не удалось сохранить состояние существующего платежа" }, { status: 503 })
       }
 
@@ -243,19 +244,18 @@ export async function POST(request: Request) {
     })
 
     if (!providerResponse.ok) {
-      const details = await providerResponse.text()
-      console.error("[Topup API] YooKassa error:", providerResponse.status, details)
+      logSafeError("[Topup API] YooKassa error", undefined, providerResponse.status)
       return NextResponse.json({ error: "Не удалось создать платёж. Повторите запрос с тем же Idempotency-Key." }, { status: 502 })
     }
 
     const payment = await providerResponse.json()
     if (typeof payment.id !== "string" || typeof payment.status !== "string") {
-      console.error("[Topup API] Invalid YooKassa response:", payment)
+      logSafeError("[Topup API] Invalid YooKassa response", undefined)
       return NextResponse.json({ error: "Провайдер вернул некорректный ответ; повторите запрос с тем же Idempotency-Key." }, { status: 502 })
     }
 
     if (intent.yookassa_id && intent.yookassa_id !== payment.id) {
-      console.error("[Topup API] Provider idempotency mismatch:", intent.id, payment.id)
+      logSafeError("[Topup API] Provider idempotency mismatch", undefined)
       return NextResponse.json({ error: "Конфликт идентификатора платежа; требуется сверка поддержки" }, { status: 409 })
     }
 
@@ -275,7 +275,7 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (saveError) {
-      console.error("[Topup API] Provider payment exists but local linkage failed:", payment.id, saveError)
+      logSafeError("[Topup API] Provider payment exists but local linkage failed", undefined)
       return NextResponse.json({ error: "Платёж создан у провайдера, но его связь с намерением не сохранена. Повторите запрос с тем же Idempotency-Key." }, { status: 503 })
     }
 
@@ -288,12 +288,12 @@ export async function POST(request: Request) {
         .maybeSingle()
 
       if (currentIntentError || !currentIntent) {
-        console.error("[Topup API] Could not reload payment after concurrent webhook update:", payment.id, currentIntentError)
+        logSafeError("[Topup API] Could not reload payment after concurrent webhook update", undefined)
         return NextResponse.json({ error: "Не удалось подтвердить состояние созданного платежа. Повторите запрос с тем же Idempotency-Key." }, { status: 503 })
       }
 
       if (currentIntent.yookassa_id !== payment.id) {
-        console.error("[Topup API] Local payment was linked to a different provider payment:", intent.id, currentIntent.yookassa_id, payment.id)
+        logSafeError("[Topup API] Local payment was linked to a different provider payment", undefined)
         return NextResponse.json({ error: "Конфликт идентификатора платежа; требуется сверка поддержки" }, { status: 409 })
       }
       resolved = currentIntent
@@ -313,7 +313,7 @@ export async function POST(request: Request) {
       amount,
     })
   } catch (error) {
-    console.error("[Topup API] Error:", error)
+    logSafeError("[Topup API] Error", undefined)
     return NextResponse.json({ error: "Внутренняя ошибка сервера. При повторе используйте тот же Idempotency-Key." }, { status: 500 })
   }
 }
