@@ -69,9 +69,9 @@ export async function POST(request: Request) {
 
     const rubles = formatYooKassaAmount(amount)
     const providerIdempotenceKey = createHash("sha256")
-      .update(\`starttechpro:\${user.id}:wallet_topup:\${idempotencyKey}\`)
+      .update(`starttechpro:${user.id}:wallet_topup:${idempotencyKey}`)
       .digest("hex")
-    const description = \`Пополнение кошелька StartTechPro на \${rubles} ₽\`
+    const description = `Пополнение кошелька StartTechPro на ${rubles} ₽`
     const service = createServiceClient()
 
     let intent: PaymentIntent | null = null
@@ -132,13 +132,13 @@ export async function POST(request: Request) {
     }
 
     const stableProviderKey = intent.provider_idempotence_key || providerIdempotenceKey
-    const auth = Buffer.from(\`\${shopId}:\${secretKey}\`).toString("base64")
+    const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
     const providerResponse = await fetch("https://api.yookassa.ru/v3/payments", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Idempotence-Key": stableProviderKey,
-        Authorization: \`Basic \${auth}\`,
+        Authorization: `Basic ${auth}`,
       },
       body: JSON.stringify({
         amount: { value: rubles, currency: "RUB" },

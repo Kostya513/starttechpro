@@ -38,9 +38,9 @@ export async function POST(request: Request) {
     }
 
     // Notifications are only hints. Verify the canonical provider object over authenticated TLS.
-    const auth = Buffer.from(\`\${shopId}:\${secretKey}\`).toString("base64")
-    const providerResponse = await fetch(\`https://api.yookassa.ru/v3/payments/\${encodeURIComponent(paymentId)}\`, {
-      headers: { Authorization: \`Basic \${auth}\` },
+    const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
+    const providerResponse = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
+      headers: { Authorization: `Basic ${auth}` },
       cache: "no-store",
     })
     if (!providerResponse.ok) {

@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     const amount = plan.price
     const rubles = formatYooKassaAmount(amount)
     const providerIdempotenceKey = createHash("sha256")
-      .update(\`starttechpro:\${user.id}:subscription:\${idempotencyKey}\`)
+      .update(`starttechpro:${user.id}:subscription:${idempotencyKey}`)
       .digest("hex")
     const service = createServiceClient()
 
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
         currency: "RUB",
         status: "pending",
         plan_id: planId,
-        description: \`Подписка StartTechPro \${plan.name}\`,
+        description: `Подписка StartTechPro ${plan.name}`,
         idempotency_key: idempotencyKey,
         provider_idempotence_key: providerIdempotenceKey,
         metadata: {
@@ -132,19 +132,19 @@ export async function POST(request: Request) {
     }
 
     const stableProviderKey = intent.provider_idempotence_key || providerIdempotenceKey
-    const auth = Buffer.from(\`\${shopId}:\${secretKey}\`).toString("base64")
+    const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
     const response = await fetch("https://api.yookassa.ru/v3/payments", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Idempotence-Key": stableProviderKey,
-        Authorization: \`Basic \${auth}\`,
+        Authorization: `Basic ${auth}`,
       },
       body: JSON.stringify({
         amount: { value: rubles, currency: "RUB" },
         capture: true,
         confirmation: { type: "redirect", return_url: returnUrl },
-        description: \`Подписка StartTechPro \${plan.name}\`,
+        description: `Подписка StartTechPro ${plan.name}`,
         metadata: {
           user_id: user.id,
           plan_id: planId,
@@ -154,7 +154,7 @@ export async function POST(request: Request) {
         receipt: {
           customer: { email: user.email },
           items: [{
-            description: \`Подписка StartTechPro \${plan.name}\`,
+            description: `Подписка StartTechPro ${plan.name}`,
             quantity: "1.00",
             amount: { value: rubles, currency: "RUB" },
             vat_code: vatCode,
