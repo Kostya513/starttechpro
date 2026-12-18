@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS public.partner_codes (
 );
 
 ALTER TABLE public.partner_codes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.partner_codes FROM PUBLIC, anon, authenticated;
 
 CREATE INDEX IF NOT EXISTS idx_partner_codes_active_code
   ON public.partner_codes(referral_code) WHERE is_active = true;
