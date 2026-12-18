@@ -124,6 +124,11 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/payment_refund_lifecycle.sql
 
+      - name: Verify Financial Obligation Ledger security and idempotency
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/financial_obligation_ledger_security.sql
+
       - name: Verify concurrent wallet and refund idempotency
         env:
           PGPASSWORD: postgres
