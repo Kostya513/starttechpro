@@ -19,11 +19,22 @@ export async function POST(request: Request) {
     if (type !== "subscription" || !planId || !Object.prototype.hasOwnProperty.call(PLANS, planId)) {
       return NextResponse.json({ error: "Недопустимый тип платежа или тариф" }, { status: 400 })
     }
-    if (!user.email) return NextResponse.json({ error: "Для оплаты необходим подтверждённый email" }, { status: 400 })
-
     const shopId = process.env.YOOKASSA_SHOP_ID
     const secretKey = process.env.YOOKASSA_SECRET_KEY
-    if (!shopId || !secretKey) return NextResponse.json({ error: "Платёжная система не настроена" }, { status: 503 })
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
+    const vatCode = Number(process.env.YOOKASSA_VAT_CODE)
+    if (!shopId || !secretKey || !siteUrl || !user.email || !user.email_confirmed_at ||
+        !Number.isSafeInteger(vatCode) || vatCode <= 0) {
+      return NextResponse.json({ error: "Платёжная система, подтверждённый email, URL возврата или налоговые настройки не готовы" }, { status: 503 })
+    }
+    let returnUrl: string
+    try {
+      const parsedSiteUrl = new URL(siteUrl)
+      if (parsedSiteUrl.protocol !== "https:") throw new Error("HTTPS required")
+      returnUrl = new URL("/dashboard/billing?payment=return", parsedSiteUrl).toString()
+    } catch {
+      return NextResponse.json({ error: "Некорректный NEXT_PUBLIC_SITE_URL" }, { status: 503 })
+    }
 
     const plan = PLANS[planId]
     const amount = plan.price
