@@ -62,7 +62,7 @@ export default function BillingPage() {
   const [acceptedTariffs, setAcceptedTariffs] = useState(false)
   const [activeTab, setActiveTab] = useState<"overview" | "history">("overview")
 
-  const success = searchParams.get("success") === "true"
+  const paymentReturned = searchParams.get("payment") === "return"
 
   const loadWallet = useCallback(async () => {
     try {
@@ -162,9 +162,9 @@ export default function BillingPage() {
       </header>
 
       <main className="mx-auto max-w-7xl px-6 py-10">
-        {success && (
-          <div className="mb-6 p-4 rounded-lg bg-green-500/10 border border-green-500/30 text-green-400 text-sm">
-            ✅ Платёж успешно выполнен! Средства зачислены на кошелёк.
+        {paymentReturned && (
+          <div className="mb-6 p-4 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 text-sm">
+            Возврат от платёжной системы получен. Статус платежа уточняется у провайдера; баланс обновится после подтверждения. Обновите страницу через несколько секунд.
           </div>
         )}
 
