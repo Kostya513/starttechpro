@@ -522,6 +522,7 @@ export async function provisionProject(provision: ProvisionRequest): Promise<Pro
     // ============================================
     await updateProjectStatus(provision.projectId, "active", {
       subdomain,
+      custom_domain: provision.customDomain || null,
       vercel_project_id: hostingResult.projectId,
       deployment_url: deploymentResult.deploymentUrl,
       branch_name: branchName,
