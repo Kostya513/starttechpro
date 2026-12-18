@@ -45,9 +45,9 @@ END;
 $$;
 
 -- Record payment purpose in metadata and enforce one ledger entry per provider payment.
-CREATE UNIQUE INDEX IF NOT EXISTS wallet_transactions_payment_id_unique
-ON public.wallet_transactions ((metadata ->> 'payment_id'))
-WHERE metadata ? 'payment_id';
+-- Payment processing is serialized by locking the canonical payments row.
+-- No ledger uniqueness index is added here because historical duplicate metadata
+-- must be reconciled explicitly before enforcing a new uniqueness constraint.
 
 CREATE OR REPLACE FUNCTION public.process_yookassa_payment(
   p_payment_id text,
@@ -166,3 +166,7 @@ $$;
 
 REVOKE ALL ON FUNCTION public.process_yookassa_payment(text, uuid, integer, text, text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.process_yookassa_payment(text, uuid, integer, text, text, text, text) TO service_role;
+
+-- Users may edit ordinary profile fields, but never consent evidence.
+REVOKE UPDATE ON public.profiles FROM authenticated;
+GRANT UPDATE (full_name, phone) ON public.profiles TO authenticated;
