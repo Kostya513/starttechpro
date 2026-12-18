@@ -12,6 +12,7 @@
 import { randomUUID } from "node:crypto"
 import { checkBalance, deductFromWallet } from "./billing"
 import { createServiceClient } from "./supabase"
+import { assertProjectPrincipalActive } from "./principal-lifecycle"
 import { logger } from "./logger"
 
 export interface EditCommit {
@@ -79,6 +80,7 @@ async function createProjectVersion(params: {
   files: EditCommit["files"]
   ragContext: EditCommit["ragContext"]
 }): Promise<EditCommit> {
+  await assertProjectPrincipalActive(params.projectId)
   const supabase = createServiceClient()
   const { data, error } = await supabase
     .rpc("create_project_version", {
@@ -189,6 +191,7 @@ export async function deployPreview(commit: EditCommit, userId: string): Promise
     return { previewUrl: "", expiresAt: "", success: false, error: "Preview deployment is unavailable until a real hosting adapter is configured." }
   }
 
+  await assertProjectPrincipalActive(commit.projectId, userId)
   const balanceCheck = await checkBalance(userId, OPERATION_COSTS.preview_deploy)
   
   if (!balanceCheck.sufficient) {
@@ -260,6 +263,7 @@ export async function approveAndMerge(commit: EditCommit, userId: string): Promi
     return { success: false, productionUrl: "", deploymentId: "", error: "Production merge is unavailable until a real Git and deployment adapter is configured." }
   }
 
+  await assertProjectPrincipalActive(commit.projectId, userId)
   const balanceCheck = await checkBalance(userId, OPERATION_COSTS.production_merge)
   
   if (!balanceCheck.sufficient) {
@@ -333,6 +337,7 @@ export async function rollbackToCommit(
     throw new Error("Rollback is unavailable until a real version-control and deployment adapter is configured.")
   }
 
+  await assertProjectPrincipalActive(projectId)
   logger.info("LiveEditor", "rollback", `Откат проекта ${projectId.slice(0, 8)} к версии ${commitId.slice(0, 12)}`)
 
   const supabase = createServiceClient()
@@ -460,6 +465,7 @@ export async function createABTest(params: {
     return { testId: "", previewUrls: {}, success: false, error: "A/B testing is unavailable until real traffic routing and analytics adapters are configured." }
   }
 
+  await assertProjectPrincipalActive(params.projectId, params.userId)
   const balanceCheck = await checkBalance(params.userId, OPERATION_COSTS.ab_test_deploy)
   
   if (!balanceCheck.sufficient) {
