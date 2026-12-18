@@ -1,5 +1,7 @@
+import { randomUUID } from "crypto"
+
 /**
- * Email-сервис для отправки транзакционных писем через SMTP Яндекс
+ * Transactional email delivery through the configured SendPulse HTTP API.
  */
 
 interface EmailOptions {
@@ -9,9 +11,10 @@ interface EmailOptions {
 }
 
 /**
- * Отправка email через SMTP
+ * Send an email without exposing provider response bodies or recipient data in logs.
  */
-export async function sendEmail({ to, subject, html }: EmailOptions): Promise<{ success: boolean; error?: string }> {
+export async function sendEmail({ to, subject, html }: EmailOptions): Promise<{ success: boolean; errorCode?: string; correlationId: string }> {
+  const correlationId = randomUUID()
   try {
     const response = await fetch("https://api.sendpulse.com/smtp/email", {
       method: "POST",
@@ -33,15 +36,15 @@ export async function sendEmail({ to, subject, html }: EmailOptions): Promise<{ 
     })
 
     if (!response.ok) {
-      const error = await response.text()
-      console.error("Email send error:", error)
-      return { success: false, error }
+      console.error("[Email] Provider rejected delivery", { correlationId, providerStatus: response.status })
+      return { success: false, errorCode: "PROVIDER_REJECTED", correlationId }
     }
 
-    return { success: true }
+    return { success: true, correlationId }
   } catch (error) {
-    console.error("Email send error:", error)
-    return { success: false, error: String(error) }
+    const errorCode = error instanceof Error ? error.name : "UNKNOWN"
+    console.error("[Email] Delivery request failed", { correlationId, errorCode })
+    return { success: false, errorCode, correlationId }
   }
 }
 
