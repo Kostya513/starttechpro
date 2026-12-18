@@ -290,3 +290,42 @@ The implementation requires two independent gates:
 The server gate must accept an explicit operation class (user mutation vs trusted provider webhook vs separately authorized admin). It must not expose a generic "skip closure check" boolean to untrusted callers. Prefer separate guard functions or route-level wrappers with narrow call sites.
 
 The inventory above is a repository source snapshot. It does not establish production route deployment, provider webhook configuration, live RLS catalog or external authorization settings.
+
+
+## 14. WP-13A implementation snapshot
+
+Implementation is now present on the working branch; acceptance remains gated on the complete CI run.
+
+### Database migration 021
+
+`supabase/migrations/021_account_closure_foundation.sql` adds:
+- `principal_lifecycle`, backfilled for existing Auth Principals and initialized by a separate Auth INSERT trigger;
+- `account_closure_requests`, one open request per Principal, immutable identity and controlled requested→withdrawn transition;
+- append-only `account_closure_events`;
+- authenticated self-read policies, server-role lifecycle SELECT, and narrowly granted self-service request/withdraw RPCs;
+- `ON DELETE RESTRICT` from lifecycle to Auth Principal;
+- restrictive authenticated write policies on profiles, projects, project_versions, analytics_events and support_tickets while preserving SELECT policies.
+
+The database functions derive the actor from `auth.uid()`. No caller-supplied Principal, state, actor or timestamp is accepted. Request creation locks the lifecycle row, making same-key replay idempotent and concurrent open requests mutually exclusive.
+
+### Application integration
+
+- `GET/POST /api/account/closure`: authenticated status/read, request and withdrawal endpoint; calls the authenticated session RPC, never a service-role write.
+- `apps/portal/src/app/dashboard/settings/page.tsx`: user-facing request and withdrawal controls with explicit confirmation and state display.
+- `apps/portal/src/lib/principal-lifecycle.ts`: server-only, fail-closed lifecycle lookup for service-role-backed user operations.
+- Guarded user-originated service-role mutations: partner claim, partner-code creation, welcome notification, wallet top-up and subscription payment creation.
+- Wallet balance GET no longer creates a wallet as a read side effect; missing wallet returns 503.
+- Direct authenticated project/version/analytics/support/profile writes are gated by restrictive RLS.
+- YooKassa webhook settlement remains unguarded by the end-user lifecycle check so existing obligations continue to settle. The admin refund route remains under its separate admin authorization path.
+
+### Regression tests
+
+- `supabase/tests/account_closure_foundation.sql`: registration trigger compatibility, lifecycle row creation, explicit confirmation, same-key idempotency, duplicate-open conflict, self-only withdrawal, read preservation, blocked direct writes, restoration after withdrawal, Auth deletion RESTRICT and unchanged wallet/ledger/project/consent evidence.
+- `apps/portal/src/lib/principal-lifecycle.test.ts`: active allow, closure pending deny and missing-state fail-closed.
+- CI invokes the SQL test after trusted registration fixtures.
+
+### Boundaries still not implemented
+
+- No Auth session revocation, no final `closed` transition, no deletion/anonymization/purge, no legal retention schedule, no project transfer, no settlement automation and no admin-review UI.
+- No live Supabase deployment or external provider configuration change.
+- The FK barrier is only present in the repository migration until separately deployed and verified.
