@@ -171,17 +171,17 @@ BEGIN
     RETURN;
   END IF;
 
-  IF v_lifecycle.state <> 'active' THEN
-    RAISE EXCEPTION 'Principal is not eligible to request closure in state %', v_lifecycle.state
-      USING ERRCODE = '55000';
-  END IF;
-
   IF EXISTS (
     SELECT 1 FROM public.account_closure_requests AS existing
      WHERE existing.principal_id = v_principal
        AND existing.status IN ('requested', 'under_review')
   ) THEN
     RAISE EXCEPTION 'An open account-closure request already exists' USING ERRCODE = '23505';
+  END IF;
+
+  IF v_lifecycle.state <> 'active' THEN
+    RAISE EXCEPTION 'Principal is not eligible to request closure in state %', v_lifecycle.state
+      USING ERRCODE = '55000';
   END IF;
 
   INSERT INTO public.account_closure_requests (principal_id, idempotency_key)
