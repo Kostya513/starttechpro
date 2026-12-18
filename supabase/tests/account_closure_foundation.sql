@@ -139,6 +139,55 @@ BEGIN
 
   v_failed := false;
   BEGIN
+    INSERT INTO public.project_versions (project_id, version_number, title, author, status)
+    SELECT id, 999, 'Blocked version', 'user', 'draft'
+      FROM public.projects
+     WHERE user_id = auth.uid()
+     LIMIT 1;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Authenticated project-version insert was not blocked during closure';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    INSERT INTO public.analytics_events (project_id, user_id, event_type, event_name)
+    SELECT id, auth.uid(), 'page_view', 'blocked-during-closure'
+      FROM public.projects
+     WHERE user_id = auth.uid()
+     LIMIT 1;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Authenticated analytics insert was not blocked during closure';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    INSERT INTO public.support_tickets (user_id, subject, message, category)
+    VALUES (auth.uid(), 'Blocked ticket', 'Must not be created during closure', 'general');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Authenticated support-ticket insert was not blocked during closure';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    UPDATE public.profiles SET full_name = 'Blocked update' WHERE id = auth.uid();
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Authenticated profile update was not blocked during closure';
+  END IF;
+
+  v_failed := false;
+  BEGIN
     INSERT INTO public.principal_lifecycle (principal_id, state)
     VALUES (auth.uid(), 'active');
   EXCEPTION WHEN insufficient_privilege THEN
