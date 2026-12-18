@@ -8,20 +8,25 @@ export default function ContactsPage() {
   const [email, setEmail] = useState("")
   const [phone, setPhone] = useState("")
   const [message, setMessage] = useState("")
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false)
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
   const [error, setError] = useState("")
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    setSending(true)
     setError("")
+    if (!acceptedPrivacy) {
+      setError("Необходимо согласие на обработку данных для ответа на обращение.")
+      return
+    }
+    setSending(true)
 
     try {
       const response = await fetch("/api/contacts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, phone: phone || undefined, message }),
+        body: JSON.stringify({ name, email, phone: phone || undefined, message, acceptedPrivacy: true, privacyVersion: "2026-12-18" }),
       })
 
       if (!response.ok) {
@@ -34,6 +39,7 @@ export default function ContactsPage() {
       setEmail("")
       setPhone("")
       setMessage("")
+      setAcceptedPrivacy(false)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Ошибка отправки сообщения")
     }
@@ -128,6 +134,19 @@ export default function ContactsPage() {
                       className="bg-white/5 border border-violet-500/20 rounded-xl px-4 py-3 text-sm text-white placeholder:text-gray-500 focus:outline-none focus:border-violet-500/50 resize-none font-inter"
                     />
                   </div>
+                  <label className="flex items-start gap-3 text-xs leading-relaxed text-gray-400">
+                    <input
+                      type="checkbox"
+                      checked={acceptedPrivacy}
+                      onChange={(e) => setAcceptedPrivacy(e.target.checked)}
+                      required
+                      className="mt-0.5 shrink-0"
+                    />
+                    <span>
+                      Согласен(на) на обработку данных, указанных в форме, для ответа на обращение.
+                      <a href="/legal/privacy.md" target="_blank" rel="noopener noreferrer" className="ml-1 text-[#D4AF37] underline">Политика обработки данных</a>.
+                    </span>
+                  </label>
                   <button
                     type="submit"
                     disabled={sending}
@@ -180,13 +199,11 @@ export default function ContactsPage() {
               </div>
 
               <div className="premium-card p-8">
-                <h2 className="mb-4 text-2xl font-bold shimmer-text font-manrope">Не хотите ждать?</h2>
-                <p className="mb-6 text-sm text-gray-400 font-inter">
-                  Запустите проект прямо сейчас — AI-интервьюер задаст 7 вопросов и сформирует ТЗ за 15 минут.
+                <h2 className="mb-4 text-2xl font-bold shimmer-text font-manrope">Что будет дальше?</h2>
+                <p className="text-sm leading-relaxed text-gray-400 font-inter">
+                  Мы изучим обращение, уточним ключевые детали и предложим следующий шаг. Сроки и стоимость
+                  фиксируются после согласования задачи.
                 </p>
-                <Link href="/register" className="bg-gradient-to-r from-violet-600 to-cyan-600 inline-block rounded-full px-6 py-3 text-sm font-medium text-white font-manrope transition-all hover:opacity-90">
-                  Запустить проект
-                </Link>
               </div>
             </div>
           </div>
