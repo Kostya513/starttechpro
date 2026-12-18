@@ -2,7 +2,7 @@
  * Mock-реализации внешних API для разработки и тестирования
  *
  * Все функции возвращают предсказуемые результаты без реальных вызовов.
- * Для переключения на production: установить NODE_ENV=production и USE_REAL_APIS=true
+ * Эти адаптеры предназначены только для development/test. Production-фабрики fail closed, пока реальные адаптеры не подключены.
  */
 
 import { logger } from "./logger"
