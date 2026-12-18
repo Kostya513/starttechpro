@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { createServerSupabase, createServiceClient } from "@/lib/supabase"
+import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 import { provisionProject } from "../../../../../../../packages/orchestrator/src/provisioner"
 
 const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/
