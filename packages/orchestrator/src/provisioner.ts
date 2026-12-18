@@ -1,20 +1,9 @@
 /**
- * Agent-Provisioner — автоматическое создание инфраструктуры для проекта
+ * Agent-Provisioner — safe provisioning boundary.
  *
- * При создании нового проекта:
- * 1. Проверяет баланс пользователя (через Agent-Billing)
- * 2. Создаёт ветку в монорепозитории (user-{id}-{project})
- * 3. Генерирует .env с tenant-изоляцией
- * 4. Настраивает Supabase RLS для tenant
- * 5. Регистрирует поддомен {project}.starttechpro.ru (Domain Service)
- * 6. Создаёт проект в Vercel/Cloudflare (Hosting Service)
- * 7. Настраивает DNS и SSL
- * 8. Деплоит проект
- *
- * Транзакционность:
- * - Каждый шаг логируется в таблицу provision_steps
- * - При ошибке любого шага — откат всех предыдущих
- * - Проект переводится в статус "failed" при неисправимой ошибке
+ * Simulation is pure and descriptive. Live provisioning remains fail-closed
+ * until real provider adapters and an approved financial execution contract
+ * are available.
  */
 
 import { createServiceClient } from "./supabase"
@@ -60,19 +49,6 @@ export interface ProvisionResult {
     deploymentUrl: string
     status: string
   }
-}
-
-// ============================================
-// Типы для трекинга шагов
-// ============================================
-
-interface ProvisionStep {
-  step: number
-  name: string
-  status: "pending" | "running" | "completed" | "failed" | "rolled_back"
-  startedAt: string
-  completedAt?: string
-  error?: string
 }
 
 // ============================================
