@@ -1,5 +1,6 @@
 import { createHash } from "crypto"
 import { NextResponse } from "next/server"
+import { logSafeError } from "@/lib/safe-log"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 import { PLANS } from "@/lib/plans"
 import {
@@ -123,7 +124,7 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (paymentLookupError) {
-      console.error("[YooKassa refund] Payment lookup failed:", paymentLookupError)
+      logSafeError("[YooKassa refund] Payment lookup failed", undefined)
       return NextResponse.json({ error: "Не удалось загрузить платёж" }, { status: 503 })
     }
     if (!stored) return NextResponse.json({ error: "Платёж не найден" }, { status: 404 })
@@ -137,7 +138,7 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (existingIntentError) {
-      console.error("[YooKassa refund] Existing refund intent lookup failed:", existingIntentError)
+      logSafeError("[YooKassa refund] Existing refund intent lookup failed", undefined)
       return NextResponse.json({ error: "Не удалось проверить повторный запрос на возврат" }, { status: 503 })
     }
 
@@ -172,7 +173,7 @@ export async function POST(request: Request) {
       { headers: { Authorization: "Basic " + auth }, cache: "no-store" }
     )
     if (!providerPaymentResponse.ok) {
-      console.error("[YooKassa refund] Could not verify original payment:", payment.yookassa_id, providerPaymentResponse.status)
+      logSafeError("[YooKassa refund] Could not verify original payment", undefined, providerPaymentResponse.status)
       return NextResponse.json({ error: "Не удалось проверить исходный платёж у провайдера" }, { status: 502 })
     }
 
@@ -201,7 +202,7 @@ export async function POST(request: Request) {
       providerRefunded === null ||
       (providerRefunded !== payment.refunded_amount && !providerAlreadyReflectsIntent)
     ) {
-      console.error("[YooKassa refund] Provider and local payment state differ:", payment.id)
+      logSafeError("[YooKassa refund] Provider and local payment state differ", undefined)
       return NextResponse.json({ error: "Состояние платежа у провайдера и в локальном реестре расходится; сначала выполните сверку" }, { status: 409 })
     }
 
@@ -218,7 +219,7 @@ export async function POST(request: Request) {
     })
 
     if (intentError || !intentData) {
-      console.error("[YooKassa refund] Could not reserve refund intent:", intentError)
+      logSafeError("[YooKassa refund] Could not reserve refund intent", undefined)
       return NextResponse.json({ error: "Не удалось зарезервировать возврат. Проверьте остаток и состояние платежа." }, { status: 409 })
     }
 
@@ -238,7 +239,7 @@ export async function POST(request: Request) {
       .eq("id", intent.id)
 
     if (auditMetadataError) {
-      console.error("[YooKassa refund] Could not persist refund requester audit metadata:", auditMetadataError)
+      logSafeError("[YooKassa refund] Could not persist refund requester audit metadata", undefined)
       return NextResponse.json({ error: "Не удалось сохранить аудит инициатора возврата" }, { status: 503 })
     }
     intent.metadata = auditMetadata
@@ -262,7 +263,7 @@ export async function POST(request: Request) {
         { headers: { Authorization: "Basic " + auth }, cache: "no-store" }
       )
       if (!existingResponse.ok) {
-        console.error("[YooKassa refund] Could not retrieve linked refund:", intent.yookassa_refund_id, existingResponse.status)
+        logSafeError("[YooKassa refund] Could not retrieve linked refund", undefined, existingResponse.status)
         return NextResponse.json({ error: "Не удалось проверить существующий возврат. Повторите позже с тем же ключом." }, { status: 502 })
       }
       refund = await existingResponse.json() as ProviderRefund
@@ -284,7 +285,7 @@ export async function POST(request: Request) {
         const { data: accountData, error: accountError } = await service.auth.admin.getUserById(payment.user_id)
         const customerEmail = accountData?.user?.email
         if (accountError || !customerEmail) {
-          console.error("[YooKassa refund] Could not load customer email for partial refund receipt:", accountError)
+          logSafeError("[YooKassa refund] Could not load customer email for partial refund receipt", undefined)
           return NextResponse.json({ error: "Для частичного возврата не удалось получить email покупателя для чека" }, { status: 503 })
         }
 
@@ -325,20 +326,19 @@ export async function POST(request: Request) {
       })
 
       if (!providerResponse.ok) {
-        const details = await providerResponse.text()
-        console.error("[YooKassa refund] Provider rejected refund request:", providerResponse.status, details)
+        logSafeError("[YooKassa refund] Provider rejected refund request", undefined, providerResponse.status)
         if (providerResponse.status === 429 || providerResponse.status >= 500) {
           return NextResponse.json({ error: "Не удалось получить окончательный ответ провайдера. Повторите запрос с тем же Idempotency-Key." }, { status: 502 })
         }
 
         const { error: rejectSaveError } = await service
           .from("payment_refunds")
-          .update({ status: "canceled", provider_status: "request_rejected", failure_reason: details.slice(0, 1000) })
+          .update({ status: "canceled", provider_status: "request_rejected", failure_reason: `provider_rejected_http_${providerResponse.status}` })
           .eq("id", intent.id)
           .eq("status", "pending")
 
         if (rejectSaveError) {
-          console.error("[YooKassa refund] Could not persist rejected refund:", rejectSaveError)
+          logSafeError("[YooKassa refund] Could not persist rejected refund", undefined)
           return NextResponse.json({ error: "Провайдер отклонил возврат, но состояние не сохранено" }, { status: 503 })
         }
         return NextResponse.json({ error: "Провайдер отклонил возврат" }, { status: 502 })
@@ -348,7 +348,7 @@ export async function POST(request: Request) {
     }
 
     if (!matchesRefund(refund, intent, payment)) {
-      console.error("[YooKassa refund] Canonical refund does not match local intent:", intent.id)
+      logSafeError("[YooKassa refund] Canonical refund does not match local intent", undefined)
       return NextResponse.json({ error: "Данные возврата у провайдера не совпадают с локальным намерением" }, { status: 409 })
     }
 
@@ -372,7 +372,7 @@ export async function POST(request: Request) {
       .eq("id", intent.id)
 
     if (saveRefundError) {
-      console.error("[YooKassa refund] Provider refund exists but local linkage failed:", refund.id, saveRefundError)
+      logSafeError("[YooKassa refund] Provider refund exists but local linkage failed", undefined)
       return NextResponse.json({ error: "Возврат создан у провайдера, но его связь не сохранена. Повторите запрос с тем же ключом." }, { status: 503 })
     }
 
@@ -394,12 +394,12 @@ export async function POST(request: Request) {
       })
 
       if (processError) {
-        console.error("[YooKassa refund] Provider refund succeeded but local settlement failed:", refund.id, processError)
+        logSafeError("[YooKassa refund] Provider refund succeeded but local settlement failed", undefined)
         return NextResponse.json({ error: "Возврат подтверждён провайдером, но локальный расчёт не завершён. Повторите запрос с тем же ключом." }, { status: 500 })
       }
 
       if (refund.receipt_registration === "canceled") {
-        console.error("[YooKassa refund] Refund succeeded but fiscal receipt registration failed; manual fiscal follow-up is required:", refund.id)
+        logSafeError("[YooKassa refund] Refund succeeded but fiscal receipt registration failed; manual fiscal follow-up is required", undefined)
       }
 
       return NextResponse.json({
@@ -421,7 +421,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ error: "Неизвестный статус возврата провайдера" }, { status: 502 })
   } catch (error) {
-    console.error("[YooKassa refund] Error:", error)
+    logSafeError("[YooKassa refund] Error", undefined)
     return NextResponse.json({ error: "Внутренняя ошибка сервера. При повторе используйте тот же Idempotency-Key." }, { status: 500 })
   }
 }
