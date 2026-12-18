@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { randomUUID } from "crypto"
 import { createServerSupabase } from "@/lib/supabase"
 import { provisionProject } from "../../../../../packages/orchestrator/src/provisioner"
 
@@ -25,27 +26,30 @@ export async function POST(request: Request) {
     const body = await request.json()
     const { projectName, projectType, description, customDomain } = body
 
-    if (!projectName || !projectType) {
-      return NextResponse.json({ error: "Название и тип проекта обязательны" }, { status: 400 })
+    const allowedTypes = ["website", "platform", "ai-agent", "telegram-bot", "mobile", "other"]
+    if (typeof projectName !== "string" || !projectName.trim() || projectName.trim().length > 120 ||
+        typeof projectType !== "string" || !allowedTypes.includes(projectType)) {
+      return NextResponse.json({ error: "Укажите корректное название и тип проекта" }, { status: 400 })
     }
 
-    // Создаём запись проекта в БД
-    const projectId = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    // projects.id is UUID in the database schema.
+    const projectId = randomUUID()
 
     const { error: insertError } = await supabase
       .from("projects")
       .insert({
         id: projectId,
         user_id: user.id,
-        name: projectName,
+        name: projectName.trim(),
         type: projectType,
-        description: description || "",
+        description: typeof description === "string" ? description.slice(0, 10000) : "",
         status: "provisioning",
         created_at: new Date().toISOString(),
       })
 
     if (insertError) {
-      console.warn("[Projects API] Insert warning:", insertError.message)
+      console.error("[Projects API] Project insert failed:", insertError)
+      return NextResponse.json({ error: "Не удалось создать запись проекта" }, { status: 500 })
     }
 
     // Вызываем Agent-Provisioner напрямую (без HTTP-запроса к тому же приложению)
