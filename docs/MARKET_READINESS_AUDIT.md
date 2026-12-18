@@ -280,7 +280,7 @@ At the time of the initial audit, no runtime or CI test had been confirmed. Subs
 
 Первый GitHub Actions запуск выявил конфликт peer dependencies при `npm install`, связанный с неиспользуемым `@langchain/community`. Неиспользуемые LangChain зависимости удалены до реализации реального AI adapter.
 
-**Последний подтверждённый CI HEAD `874ac1035ed16ef0aef25ee8147a33e8f5273e57`:**
+**Последний подтверждённый CI HEAD `f023124787043f9f67c5647d39998edffa859622`:**
 - npm install — passed;
 - TypeScript validation — passed;
 - Vitest unit tests — passed;
