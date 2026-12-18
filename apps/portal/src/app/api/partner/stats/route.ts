@@ -87,10 +87,12 @@ export async function GET() {
       status: string
       created_at: string
     }
-    const referralRows = (referrals || []) as PartnerReferralRow[]
+    const referralRows: PartnerReferralRow[] = Array.isArray(referrals)
+      ? referrals as unknown as PartnerReferralRow[]
+      : []
     const referralCode = partnerCode.referral_code
-    const activeReferrals = referralRows.filter((r) => r.status === "active").length
-    const totalEarnings = referralRows.reduce((sum: number, r) => sum + (r.lifetime_earnings || 0), 0)
+    const activeReferrals = referralRows.filter((r: PartnerReferralRow) => r.status === "active").length
+    const totalEarnings = referralRows.reduce((sum: number, r: PartnerReferralRow) => sum + (r.lifetime_earnings || 0), 0)
 
     return NextResponse.json({
       referralCode,
@@ -99,7 +101,7 @@ export async function GET() {
       activeReferrals,
       balance: wallet?.balance || 0,
       commissionRate: partnerCode.commission_rate,
-      referrals: referralRows.map((r) => ({
+      referrals: referralRows.map((r: PartnerReferralRow) => ({
         id: r.id,
         referredUserId: r.referred_user_id,
         commissionRate: r.commission_rate,
