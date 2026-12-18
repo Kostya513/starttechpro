@@ -1,5 +1,6 @@
 import { createHash } from "crypto"
 import { NextResponse } from "next/server"
+import { logSafeError } from "@/lib/safe-log"
 import { createServiceClient } from "@/lib/supabase-server"
 import { isValidPaymentIdempotencyKey, parseYooKassaAmount } from "@/lib/yookassa-money"
 
@@ -46,7 +47,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     cache: "no-store",
   })
   if (!providerResponse.ok) {
-    console.error("[YooKassa webhook] Could not verify refund:", refundId, providerResponse.status)
+    logSafeError("[YooKassa webhook] Could not verify refund", undefined, providerResponse.status)
     return NextResponse.json({ error: "Refund verification failed" }, { status: 502 })
   }
 
@@ -65,7 +66,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     .maybeSingle()
 
   if (lookupError) {
-    console.error("[YooKassa webhook] Refund lookup failed:", lookupError)
+    logSafeError("[YooKassa webhook] Refund lookup failed", undefined)
     return NextResponse.json({ error: "Refund lookup failed" }, { status: 500 })
   }
   intent = byProviderId as RefundIntentRecord | null
@@ -79,7 +80,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
       .maybeSingle()
 
     if (recoveryError) {
-      console.error("[YooKassa webhook] Refund intent recovery lookup failed:", recoveryError)
+      logSafeError("[YooKassa webhook] Refund intent recovery lookup failed", undefined)
       return NextResponse.json({ error: "Refund recovery lookup failed" }, { status: 500 })
     }
     intent = recovered as RefundIntentRecord | null
@@ -96,11 +97,11 @@ async function handleRefundNotification(refundId: string, auth: string) {
       .maybeSingle()
 
     if (originalPaymentError) {
-      console.error("[YooKassa webhook] External refund payment lookup failed:", originalPaymentError)
+      logSafeError("[YooKassa webhook] External refund payment lookup failed", undefined)
       return NextResponse.json({ error: "Original payment lookup failed" }, { status: 500 })
     }
     if (!originalPayment || providerAmount === null || refund.amount?.currency !== originalPayment.currency) {
-      console.error("[YooKassa webhook] Unknown external refund notification:", refundId)
+      logSafeError("[YooKassa webhook] Unknown external refund notification", undefined)
       return NextResponse.json({ error: "Unknown refund" }, { status: 404 })
     }
 
@@ -115,7 +116,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     })
 
     if (externalIntentError || !externalIntent) {
-      console.error("[YooKassa webhook] Could not register external refund:", externalIntentError)
+      logSafeError("[YooKassa webhook] Could not register external refund", undefined)
       return NextResponse.json({ error: "External refund registration failed" }, { status: 500 })
     }
 
@@ -131,7 +132,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
       .eq("id", intent.id)
 
     if (externalAttachError) {
-      console.error("[YooKassa webhook] Could not attach external refund:", refundId, externalAttachError)
+      logSafeError("[YooKassa webhook] Could not attach external refund", undefined)
       return NextResponse.json({ error: "External refund persistence failed" }, { status: 500 })
     }
     intent.yookassa_refund_id = refundId
@@ -145,7 +146,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     .maybeSingle()
 
   if (paymentError) {
-    console.error("[YooKassa webhook] Refund's original payment lookup failed:", paymentError)
+    logSafeError("[YooKassa webhook] Refund's original payment lookup failed", undefined)
     return NextResponse.json({ error: "Original payment lookup failed" }, { status: 500 })
   }
 
@@ -158,7 +159,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     cache: "no-store",
   })
   if (!originalPaymentResponse.ok) {
-    console.error("[YooKassa webhook] Could not verify original payment for refund:", refund.payment_id, originalPaymentResponse.status)
+    logSafeError("[YooKassa webhook] Could not verify original payment for refund", undefined, originalPaymentResponse.status)
     return NextResponse.json({ error: "Original payment verification failed" }, { status: 502 })
   }
   const originalPayment = await originalPaymentResponse.json()
@@ -173,7 +174,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     originalPayment.metadata?.type !== payment.metadata?.payment_type ||
     (payment.metadata?.payment_type === "subscription" && originalPayment.metadata?.plan_id !== payment.plan_id)
   ) {
-    console.error("[YooKassa webhook] Original payment data mismatch for refund:", refundId)
+    logSafeError("[YooKassa webhook] Original payment data mismatch for refund", undefined)
     return NextResponse.json({ error: "Original payment data mismatch" }, { status: 409 })
   }
 
@@ -186,7 +187,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     (intent.metadata?.source !== "external_provider" && refund.metadata?.refund_intent_id !== intent.id) ||
     (intent.yookassa_refund_id && intent.yookassa_refund_id !== refundId)
   ) {
-    console.error("[YooKassa webhook] Refund data mismatch:", refundId)
+    logSafeError("[YooKassa webhook] Refund data mismatch", undefined)
     return NextResponse.json({ error: "Refund data mismatch" }, { status: 409 })
   }
 
@@ -206,7 +207,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     .eq("id", intent.id)
 
   if (attachError) {
-    console.error("[YooKassa webhook] Could not persist canonical refund state:", refundId, attachError)
+    logSafeError("[YooKassa webhook] Could not persist canonical refund state", undefined)
     return NextResponse.json({ error: "Refund state persistence failed" }, { status: 500 })
   }
 
@@ -231,12 +232,12 @@ async function handleRefundNotification(refundId: string, auth: string) {
   })
 
   if (processError) {
-    console.error("[YooKassa webhook] Atomic refund settlement failed:", refundId, processError)
+    logSafeError("[YooKassa webhook] Atomic refund settlement failed", undefined)
     return NextResponse.json({ error: "Refund processing failed" }, { status: 500 })
   }
 
   if (refund.receipt_registration === "canceled") {
-    console.error("[YooKassa webhook] Refund succeeded but fiscal receipt registration failed; manual fiscal follow-up is required:", refundId)
+    logSafeError("[YooKassa webhook] Refund succeeded but fiscal receipt registration failed; manual fiscal follow-up is required", undefined)
   }
 
   return NextResponse.json({
@@ -264,7 +265,7 @@ export async function POST(request: Request) {
     const shopId = process.env.YOOKASSA_SHOP_ID
     const secretKey = process.env.YOOKASSA_SECRET_KEY
     if (!shopId || !secretKey) {
-      console.error("[YooKassa webhook] Credentials are not configured")
+      logSafeError("[YooKassa webhook] Credentials are not configured", undefined)
       return NextResponse.json({ error: "Webhook is not configured" }, { status: 503 })
     }
 
@@ -280,7 +281,7 @@ export async function POST(request: Request) {
       cache: "no-store",
     })
     if (!providerResponse.ok) {
-      console.error("[YooKassa webhook] Could not verify payment:", paymentId, providerResponse.status)
+      logSafeError("[YooKassa webhook] Could not verify payment", undefined, providerResponse.status)
       return NextResponse.json({ error: "Payment verification failed" }, { status: 502 })
     }
 
@@ -301,7 +302,7 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (lookupError) {
-      console.error("[YooKassa webhook] Payment lookup failed:", lookupError)
+      logSafeError("[YooKassa webhook] Payment lookup failed", undefined)
       return NextResponse.json({ error: "Payment lookup failed" }, { status: 500 })
     }
     stored = byProviderId as StoredPayment | null
@@ -318,7 +319,7 @@ export async function POST(request: Request) {
         .maybeSingle()
 
       if (intentError) {
-        console.error("[YooKassa webhook] Intent recovery lookup failed:", intentError)
+        logSafeError("[YooKassa webhook] Intent recovery lookup failed", undefined)
         return NextResponse.json({ error: "Payment recovery lookup failed" }, { status: 500 })
       }
 
@@ -332,7 +333,7 @@ export async function POST(request: Request) {
           (expectedType === "subscription" && metadata.plan_id !== intent.plan_id) ||
           (intent.yookassa_id && intent.yookassa_id !== paymentId)
         ) {
-          console.error("[YooKassa webhook] Recovered intent does not match provider payment:", paymentId)
+          logSafeError("[YooKassa webhook] Recovered intent does not match provider payment", undefined)
           return NextResponse.json({ error: "Payment data mismatch" }, { status: 409 })
         }
 
@@ -348,7 +349,7 @@ export async function POST(request: Request) {
             .is("yookassa_id", null)
 
           if (attachError) {
-            console.error("[YooKassa webhook] Could not attach recovered payment:", paymentId, attachError)
+            logSafeError("[YooKassa webhook] Could not attach recovered payment", undefined)
             return NextResponse.json({ error: "Payment recovery persistence failed" }, { status: 500 })
           }
         }
@@ -360,7 +361,7 @@ export async function POST(request: Request) {
           .maybeSingle()
 
         if (attachedError) {
-          console.error("[YooKassa webhook] Recovered payment verification failed:", attachedError)
+          logSafeError("[YooKassa webhook] Recovered payment verification failed", undefined)
           return NextResponse.json({ error: "Payment recovery verification failed" }, { status: 500 })
         }
         stored = attached as StoredPayment | null
@@ -368,7 +369,7 @@ export async function POST(request: Request) {
     }
 
     if (!stored) {
-      console.error("[YooKassa webhook] Unknown payment notification:", paymentId)
+      logSafeError("[YooKassa webhook] Unknown payment notification", undefined)
       return NextResponse.json({ error: "Unknown payment" }, { status: 404 })
     }
 
@@ -381,7 +382,7 @@ export async function POST(request: Request) {
       metadata.type !== paymentType ||
       (paymentType === "subscription" && metadata.plan_id !== stored.plan_id)
     ) {
-      console.error("[YooKassa webhook] Payment data mismatch:", paymentId)
+      logSafeError("[YooKassa webhook] Payment data mismatch", undefined)
       return NextResponse.json({ error: "Payment data mismatch" }, { status: 409 })
     }
 
@@ -397,7 +398,7 @@ export async function POST(request: Request) {
         .eq("status", "pending")
 
       if (cancelError) {
-        console.error("[YooKassa webhook] Could not persist canceled payment:", paymentId, cancelError)
+        logSafeError("[YooKassa webhook] Could not persist canceled payment", undefined)
         return NextResponse.json({ error: "Payment cancellation persistence failed" }, { status: 500 })
       }
       return NextResponse.json({ ok: true })
@@ -411,7 +412,7 @@ export async function POST(request: Request) {
         .eq("status", "pending")
 
       if (captureError) {
-        console.error("[YooKassa webhook] Could not persist capture state:", paymentId, captureError)
+        logSafeError("[YooKassa webhook] Could not persist capture state", undefined)
         return NextResponse.json({ error: "Payment state persistence failed" }, { status: 500 })
       }
       return NextResponse.json({ ok: true, pending: true })
@@ -432,7 +433,7 @@ export async function POST(request: Request) {
     })
 
     if (processError) {
-      console.error("[YooKassa webhook] Atomic processing failed:", processError)
+      logSafeError("[YooKassa webhook] Atomic processing failed", undefined)
       return NextResponse.json({ error: "Payment processing failed" }, { status: 500 })
     }
 
@@ -442,13 +443,13 @@ export async function POST(request: Request) {
       .eq("yookassa_id", paymentId)
 
     if (providerStatusError) {
-      console.error("[YooKassa webhook] Settlement succeeded but provider status update failed:", paymentId, providerStatusError)
+      logSafeError("[YooKassa webhook] Settlement succeeded but provider status update failed", undefined)
       return NextResponse.json({ error: "Payment status persistence failed" }, { status: 500 })
     }
 
     return NextResponse.json({ ok: true, processed: processed === true })
   } catch (error) {
-    console.error("[YooKassa webhook] Error:", error)
+    logSafeError("[YooKassa webhook] Error", undefined)
     return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
