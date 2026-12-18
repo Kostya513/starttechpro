@@ -72,8 +72,8 @@ let hostingApiInstance: IHostingApi | null = null
 function getHostingApi(): IHostingApi {
   if (!hostingApiInstance) {
     const env = getCurrentEnvironment()
-    if (env === "production") {
-      throw new Error("Production Hosting API is not configured. Mock hosting operations are disabled.")
+    if (env === "production" || process.env.ALLOW_MOCK_PROVISIONING !== "true") {
+      throw new Error("Hosting API is unavailable. Real production adapters are not configured; local mocks require ALLOW_MOCK_PROVISIONING=true.")
     }
     hostingApiInstance = createMockHostingApi()
   }
