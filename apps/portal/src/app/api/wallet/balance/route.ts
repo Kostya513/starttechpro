@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { createServerSupabase, createServiceClient } from "@/lib/supabase"
+import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 
 export async function GET() {
   try {
