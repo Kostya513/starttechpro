@@ -62,11 +62,9 @@ export default function KanbanPage() {
 
   return (
     <div className="p-6">
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6">
         <h1 className="text-2xl font-bold text-[#FAFAFA]">Канбан-доска</h1>
-        <button className="gradient-neon rounded-lg px-4 py-2 text-xs font-bold text-white neon-border transition-all hover:opacity-90">
-          + Новая задача
-        </button>
+        <p className="mt-1 text-xs text-white/40">Задачи из операционного реестра. Создание и редактирование задач доступны после подключения формы управления.</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-4">
