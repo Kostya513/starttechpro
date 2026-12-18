@@ -217,6 +217,26 @@ export async function POST(request: Request) {
     }
 
     const intent = intentData as RefundIntent
+    const firstRequester = typeof intent.metadata?.requested_by_user_id === "string"
+      ? intent.metadata.requested_by_user_id
+      : user.id
+    const auditMetadata = {
+      ...(intent.metadata || {}),
+      request_source: "admin_api",
+      requested_by_user_id: firstRequester,
+      last_requested_by_user_id: user.id,
+    }
+    const { error: auditMetadataError } = await service
+      .from("payment_refunds")
+      .update({ metadata: auditMetadata })
+      .eq("id", intent.id)
+
+    if (auditMetadataError) {
+      console.error("[YooKassa refund] Could not persist refund requester audit metadata:", auditMetadataError)
+      return NextResponse.json({ error: "Не удалось сохранить аудит инициатора возврата" }, { status: 503 })
+    }
+    intent.metadata = auditMetadata
+
     if (intent.status === "succeeded") {
       return NextResponse.json({ refundId: intent.yookassa_refund_id, status: "succeeded", alreadyProcessed: true })
     }

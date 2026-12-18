@@ -22,7 +22,7 @@ This checklist is mandatory before deploying the P0 hardening branch.
 
 Apply migrations `008_security_payment_hardening.sql` through `013_yookassa_refund_lifecycle.sql` in order to the intended Supabase project using the normal migration/release process.
 
-Migrations 008–011:
+Migrations 008–013:
 - remove the authenticated user's direct UPDATE policy on `user_wallets`;
 - records initial consent facts from signup metadata in the database trigger;
 - prevents authenticated users from editing consent evidence fields;
@@ -33,12 +33,12 @@ Migrations 008–011:
 - ensure welcome notifications can be triggered only once per account;
 - rate-limit public contact intake using a keyed IP hash without storing raw IP addresses.
 
-Do not deploy the application changes without applying all four migrations first. Back up the database and test the migration against a staging copy before production.
+Do not deploy the application changes without applying all six migrations first. Back up the database and test the migration against a staging copy before production.
 
 ## YooKassa configuration and validation
 
 - Configure the notification URL to the deployed `/api/yookassa/webhook` endpoint.
-- Use test-shop credentials in staging and complete successful, canceled, pending, repeated-notification, amount-mismatch and currency-mismatch tests.
+- Use test-shop credentials in staging and complete successful, canceled, pending, repeated payment/refund notification, amount-mismatch, currency-mismatch, full/partial refund, partial refund receipt, external refund and wallet debt repayment tests.
 - The webhook retrieves the canonical payment from YooKassa over authenticated TLS and only settles a matching pending payment already stored by the server.
 - The return URL is informational only; it never marks a payment as successful.
 - Confirm payment and partial-refund receipt payloads, VAT code, taxation regime, service description and fiscalization requirements with the merchant's accountant before live payments.
