@@ -218,7 +218,7 @@ export async function getDailyMetrics(days: number = 30): Promise<DailyMetric[]>
       .map(([date, metrics]) => ({
         date,
         pageViews: metrics.pageViews,
-        uniqueVisitors: metrics.pageViews,
+        uniqueVisitors: 0,
         conversions: metrics.conversions,
         revenue: 0,
       }))
@@ -275,7 +275,7 @@ export async function getTrafficSources(days: number = 30): Promise<TrafficSourc
     const supabase = createServiceClient()
     const dateRange = getDateRange(days)
 
-    const { data: events } = await supabase
+    const { data: events, error: eventsError } = await supabase
       .from("analytics_events")
       .select("metadata")
       .eq("event_type", "page_view")
