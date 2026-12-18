@@ -92,6 +92,7 @@ Feature flags, которые по умолчанию должны остава�
 7. `007_support_tickets.sql`
 8. `008_security_payment_hardening.sql`
 9. `009_partner_referral_attribution.sql`
+10. `010_welcome_notification_idempotency.sql`
 
 Миграции 008–009 добавляют ограничения доступа к финансовым и проектным данным, атомарные операции кошелька, платёжный settlement и серверную атрибуцию рефералов. Применять их к production можно только после staging-прогона, backup и проверки схемы/грантов.
 
@@ -101,7 +102,7 @@ Feature flags, которые по умолчанию должны остава�
 - Провести юридическую проверку оферты, политики ПДн, согласий, cookie/analytics и платёжных условий.
 - Подтвердить фактические регионы хранения основной БД, логов и резервных копий, а также основания передачи данных обработчикам.
 - Отключить public signups в Supabase до готовности legal pack.
-- Применить и проверить миграции 001–009 на staging.
+- Применить и проверить миграции 001–010 на staging.
 - Прогнать YooKassa: success, canceled, pending, duplicate webhook, mismatch amount/currency/metadata, database failure.
 - Подключить и проверить реальные LLM, hosting, DNS, deployment, monitoring, backup/restore adapters.
 - Проверить изоляцию пользователей, admin allowlist, RLS и отсутствие service-role ключей в browser bundle.
