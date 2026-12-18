@@ -2,7 +2,7 @@
 
 **Версия:** 1.0  
 **Дата:** 18 декабря 2026 г.  
-**Статус:** WP-01 реализован; CI пройден; API route-specific regression test остаётся отдельным пунктом приёмки  
+**Статус:** WP-01 и WP-02 приняты; WP-05A (trusted consent evidence foundation) реализован и CI-верифицирован; внешняя интеграция и регистрационный API/UI остаются закрытыми  
 **Ветка:** `connector/architecture-foundation`  
 **Baseline audited:** `connector/architecture-foundation` после документационной итерации 7  
 **Область текущей итерации:** только инженерный план и критерии приёмки. Production-код, SQL, внешние ресурсы и deployments не изменялись.
@@ -426,8 +426,7 @@ These two values can drift. The API is still the authoritative operation boundar
 
 **Tasks:**
 1. Validate title/description, task status/priority, due date, assignee and project IDs.
-2. Verify referenced assignee/project exists and is eligible; do not accept arbitrary foreign IDs.
-3. Add bounded pagination and explicit total/hasMore/truncated response semantics to users aggregation.
+2. Verify referenced assignee/project exists and is eligible; do not accept arbitrary foreign IDs.3. Add bounded pagination and explicit total/hasMore/truncated response semantics to users aggregation.
 4. Do not imply a bounded sample is a complete user count.
 5. Preserve requireAdmin and service-role isolation.
 
@@ -612,3 +611,79 @@ The unit-test log explicitly reports `src/__tests__/provisioner.test.ts` with **
 4. Re-run payment/refund lifecycle and concurrency tests to detect collateral effects.
 
 **WP-02 disposition:** implementation committed; do not mark accepted until the exact commit's CI run succeeds.
+
+---
+
+## 13. WP-02 verification result — 18 December 2026
+
+**Verified commit:** `9ec17915b57832a9d70564abd6f259b9d4de53f4`  
+**Verification:** GitHub Actions CI run #410 — completed successfully.
+
+### Acceptance evidence
+
+- Migration `017_audit_log_rpc_hardening.sql` applied successfully in the disposable PostgreSQL CI environment.
+- SQL security test verified the function's effective execution privilege boundary, pinned search path, qualified object reference and trusted `service_role` write.
+- The test explicitly verifies that `PUBLIC`, `anon` and `authenticated` cannot execute the privileged writer.
+- Payment/refund lifecycle and concurrency regression tests passed in the same workflow.
+- No historical migration was rewritten; the change is additive.
+
+**WP-02 disposition:** audit RPC repository implementation is **accepted and CI-verified**. This is not evidence that an external Supabase deployment has been migrated or that its live ACLs were inspected. Deployment and live-catalog verification remain separate gates.
+
+---
+
+## 14. WP-05A implementation and verification — trusted consent evidence foundation
+
+**Implementation commit:** `8f40651142c326f057109c57102eabbddb3f6dec`  
+**GitHub Actions:** [CI run #443](https://github.com/Kostya513/starttechpro/actions/runs/50375595739) — completed, conclusion `success`.
+
+### Changes applied
+
+| File | Change |
+|---|---|
+| `supabase/migrations/018_identity_trust_consent_foundation.sql` | Adds versioned legal-document registry, trusted purpose-policy registry, expiring single-use consent intents, immutable intent items and append-only consent events. |
+| `supabase/tests/consent_evidence_security.sql` | Verifies the consent evidence security boundary, immutability and trusted registration gate. |
+| `supabase/tests/fixtures/registration_consent.sql` | Adds CI-only approved document/purpose fixtures and short-lived, email-bound consent intents for the test principals. No legal documents or policies are seeded into production migrations. |
+| `supabase/tests/payment_refund_lifecycle.sql` | Supplies valid one-time consent intent evidence for the test accounts while retaining financial lifecycle assertions. |
+| `supabase/tests/payment_concurrency.sh` | Supplies valid consent intent evidence for the concurrency test principal. |
+| `.github/workflows/ci.yml` | Loads the test-only consent fixtures before the financial lifecycle and concurrency tests. |
+| `docs/STARTTECHPRO_P0_REMEDIATION_ENGINEERING_PLAN.md` | Records the implementation and exact CI verification evidence. |
+
+### Security properties established
+
+1. Signup is rejected by the database trigger unless a valid pending one-time consent intent is supplied.
+2. The intent is bound to a normalized email, expires, is single-use and stores only a token hash.
+3. The server-side evidence references the exact approved document revision/hash and trusted purpose-policy version.
+4. Required legal decisions are distinct from optional newsletter selection; optional newsletter consent is not inferred from mandatory acceptance.
+5. Consent evidence is append-only and protected from ordinary user mutation.
+6. Intent consumption, profile projection, consent-event creation and token/legacy-claim scrubbing occur in the Auth user creation transaction.
+7. The legal-document and purpose-policy registries remain empty in production migrations. No unapproved legal text is treated as approved.
+
+### Exact CI evidence on final commit
+
+Both jobs in run #443 completed successfully:
+
+| Job / verification | Result |
+|---|---|
+| PostgreSQL migrations 001–018 | Passed |
+| Audit RPC privilege isolation | Passed |
+| Consent evidence and registration security SQL tests | Passed |
+| Trusted consent fixture setup | Passed |
+| Payment/refund lifecycle and RLS invariants | Passed |
+| Concurrent wallet/refund idempotency | Passed |
+| TypeScript validation | Passed |
+| Unit tests | Passed |
+| Lint | Passed |
+| Production build | Passed |
+
+The final run is tied to the exact implementation HEAD shown above; this closes the prior concurrency-test fixture failure without weakening the production consent trigger.
+
+### Explicit remaining limitations
+
+- The browser registration flow has not yet been integrated with a server-side Consent Intent creation endpoint.
+- No Consent Intent API/UI has been delivered in this work package.
+- The production legal-document and purpose-policy registries are intentionally empty. Legal operator details, jurisdiction, retention, processors and document text still require approval by the responsible operator and qualified counsel.
+- External Supabase Auth signup configuration was not inspected or changed.
+- No live Supabase database or Auth-provider transaction was used. CI validates the repository migrations and a disposable PostgreSQL test environment only.
+- Public registration must remain disabled/fail-closed until approved documents and policies are configured, the Consent Intent API/UI is implemented, and the external Auth configuration is independently verified.
+
+**WP-05A disposition:** the **database trust/evidence foundation is accepted and CI-verified**. The broader registration feature, legal approval and external deployment are **not accepted or enabled**. This work strengthens the shared StartTechPro Identity & Trust domain and does not create a separate CONNECTOR identity or account system.
