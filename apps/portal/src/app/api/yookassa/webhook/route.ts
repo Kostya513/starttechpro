@@ -198,7 +198,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
   }
   if (refund.status === "canceled") {
     refundPatch.status = "canceled"
-    refundPatch.failure_reason = refund.cancellation_details?.reason || "canceled"
+    refundPatch.failure_reason = "canceled
   }
 
   const { error: attachError } = await service
@@ -392,7 +392,7 @@ export async function POST(request: Request) {
         .update({
           status: "failed",
           provider_status: "canceled",
-          failure_reason: payment.cancellation_details?.reason || "canceled",
+          failure_reason: "canceled,
         })
         .eq("yookassa_id", paymentId)
         .eq("status", "pending")
