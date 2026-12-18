@@ -726,16 +726,16 @@ export async function generateMonthlyReport(
     const transactionRows = (transactions || []) as WalletTransactionRow[]
 
     const subscription = transactionRows
-      .filter((t) => t.type === "subscription_deduction")
-      .reduce((sum, t) => sum + t.amount, 0)
+      .filter((t: WalletTransactionRow) => t.type === "subscription_deduction")
+      .reduce((sum: number, t: WalletTransactionRow) => sum + t.amount, 0)
 
     const aiTokens = transactionRows
-      .filter((t) => t.type === "ai_usage")
-      .reduce((sum, t) => sum + t.amount, 0)
+      .filter((t: WalletTransactionRow) => t.type === "ai_usage")
+      .reduce((sum: number, t: WalletTransactionRow) => sum + t.amount, 0)
 
     const domains = transactionRows
-      .filter((t) => t.type === "infrastructure_purchase")
-      .reduce((sum, t) => sum + t.amount, 0)
+      .filter((t: WalletTransactionRow) => t.type === "infrastructure_purchase")
+      .reduce((sum: number, t: WalletTransactionRow) => sum + t.amount, 0)
 
     const total = subscription + aiTokens + domains
 
@@ -746,11 +746,11 @@ export async function generateMonthlyReport(
       hosting: 0,
       total,
       breakdown: [
-        { category: "Подписка", amount: subscription, items: transactionRows.filter((t) => t.type === "subscription_deduction").length },
-        { category: "AI-токены", amount: aiTokens, items: transactionRows.filter((t) => t.type === "ai_usage").length },
-        { category: "Инфраструктура", amount: domains, items: transactionRows.filter((t) => t.type === "infrastructure_purchase").length },
+        { category: "Подписка", amount: subscription, items: transactionRows.filter((t: WalletTransactionRow) => t.type === "subscription_deduction").length },
+        { category: "AI-токены", amount: aiTokens, items: transactionRows.filter((t: WalletTransactionRow) => t.type === "ai_usage").length },
+        { category: "Инфраструктура", amount: domains, items: transactionRows.filter((t: WalletTransactionRow) => t.type === "infrastructure_purchase").length },
       ],
-      transactions: transactionRows.map((t) => ({
+      transactions: transactionRows.map((t: WalletTransactionRow) => ({
         id: t.id,
         userId: t.user_id,
         type: t.type,
