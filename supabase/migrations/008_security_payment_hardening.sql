@@ -74,6 +74,10 @@ DECLARE
   v_balance integer;
   v_now timestamptz := now();
   v_period_end timestamptz;
+  v_referral record;
+  v_commission integer;
+  v_partner_wallet public.user_wallets%ROWTYPE;
+  v_partner_balance integer;
 BEGIN
   IF p_payment_id IS NULL OR p_user_id IS NULL OR p_amount <= 0 OR p_currency <> 'RUB' THEN
     RAISE EXCEPTION 'Invalid payment parameters';
@@ -112,6 +116,10 @@ BEGIN
     -- restriction or restore access to an account that was blocked for another reason.
     UPDATE public.user_wallets
     SET balance = v_balance,
+        is_blocked = CASE WHEN block_reason = 'Нулевой баланс' THEN false ELSE is_blocked END,
+        blocked_at = CASE WHEN block_reason = 'Нулевой баланс' THEN NULL ELSE blocked_at END,
+        block_reason = CASE WHEN block_reason = 'Нулевой баланс' THEN NULL ELSE block_reason END,
+        read_only_since = CASE WHEN NOT is_blocked OR block_reason = 'Нулевой баланс' THEN NULL ELSE read_only_since END,
         updated_at = v_now
     WHERE user_id = p_user_id;
 
@@ -153,6 +161,59 @@ BEGIN
       'Оплата подписки ' || p_plan_id,
       jsonb_build_object('payment_id', p_payment_id, 'plan_id', p_plan_id)
     );
+
+    -- Partner reward is settled in the same transaction as the subscription payment.
+    -- The payments row lock makes duplicate webhook deliveries harmless.
+    SELECT partner_id, commission_rate
+      INTO v_referral
+    FROM public.partner_referrals
+    WHERE referred_user_id = p_user_id
+      AND status = 'active'
+      AND partner_id <> p_user_id
+    ORDER BY created_at ASC
+    LIMIT 1
+    FOR UPDATE;
+
+    IF FOUND THEN
+      v_commission := round(p_amount * v_referral.commission_rate / 100.0)::integer;
+      IF v_commission > 0 THEN
+        SELECT * INTO v_partner_wallet
+        FROM public.user_wallets
+        WHERE user_id = v_referral.partner_id
+        FOR UPDATE;
+
+        IF NOT FOUND THEN
+          RAISE EXCEPTION 'Partner wallet not found';
+        END IF;
+
+        v_partner_balance := v_partner_wallet.balance + v_commission;
+        UPDATE public.user_wallets
+        SET balance = v_partner_balance,
+            is_blocked = CASE WHEN block_reason = 'Нулевой баланс' THEN false ELSE is_blocked END,
+            blocked_at = CASE WHEN block_reason = 'Нулевой баланс' THEN NULL ELSE blocked_at END,
+            block_reason = CASE WHEN block_reason = 'Нулевой баланс' THEN NULL ELSE block_reason END,
+            read_only_since = CASE WHEN NOT is_blocked OR block_reason = 'Нулевой баланс' THEN NULL ELSE read_only_since END,
+            updated_at = v_now
+        WHERE user_id = v_referral.partner_id;
+
+        INSERT INTO public.wallet_transactions (
+          user_id, type, amount, currency, balance_after, description, metadata
+        ) VALUES (
+          v_referral.partner_id, 'partner_commission', v_commission, p_currency,
+          v_partner_balance, 'Партнёрская комиссия за оплату подписки',
+          jsonb_build_object(
+            'payment_id', p_payment_id,
+            'referred_user_id', p_user_id,
+            'commission_rate', v_referral.commission_rate
+          )
+        );
+
+        UPDATE public.partner_referrals
+        SET lifetime_earnings = lifetime_earnings + v_commission
+        WHERE partner_id = v_referral.partner_id
+          AND referred_user_id = p_user_id;
+      END IF;
+    END IF;
   ELSE
     RAISE EXCEPTION 'Unsupported payment type';
   END IF;
@@ -180,3 +241,155 @@ GRANT UPDATE (full_name, phone) ON public.profiles TO authenticated;
 DROP POLICY IF EXISTS "Users update own projects" ON public.projects;
 REVOKE INSERT, UPDATE ON public.projects FROM authenticated;
 GRANT INSERT (user_id, name, type, description) ON public.projects TO authenticated;
+
+
+-- Atomic wallet debit: lock, validate, update balance and append ledger in one transaction.
+CREATE OR REPLACE FUNCTION public.deduct_wallet_atomic(
+  p_user_id uuid,
+  p_amount integer,
+  p_currency text,
+  p_type public.transaction_type,
+  p_description text,
+  p_metadata jsonb DEFAULT '{}'::jsonb
+)
+RETURNS TABLE(success boolean, new_balance integer, transaction_id uuid, error_message text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_wallet public.user_wallets%ROWTYPE;
+  v_new_balance integer;
+  v_transaction_id uuid;
+BEGIN
+  IF p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_currency <> 'RUB' THEN
+    RETURN QUERY SELECT false, 0, NULL::uuid, 'Invalid debit parameters';
+    RETURN;
+  END IF;
+
+  SELECT * INTO v_wallet
+  FROM public.user_wallets
+  WHERE user_id = p_user_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT false, 0, NULL::uuid, 'Wallet not found';
+    RETURN;
+  END IF;
+
+  IF v_wallet.is_blocked OR v_wallet.read_only_since IS NOT NULL THEN
+    RETURN QUERY SELECT false, v_wallet.balance, NULL::uuid, 'Wallet is restricted';
+    RETURN;
+  END IF;
+
+  IF v_wallet.balance < p_amount THEN
+    RETURN QUERY SELECT false, v_wallet.balance, NULL::uuid, 'Insufficient balance';
+    RETURN;
+  END IF;
+
+  v_new_balance := v_wallet.balance - p_amount;
+
+  UPDATE public.user_wallets
+  SET balance = v_new_balance,
+      is_blocked = CASE WHEN v_new_balance = 0 THEN true ELSE is_blocked END,
+      blocked_at = CASE WHEN v_new_balance = 0 THEN now() ELSE blocked_at END,
+      block_reason = CASE WHEN v_new_balance = 0 THEN 'Нулевой баланс' ELSE block_reason END,
+      updated_at = now()
+  WHERE user_id = p_user_id;
+
+  INSERT INTO public.wallet_transactions (
+    user_id, type, amount, currency, balance_after, description, metadata
+  ) VALUES (
+    p_user_id, p_type, p_amount, p_currency, v_new_balance,
+    p_description, COALESCE(p_metadata, '{}'::jsonb)
+  ) RETURNING id INTO v_transaction_id;
+
+  RETURN QUERY SELECT true, v_new_balance, v_transaction_id, NULL::text;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.deduct_wallet_atomic(uuid, integer, text, public.transaction_type, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.deduct_wallet_atomic(uuid, integer, text, public.transaction_type, text, jsonb) TO service_role;
+
+-- Atomic wallet credit with idempotency for partner and internal credits.
+CREATE OR REPLACE FUNCTION public.credit_wallet_atomic(
+  p_user_id uuid,
+  p_amount integer,
+  p_currency text,
+  p_description text,
+  p_idempotency_key text,
+  p_metadata jsonb DEFAULT '{}'::jsonb,
+  p_type public.transaction_type DEFAULT 'topup'
+)
+RETURNS TABLE(success boolean, new_balance integer, transaction_id uuid, error_message text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_wallet public.user_wallets%ROWTYPE;
+  v_existing public.wallet_transactions%ROWTYPE;
+  v_new_balance integer;
+  v_transaction_id uuid;
+  v_metadata jsonb;
+BEGIN
+  IF p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_currency <> 'RUB'
+     OR p_idempotency_key IS NULL OR length(p_idempotency_key) < 8 THEN
+    RETURN QUERY SELECT false, 0, NULL::uuid, 'Invalid credit parameters';
+    RETURN;
+  END IF;
+
+  SELECT * INTO v_wallet
+  FROM public.user_wallets
+  WHERE user_id = p_user_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT false, 0, NULL::uuid, 'Wallet not found';
+    RETURN;
+  END IF;
+
+  SELECT * INTO v_existing
+  FROM public.wallet_transactions
+  WHERE user_id = p_user_id
+    AND metadata ->> 'idempotency_key' = p_idempotency_key
+  LIMIT 1;
+
+  IF FOUND THEN
+    RETURN QUERY SELECT true, v_wallet.balance, v_existing.id, NULL::text;
+    RETURN;
+  END IF;
+
+  v_new_balance := v_wallet.balance + p_amount;
+  v_metadata := COALESCE(p_metadata, '{}'::jsonb) || jsonb_build_object('idempotency_key', p_idempotency_key);
+
+  UPDATE public.user_wallets
+  SET balance = v_new_balance,
+      is_blocked = CASE WHEN block_reason = 'Нулевой баланс' THEN false ELSE is_blocked END,
+      blocked_at = CASE WHEN block_reason = 'Нулевой баланс' THEN NULL ELSE blocked_at END,
+      block_reason = CASE WHEN block_reason = 'Нулевой баланс' THEN NULL ELSE block_reason END,
+      read_only_since = CASE WHEN NOT is_blocked OR block_reason = 'Нулевой баланс' THEN NULL ELSE read_only_since END,
+      updated_at = now()
+  WHERE user_id = p_user_id;
+
+  INSERT INTO public.wallet_transactions (
+    user_id, type, amount, currency, balance_after, description, metadata
+  ) VALUES (
+    p_user_id, p_type, p_amount, p_currency, v_new_balance,
+    p_description, v_metadata
+  ) RETURNING id INTO v_transaction_id;
+
+  RETURN QUERY SELECT true, v_new_balance, v_transaction_id, NULL::text;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.credit_wallet_atomic(uuid, integer, text, text, text, jsonb, public.transaction_type) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.credit_wallet_atomic(uuid, integer, text, text, text, jsonb, public.transaction_type) TO service_role;
+
+-- The server payment APIs use service_role; browsers must not forge payment rows.
+DROP POLICY IF EXISTS "Users insert own payments" ON public.payments;
+REVOKE INSERT, UPDATE ON public.payments FROM authenticated;
+
+-- Ticket creation may set content only. Status and priority remain server-controlled.
+REVOKE INSERT, UPDATE ON public.support_tickets FROM authenticated;
+GRANT INSERT (user_id, subject, message, category) ON public.support_tickets TO authenticated;
