@@ -20,7 +20,7 @@ export default function ProjectPage() {
       </p>
       <div className="flex flex-wrap gap-3">
         <Link href="/contacts" className="inline-flex rounded-full bg-gradient-to-r from-violet-600 to-cyan-600 px-7 py-3 text-sm font-semibold text-white">Обсудить похожую задачу</Link>
-        <Link href="/projects" className="inline-flex rounded-full border border-white/15 px-7 py-3 text-sm text-gray-300">Все направления</Link>
+        <Link href="/products" className="inline-flex rounded-full border border-white/15 px-7 py-3 text-sm text-gray-300">Все направления</Link>
       </div>
     </main>
   )
