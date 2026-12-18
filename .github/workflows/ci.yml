@@ -104,6 +104,11 @@ jobs:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/consent_evidence_security.sql
 
+      - name: Prepare trusted consent fixtures for financial lifecycle tests
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/registration_consent.sql
+
       - name: Verify payment, refund and RLS invariants
         env:
           PGPASSWORD: postgres
