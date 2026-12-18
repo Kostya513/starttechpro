@@ -73,35 +73,35 @@ export async function getPlatformMetrics(): Promise<AnalyticsMetrics> {
     const supabase = createServiceClient()
     const dateRange = getDateRange(30)
 
-    const { count: totalUsers } = await supabase
+    const { count: totalUsers, error: totalUsersError } = await supabase
       .from("profiles")
       .select("*", { count: "exact", head: true })
 
-    const { count: activeUsers } = await supabase
+    const { count: activeUsers, error: activeUsersError } = await supabase
       .from("profiles")
       .select("*", { count: "exact", head: true })
       .gte("updated_at", dateRange.start)
 
-    const { count: newUsers } = await supabase
+    const { count: newUsers, error: newUsersError } = await supabase
       .from("profiles")
       .select("*", { count: "exact", head: true })
       .gte("created_at", dateRange.start)
 
-    const { count: totalProjects } = await supabase
+    const { count: totalProjects, error: totalProjectsError } = await supabase
       .from("projects")
       .select("*", { count: "exact", head: true })
 
-    const { count: activeProjects } = await supabase
+    const { count: activeProjects, error: activeProjectsError } = await supabase
       .from("projects")
       .select("*", { count: "exact", head: true })
       .eq("status", "active")
 
-    const { count: subscriptions } = await supabase
+    const { count: subscriptions, error: subscriptionsError } = await supabase
       .from("subscriptions")
       .select("*", { count: "exact", head: true })
       .eq("status", "active")
 
-    const { data: activeSubs } = await supabase
+    const { data: activeSubs, error: activeSubsError } = await supabase
       .from("subscriptions")
       .select("plan_id")
       .eq("status", "active")
@@ -114,31 +114,38 @@ export async function getPlatformMetrics(): Promise<AnalyticsMetrics> {
 
     const mrr = (activeSubs || []).reduce((sum, sub) => sum + (planPrices[sub.plan_id] || 0), 0)
 
-    const { count: pageViews } = await supabase
+    const { count: pageViews, error: pageViewsError } = await supabase
       .from("analytics_events")
       .select("*", { count: "exact", head: true })
       .eq("event_type", "page_view")
       .gte("created_at", dateRange.start)
 
-    const { count: conversions } = await supabase
+    const { count: conversions, error: conversionsError } = await supabase
       .from("analytics_events")
       .select("*", { count: "exact", head: true })
       .eq("event_type", "conversion")
       .gte("created_at", dateRange.start)
 
-    const { count: errors } = await supabase
+    const { count: errors, error: errorsError } = await supabase
       .from("analytics_events")
       .select("*", { count: "exact", head: true })
       .eq("event_type", "error")
       .gte("created_at", dateRange.start)
 
-    const { data: completedPayments } = await supabase
+    const { data: completedPayments, error: completedPaymentsError } = await supabase
       .from("payments")
       .select("amount")
       .eq("status", "completed")
       .gte("created_at", dateRange.start)
 
     const actualRevenue = (completedPayments || []).reduce((sum, payment) => sum + (payment.amount || 0), 0)
+
+    const queryError = [
+      totalUsersError, activeUsersError, newUsersError, totalProjectsError,
+      activeProjectsError, subscriptionsError, activeSubsError, pageViewsError,
+      conversionsError, errorsError, completedPaymentsError,
+    ].find(Boolean)
+    if (queryError) throw queryError
 
     return {
       totalUsers: totalUsers || 0,
@@ -157,13 +164,7 @@ export async function getPlatformMetrics(): Promise<AnalyticsMetrics> {
     }
   } catch (error) {
     logError("platform-metrics", error)
-    return {
-      totalUsers: 0, activeUsers: 0, newUsers: 0,
-      totalProjects: 0, activeProjects: 0,
-      mrr: 0, subscriptions: 0, revenue: 0,
-      pageViews: 0, conversions: 0, conversionRate: 0,
-      errors: 0, avgSessionDuration: 0,
-    }
+    throw error
   }
 }
 
