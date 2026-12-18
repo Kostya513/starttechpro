@@ -3,6 +3,7 @@ import { NextResponse } from "next/server"
 import { logSafeError } from "@/lib/safe-log"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 import { formatYooKassaAmount, isValidPaymentIdempotencyKey, parseYooKassaAmount } from "@/lib/yookassa-money"
+import { checkPrincipalLifecycle } from "@/lib/principal-lifecycle"
 
 const MIN_AMOUNT = 10000
 const MAX_AMOUNT = 50000000
@@ -40,6 +41,10 @@ export async function POST(request: Request) {
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
 
+    const service = createServiceClient()
+    const lifecycle = await checkPrincipalLifecycle(service, user.id)
+    if (!lifecycle.allowed) return NextResponse.json({ error: "Операции аккаунта ограничены", code: lifecycle.code }, { status: lifecycle.status })
+
     const body = await request.json() as Record<string, unknown>
     const amount = body.amount
     if (!Number.isSafeInteger(amount) || typeof amount !== "number" || amount < MIN_AMOUNT || amount > MAX_AMOUNT) {
@@ -74,7 +79,6 @@ export async function POST(request: Request) {
       .update(`starttechpro:${user.id}:wallet_topup:${idempotencyKey}`)
       .digest("hex")
     const description = `Пополнение кошелька StartTechPro на ${rubles} ₽`
-    const service = createServiceClient()
 
     let intent: PaymentIntent | null = null
     const { data: insertedIntent, error: insertError } = await service
