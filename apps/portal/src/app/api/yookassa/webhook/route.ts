@@ -24,6 +24,7 @@ type ProviderRefund = {
   payment_id: string
   status: string
   amount: { value: string | number; currency: string }
+  receipt_registration?: "pending" | "succeeded" | "canceled"
   metadata?: Record<string, unknown>
   cancellation_details?: { reason?: string }
 }
@@ -35,6 +36,7 @@ type RefundIntentRecord = {
   amount: number
   currency: string
   status: string
+  receipt_registration_status: string | null
   metadata: Record<string, unknown> | null
 }
 
@@ -53,7 +55,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
 
   const providerAmount = parseYooKassaAmount(refund.amount?.value)
   const service = createServiceClient()
-  const refundSelect = "id,payment_id,yookassa_refund_id,amount,currency,status,metadata"
+  const refundSelect = "id,payment_id,yookassa_refund_id,amount,currency,status,receipt_registration_status,metadata"
   let intent: RefundIntentRecord | null = null
 
   const { data: byProviderId, error: lookupError } = await service
@@ -123,6 +125,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
       .update({
         yookassa_refund_id: refundId,
         provider_status: refund.status,
+        ...(refund.receipt_registration ? { receipt_registration_status: refund.receipt_registration } : {}),
         metadata: { ...(intent.metadata || {}), source: "external_provider" },
       })
       .eq("id", intent.id)
@@ -187,7 +190,11 @@ async function handleRefundNotification(refundId: string, auth: string) {
     return NextResponse.json({ error: "Refund data mismatch" }, { status: 409 })
   }
 
-  const refundPatch: Record<string, unknown> = { yookassa_refund_id: refundId, provider_status: refund.status }
+  const refundPatch: Record<string, unknown> = {
+    yookassa_refund_id: refundId,
+    provider_status: refund.status,
+    ...(refund.receipt_registration ? { receipt_registration_status: refund.receipt_registration } : {}),
+  }
   if (refund.status === "canceled") {
     refundPatch.status = "canceled"
     refundPatch.failure_reason = refund.cancellation_details?.reason || "canceled"
@@ -203,9 +210,13 @@ async function handleRefundNotification(refundId: string, auth: string) {
     return NextResponse.json({ error: "Refund state persistence failed" }, { status: 500 })
   }
 
-  if (refund.status === "canceled") return NextResponse.json({ ok: true, canceled: true })
+  if (refund.status === "canceled") {
+    return NextResponse.json({ ok: true, canceled: true, receiptRegistration: refund.receipt_registration || null })
+  }
 
-  if (refund.status === "pending") return NextResponse.json({ ok: true, pending: true })
+  if (refund.status === "pending") {
+    return NextResponse.json({ ok: true, pending: true, receiptRegistration: refund.receipt_registration || null }, { status: 202 })
+  }
 
   if (refund.status !== "succeeded") {
     return NextResponse.json({ error: "Unknown refund status" }, { status: 502 })
@@ -224,7 +235,16 @@ async function handleRefundNotification(refundId: string, auth: string) {
     return NextResponse.json({ error: "Refund processing failed" }, { status: 500 })
   }
 
-  return NextResponse.json({ ok: true, processed: processed === true })
+  if (refund.receipt_registration === "canceled") {
+    console.error("[YooKassa webhook] Refund succeeded but fiscal receipt registration failed; manual fiscal follow-up is required:", refundId)
+  }
+
+  return NextResponse.json({
+    ok: true,
+    processed: processed === true,
+    receiptRegistration: refund.receipt_registration || null,
+    receiptActionRequired: refund.receipt_registration === "canceled",
+  })
 }
 
 export async function POST(request: Request) {

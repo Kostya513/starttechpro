@@ -286,6 +286,29 @@ BEGIN
     RAISE EXCEPTION 'Subscription history was not marked refunded';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'payment_refunds'
+      AND column_name = 'receipt_registration_status'
+  ) THEN
+    RAISE EXCEPTION 'Refund receipt registration status column is missing';
+  END IF;
+
+  UPDATE public.payment_refunds
+  SET receipt_registration_status = 'canceled'
+  WHERE id = v_refund_id;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.payment_refunds
+    WHERE id = v_refund_id
+      AND status = 'succeeded'
+      AND receipt_registration_status = 'canceled'
+  ) THEN
+    RAISE EXCEPTION 'Fiscal receipt status must remain independently auditable after refund settlement';
+  END IF;
+
   -- Duplicate notification after full settlement is harmless.
   v_success := public.process_yookassa_refund(
     v_refund_id, 'ci-subscription-refund-2', 'ci-subscription-payment', 495000, 'RUB'

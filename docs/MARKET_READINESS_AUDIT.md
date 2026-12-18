@@ -343,3 +343,13 @@ These are repository-level changes only. Migration 013 has not been applied to s
 - The committed lockfile was generated with lifecycle scripts disabled; future dependency updates must regenerate and review the lockfile before changing the manifests.
 
 The lockfile generation job uses a repository-scoped Actions token with `contents:write` only for this PR branch. Production dependency scanning and periodic update policy remain release-maintenance tasks.
+
+
+## 15. YooKassa refund receipt status
+
+- Partial refunds send a receipt object; full refunds omit it, matching YooKassa's documented 54-FZ receipt flow.
+- Persist the provider's `receipt_registration` state separately from the money-transfer status because a refund can be financially successful while receipt registration still needs follow-up.
+- A canceled receipt registration is surfaced to the admin caller and logged as a manual fiscal follow-up requirement.
+- The local PostgreSQL smoke test verifies the receipt status remains independently auditable after refund settlement.
+
+Source: YooKassa receipt guidance, checked 18.12.2026: https://yookassa.ru/developers/payment-acceptance/receipts/54fz/yoomoney/refunds

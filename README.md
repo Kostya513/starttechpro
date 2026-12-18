@@ -112,6 +112,9 @@ Feature flags, которые по умолчанию должны остава�
 11. `011_contact_intake_rate_limit.sql`
 12. `012_payment_intent_idempotency.sql`
 13. `013_yookassa_refund_lifecycle.sql`
+14. `014_yookassa_refund_receipt_status.sql`
+12. `012_payment_intent_idempotency.sql`
+13. `013_yookassa_refund_lifecycle.sql`
 
 Миграции 008–013 добавляют ограничения доступа к финансовым и проектным данным, атомарные операции кошелька, платёжный settlement, серверную атрибуцию рефералов, устойчивую регистрацию платёжных намерений с идемпотентностью, полный учёт возвратов, сторнирование партнёрских комиссий и погашение задолженности кошелька. Применять их к production можно только после staging-прогона, backup и проверки схемы/грантов.
 

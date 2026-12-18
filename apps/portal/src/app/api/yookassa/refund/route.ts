@@ -26,6 +26,7 @@ type ProviderRefund = {
   payment_id: string
   status: string
   amount: { value: string | number; currency: string }
+  receipt_registration?: "pending" | "succeeded" | "canceled"
   metadata?: Record<string, unknown>
   cancellation_details?: { reason?: string }
 }
@@ -40,6 +41,7 @@ type RefundIntent = {
   currency: string
   status: string
   provider_status: string | null
+  receipt_registration_status: string | null
   failure_reason: string | null
   reason: string | null
   metadata: Record<string, unknown> | null
@@ -128,7 +130,7 @@ export async function POST(request: Request) {
     const payment = stored as Payment
     const { data: existingIntent, error: existingIntentError } = await service
       .from("payment_refunds")
-      .select("amount,status,yookassa_refund_id,id")
+      .select("amount,status,yookassa_refund_id,id,receipt_registration_status")
       .eq("payment_id", payment.id)
       .eq("idempotency_key", idempotencyKey)
       .maybeSingle()
@@ -147,6 +149,7 @@ export async function POST(request: Request) {
         return NextResponse.json({
           refundId: existingIntent.yookassa_refund_id,
           status: "succeeded",
+          receiptRegistration: existingIntent.receipt_registration_status || null,
           alreadyProcessed: true,
         })
       }
@@ -240,7 +243,12 @@ export async function POST(request: Request) {
     intent.metadata = auditMetadata
 
     if (intent.status === "succeeded") {
-      return NextResponse.json({ refundId: intent.yookassa_refund_id, status: "succeeded", alreadyProcessed: true })
+      return NextResponse.json({
+        refundId: intent.yookassa_refund_id,
+        status: "succeeded",
+        receiptRegistration: intent.receipt_registration_status || null,
+        alreadyProcessed: true,
+      })
     }
     if (intent.status === "canceled") {
       return NextResponse.json({ error: intent.failure_reason || "Этот возврат отменён. Для новой попытки используйте новый ключ." }, { status: 409 })
@@ -350,6 +358,7 @@ export async function POST(request: Request) {
     const refundPatch: Record<string, unknown> = {
       yookassa_refund_id: refund.id,
       provider_status: refund.status,
+      ...(refund.receipt_registration ? { receipt_registration_status: refund.receipt_registration } : {}),
       failure_reason: refund.status === "canceled"
         ? refund.cancellation_details?.reason || "canceled"
         : null,
@@ -367,7 +376,11 @@ export async function POST(request: Request) {
     }
 
     if (refund.status === "canceled") {
-      return NextResponse.json({ error: "Провайдер отменил возврат", refundId: refund.id }, { status: 409 })
+      return NextResponse.json({
+        error: "Провайдер отменил возврат",
+        refundId: refund.id,
+        receiptRegistration: refund.receipt_registration || null,
+      }, { status: 409 })
     }
 
     if (refund.status === "succeeded") {
@@ -384,11 +397,25 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Возврат подтверждён провайдером, но локальный расчёт не завершён. Повторите запрос с тем же ключом." }, { status: 500 })
       }
 
-      return NextResponse.json({ refundId: refund.id, status: "succeeded", processed: processed === true })
+      if (refund.receipt_registration === "canceled") {
+        console.error("[YooKassa refund] Refund succeeded but fiscal receipt registration failed; manual fiscal follow-up is required:", refund.id)
+      }
+
+      return NextResponse.json({
+        refundId: refund.id,
+        status: "succeeded",
+        processed: processed === true,
+        receiptRegistration: refund.receipt_registration || null,
+        receiptActionRequired: refund.receipt_registration === "canceled",
+      })
     }
 
     if (refund.status === "pending") {
-      return NextResponse.json({ refundId: refund.id, status: "pending" }, { status: 202 })
+      return NextResponse.json({
+        refundId: refund.id,
+        status: "pending",
+        receiptRegistration: refund.receipt_registration || null,
+      }, { status: 202 })
     }
 
     return NextResponse.json({ error: "Неизвестный статус возврата провайдера" }, { status: 502 })

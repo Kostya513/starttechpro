@@ -30,6 +30,7 @@ Migrations 008–013:
 - persist payment intents before YooKassa calls, enforce stable per-user/provider idempotency keys, and support webhook recovery when provider linkage persistence fails;
 - reserve full/partial refunds idempotently, verify canonical refund objects, reverse wallet and partner ledger entries, revoke only the refunded subscription period, and track wallet refund debt when funds have already been spent;
 - add stable partner codes and server-side referral attribution on signup;
+- persist YooKassa payment intents before provider calls, implement idempotent refund settlement and preserve fiscal receipt registration status separately from money movement;
 - ensure welcome notifications can be triggered only once per account;
 - rate-limit public contact intake using a keyed IP hash without storing raw IP addresses.
 
@@ -38,6 +39,7 @@ Do not deploy the application changes without applying all six migrations first.
 ## YooKassa configuration and validation
 
 - Configure the notification URL to the deployed `/api/yookassa/webhook` endpoint.
+- Monitor `payment_refunds.receipt_registration_status`; a `canceled` status requires manual fiscal follow-up even if the refund money movement succeeded.
 - Use test-shop credentials in staging and complete successful, canceled, pending, repeated payment/refund notification, amount-mismatch, currency-mismatch, full/partial refund, partial refund receipt, external refund and wallet debt repayment tests.
 - The webhook retrieves the canonical payment from YooKassa over authenticated TLS and only settles a matching pending payment already stored by the server.
 - The return URL is informational only; it never marks a payment as successful.
