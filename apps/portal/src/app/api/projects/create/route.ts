@@ -1,65 +1,61 @@
 import { NextResponse } from "next/server"
-import { randomUUID } from "crypto"
 import { createServerSupabase } from "@/lib/supabase"
 import { provisionProject } from "../../../../../packages/orchestrator/src/provisioner"
 
-/**
- * API создания проекта
- * POST /api/projects/create
- *
- * Вызывает Agent-Provisioner напрямую (без HTTP-прокси):
- * 1. Проверки баланса
- * 2. Создания ветки
- * 3. Регистрации домена
- * 4. Создания хостинг-проекта
- * 5. Деплоя
- */
+const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/
+
+function isValidDomain(value: string): boolean {
+  if (value.length > 253 || value.endsWith(".")) return false
+  const labels = value.toLowerCase().split(".")
+  return labels.length >= 2 && labels.every((label) => DOMAIN_LABEL.test(label))
+}
+
 export async function POST(request: Request) {
   try {
     const supabase = await createServerSupabase()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
-    }
+    if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
 
     const body = await request.json()
     const { projectName, projectType, description, customDomain } = body
-
     const allowedTypes = ["website", "platform", "ai-agent", "telegram-bot", "mobile", "other"]
+
     if (typeof projectName !== "string" || !projectName.trim() || projectName.trim().length > 120 ||
         typeof projectType !== "string" || !allowedTypes.includes(projectType)) {
       return NextResponse.json({ error: "Укажите корректное название и тип проекта" }, { status: 400 })
     }
+    if (description !== undefined && (typeof description !== "string" || description.length > 10000)) {
+      return NextResponse.json({ error: "Описание должно быть текстом не длиннее 10 000 символов" }, { status: 400 })
+    }
+    if (customDomain !== undefined && customDomain !== null &&
+        (typeof customDomain !== "string" || !isValidDomain(customDomain.trim()))) {
+      return NextResponse.json({ error: "Укажите корректное доменное имя без протокола и пути" }, { status: 400 })
+    }
 
-    // projects.id is UUID in the database schema.
-    const projectId = randomUUID()
-
-    const { error: insertError } = await supabase
+    // ID and lifecycle fields are generated/controlled by the database and server.
+    const { data: createdProject, error: insertError } = await supabase
       .from("projects")
       .insert({
-        id: projectId,
         user_id: user.id,
         name: projectName.trim(),
         type: projectType,
-        description: typeof description === "string" ? description.slice(0, 10000) : "",
-        status: "provisioning",
-        created_at: new Date().toISOString(),
+        description: typeof description === "string" ? description.trim() : "",
       })
+      .select("id")
+      .single()
 
-    if (insertError) {
+    if (insertError || !createdProject) {
       console.error("[Projects API] Project insert failed:", insertError)
       return NextResponse.json({ error: "Не удалось создать запись проекта" }, { status: 500 })
     }
 
-    // Вызываем Agent-Provisioner напрямую (без HTTP-запроса к тому же приложению)
     const provisionResult = await provisionProject({
       userId: user.id,
-      projectId,
-      projectName,
+      projectId: createdProject.id,
+      projectName: projectName.trim(),
       projectType,
       planId: "starter",
-      customDomain: customDomain || undefined,
+      customDomain: typeof customDomain === "string" ? customDomain.trim().toLowerCase() : undefined,
     })
 
     if (!provisionResult.success) {
@@ -68,29 +64,19 @@ export async function POST(request: Request) {
           error: provisionResult.error || "Недостаточно средств",
           redirectToBilling: true,
           balanceCheck: provisionResult.balanceCheck,
+          projectId: createdProject.id,
         }, { status: 402 })
       }
-
       return NextResponse.json({
         error: provisionResult.error || "Ошибка создания инфраструктуры",
-      }, { status: 500 })
+        projectId: createdProject.id,
+      }, { status: 503 })
     }
 
-    // Обновляем статус проекта
-    await supabase
-      .from("projects")
-      .update({
-        status: "active",
-        subdomain: provisionResult.subdomain,
-        vercel_project_id: provisionResult.vercelProjectId,
-        deployment_url: provisionResult.deploymentResult?.deploymentUrl,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", projectId)
-
+    // The provisioner is the only component allowed to advance project lifecycle state.
     return NextResponse.json({
       success: true,
-      projectId,
+      projectId: createdProject.id,
       subdomain: provisionResult.subdomain,
       deploymentUrl: provisionResult.deploymentResult?.deploymentUrl,
       projectUrl: provisionResult.hostingResult?.projectUrl,
