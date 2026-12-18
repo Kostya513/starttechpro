@@ -712,15 +712,28 @@ export async function generateMonthlyReport(
       return null
     }
 
-    const subscription = transactions
+    type WalletTransactionRow = {
+      id: string
+      user_id: string
+      type: TransactionType
+      amount: number
+      currency: string
+      balance_after: number
+      description: string
+      metadata: Record<string, unknown> | null
+      created_at: string
+    }
+    const transactionRows = (transactions || []) as WalletTransactionRow[]
+
+    const subscription = transactionRows
       .filter((t) => t.type === "subscription_deduction")
       .reduce((sum, t) => sum + t.amount, 0)
 
-    const aiTokens = transactions
+    const aiTokens = transactionRows
       .filter((t) => t.type === "ai_usage")
       .reduce((sum, t) => sum + t.amount, 0)
 
-    const domains = transactions
+    const domains = transactionRows
       .filter((t) => t.type === "infrastructure_purchase")
       .reduce((sum, t) => sum + t.amount, 0)
 
@@ -733,11 +746,11 @@ export async function generateMonthlyReport(
       hosting: 0,
       total,
       breakdown: [
-        { category: "Подписка", amount: subscription, items: transactions.filter((t) => t.type === "subscription_deduction").length },
-        { category: "AI-токены", amount: aiTokens, items: transactions.filter((t) => t.type === "ai_usage").length },
-        { category: "Инфраструктура", amount: domains, items: transactions.filter((t) => t.type === "infrastructure_purchase").length },
+        { category: "Подписка", amount: subscription, items: transactionRows.filter((t) => t.type === "subscription_deduction").length },
+        { category: "AI-токены", amount: aiTokens, items: transactionRows.filter((t) => t.type === "ai_usage").length },
+        { category: "Инфраструктура", amount: domains, items: transactionRows.filter((t) => t.type === "infrastructure_purchase").length },
       ],
-      transactions: transactions.map((t) => ({
+      transactions: transactionRows.map((t) => ({
         id: t.id,
         userId: t.user_id,
         type: t.type,
