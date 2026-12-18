@@ -22,13 +22,14 @@ This checklist is mandatory before deploying the P0 hardening branch.
 
 Apply `supabase/migrations/008_security_payment_hardening.sql` to the intended Supabase project using the normal migration/release process.
 
-Migrations 008–010:
+Migrations 008–011:
 - remove the authenticated user's direct UPDATE policy on `user_wallets`;
 - records initial consent facts from signup metadata in the database trigger;
 - prevents authenticated users from editing consent evidence fields;
 - add service-role-only atomic and idempotent wallet debit/credit and payment settlement functions;
 - add stable partner codes and server-side referral attribution on signup;
-- ensure welcome notifications can be triggered only once per account.
+- ensure welcome notifications can be triggered only once per account;
+- rate-limit public contact intake using a keyed IP hash without storing raw IP addresses.
 
 Do not deploy the application changes without applying this migration first. Back up the database and test the migration against a staging copy before production.
 
