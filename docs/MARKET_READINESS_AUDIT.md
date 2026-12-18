@@ -334,3 +334,12 @@ This remediation is code-level only until migration 012 is applied and verified 
 - The admin refund endpoint is restricted to the exact `ADMIN_EMAILS` allowlist and checks same-origin browser requests. Self-service billing remains disabled by default.
 
 These are repository-level changes only. Migration 013 has not been applied to staging, and no YooKassa merchant test-shop refund cycle or real database concurrency test has been executed. Those remain release gates.
+
+
+## 14. Reproducible dependency installation
+
+- Generated and committed the npm workspace lockfile at the repository root.
+- CI pins npm 10.0.0 to match the root `packageManager` declaration and installs with `npm ci`, not a floating `npm install`.
+- A dedicated CI job checks that the lockfile can be regenerated without lifecycle scripts and commits an updated lockfile when package manifests change on this same-repository working PR.
+
+The lockfile generation job uses a repository-scoped Actions token with `contents:write` only for this PR branch. Production dependency scanning and periodic update policy remain release-maintenance tasks.

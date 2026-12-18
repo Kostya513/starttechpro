@@ -53,7 +53,7 @@ Do not deploy the application changes without applying all four migrations first
 
 ## Release gates
 
-- Run install, lint, typecheck, tests and production builds for all apps and packages.
+- Run `npm ci`, lint, typecheck, tests and production builds for all apps and packages.
 - Apply migrations in staging and run the payment test matrix.
 - Inspect built browser assets to confirm no service-role key is present.
 - Confirm backups and a tested restore procedure.

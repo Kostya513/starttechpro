@@ -51,7 +51,7 @@
 ## Быстрый старт и команды
 
 ```bash
-npm install
+npm ci
 npm run dev
 npm run typecheck
 npm run lint
