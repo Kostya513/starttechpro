@@ -329,7 +329,7 @@ This remediation is code-level only until migration 012 is applied and verified 
 - Payment intents are persisted before provider calls. Client keys are scoped per user and provider keys are deterministic; linked payments are retrieved rather than recreated, and unlinked intents are not retried beyond a conservative provider-idempotency window.
 - Webhooks verify canonical YooKassa payment/refund objects. A failed local provider-ID link can be recovered from provider metadata; refunds initiated in the merchant cabinet can be recorded through the same settlement path.
 - Refund intents reserve the refundable remainder under a row lock. Full and partial refunds settle atomically and idempotently; wallet top-up refunds debit available funds and create non-spendable debt for any shortfall; future credits repay that debt before becoming spendable.
-- Subscription refunds reverse partner commissions proportionally and cancel only the subscription period linked to the refunded payment. The billing history displays refunds as debits and exposes outstanding refund debt.
+- Subscription refunds reverse partner commissions proportionally and cancel only the subscription period linked to the refunded payment. Partial refunds include the configured fiscal receipt; full refunds rely on the original receipt. The billing history displays refunds as debits and exposes outstanding refund debt.
 - Migration 013 backfills provider success evidence for legacy completed payments and links matching active subscriptions to their latest completed payment.
 - The admin refund endpoint is restricted to the exact `ADMIN_EMAILS` allowlist and checks same-origin browser requests. Self-service billing remains disabled by default.
 

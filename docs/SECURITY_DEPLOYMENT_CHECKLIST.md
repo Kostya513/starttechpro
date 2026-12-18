@@ -41,7 +41,7 @@ Do not deploy the application changes without applying all four migrations first
 - Use test-shop credentials in staging and complete successful, canceled, pending, repeated-notification, amount-mismatch and currency-mismatch tests.
 - The webhook retrieves the canonical payment from YooKassa over authenticated TLS and only settles a matching pending payment already stored by the server.
 - The return URL is informational only; it never marks a payment as successful.
-- Confirm receipt payload, VAT code, taxation regime, service description and fiscalization requirements with the merchant's accountant before live payments.
+- Confirm payment and partial-refund receipt payloads, VAT code, taxation regime, service description and fiscalization requirements with the merchant's accountant before live payments.
 - Confirm the payment status enum and RPC permissions in the target database.
 
 ## Admin access

@@ -136,7 +136,7 @@ BEGIN
     IF NEW.refund_debt > 0 THEN
       NEW.is_blocked := true;
       NEW.blocked_at := COALESCE(NEW.blocked_at, now());
-      IF NEW.block_reason IS NULL
+      IF NOT OLD.is_blocked
          OR NEW.block_reason = 'Нулевой баланс'
          OR NEW.block_reason = 'Задолженность по возврату платежа' THEN
         NEW.block_reason := 'Задолженность по возврату платежа';
@@ -432,7 +432,7 @@ BEGIN
         blocked_at = CASE WHEN v_new_debt > 0 THEN COALESCE(blocked_at, now()) ELSE blocked_at END,
         block_reason = CASE
           WHEN v_new_debt > 0
-            AND (block_reason IS NULL OR block_reason = 'Нулевой баланс' OR block_reason = 'Задолженность по возврату платежа')
+            AND (NOT is_blocked OR block_reason = 'Нулевой баланс' OR block_reason = 'Задолженность по возврату платежа')
           THEN 'Задолженность по возврату платежа'
           ELSE block_reason
         END,
@@ -559,7 +559,7 @@ BEGIN
             blocked_at = CASE WHEN v_new_debt > 0 THEN COALESCE(blocked_at, now()) ELSE blocked_at END,
             block_reason = CASE
               WHEN v_new_debt > 0
-                AND (block_reason IS NULL OR block_reason = 'Нулевой баланс' OR block_reason = 'Задолженность по возврату платежа')
+                AND (NOT is_blocked OR block_reason = 'Нулевой баланс' OR block_reason = 'Задолженность по возврату платежа')
               THEN 'Задолженность по возврату платежа'
               ELSE block_reason
             END,

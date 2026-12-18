@@ -82,6 +82,19 @@ Feature flags, которые по умолчанию должны остава�
 - `ENABLE_SELF_SERVICE_BILLING=true` — включить платежные endpoints только после проверки оферты, цен, чеков, возвратов и тестовых сценариев.
 - `ENABLE_PARTNER_PROGRAM=true` — включить партнёрские коды и начисления только после отдельного договора, налоговой и payout-проверки.
 
+## Административные возвраты YooKassa
+
+Операция возврата доступна только аутентифицированным администраторам из точного allowlist `ADMIN_EMAILS`:
+
+- `POST /api/yookassa/refund`
+- Header: `Idempotency-Key` (16–64 символа).
+- JSON body: `paymentId` (локальный UUID платежа), `amount` (целое число копеек), необязательный `reason`.
+- Возврат резервируется в БД до вызова YooKassa; повтор запроса использует тот же ключ.
+- Частичный возврат должен быть не меньше 1 ₽ и сопровождается фискальным чеком с `YOOKASSA_VAT_CODE` и email покупателя. Полный возврат использует исходный чек.
+- При недостатке средств на кошельке возврат создаёт непогашаемый расходованием долг; будущие пополнения и комиссии гасят его до появления доступного баланса.
+
+Не включать возвраты в публичный интерфейс до проверки кассовой схемы, налогового режима и полного тестового цикла в кабинете YooKassa.
+
 ## Миграции Supabase
 
 Применять последовательно в staging, затем после проверки — в production:
@@ -109,7 +122,7 @@ Feature flags, которые по умолчанию должны остава�
 - Подтвердить фактические регионы хранения основной БД, логов и резервных копий, а также основания передачи данных обработчикам.
 - Отключить public signups в Supabase до готовности legal pack.
 - Применить и проверить миграции 001–011 на staging.
-- Прогнать YooKassa: success, canceled, pending, duplicate webhook, mismatch amount/currency/metadata, database failure.
+- Прогнать YooKassa: success, canceled, pending, duplicate webhook, mismatch amount/currency/metadata, database failure, full/partial refund, refund receipt, external refund and wallet debt repayment.
 - Подключить и проверить реальные LLM, hosting, DNS, deployment, monitoring, backup/restore adapters.
 - Проверить изоляцию пользователей, admin allowlist, RLS и отсутствие service-role ключей в browser bundle.
 - Запустить typecheck, lint, build и интеграционные тесты; проверить GitHub Actions.
