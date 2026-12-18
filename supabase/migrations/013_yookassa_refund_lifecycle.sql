@@ -305,6 +305,9 @@ BEGIN
     AND status IN ('pending', 'succeeded');
 
   v_reserved := GREATEST(v_reserved, v_payment.refunded_amount);
+  IF v_reserved + p_amount < v_payment.amount AND p_amount < 100 THEN
+    RAISE EXCEPTION 'Partial refund amount must be at least 1 RUB';
+  END IF;
   IF v_reserved + p_amount > v_payment.amount THEN
     RAISE EXCEPTION 'Refund amount exceeds the unrefunded payment remainder';
   END IF;
@@ -315,7 +318,10 @@ BEGIN
   ) VALUES (
     p_payment_id, p_idempotency_key, p_provider_idempotence_key,
     p_amount, v_payment.currency, NULLIF(trim(p_reason), ''),
-    jsonb_build_object('payment_type', v_payment_type)
+    jsonb_build_object(
+      'payment_type', v_payment_type,
+      'full_refund', (v_reserved + p_amount = v_payment.amount)
+    )
   )
   RETURNING * INTO v_refund;
 

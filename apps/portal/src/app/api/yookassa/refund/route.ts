@@ -1,6 +1,7 @@
 import { createHash } from "crypto"
 import { NextResponse } from "next/server"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
+import { PLANS } from "@/lib/plans"
 import {
   formatYooKassaAmount,
   isValidPaymentIdempotencyKey,
@@ -41,6 +42,7 @@ type RefundIntent = {
   provider_status: string | null
   failure_reason: string | null
   reason: string | null
+  metadata: Record<string, unknown> | null
   created_at: string
 }
 
@@ -251,8 +253,9 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           payment_id: payment.yookassa_id,
           amount: { value: formatYooKassaAmount(intent.amount), currency: intent.currency },
-          description: intent.reason || "Возврат платежа StartTechPro",
+          description: (intent.reason || "Возврат платежа StartTechPro").slice(0, 128),
           metadata: { refund_intent_id: intent.id },
+          ...(receipt ? { receipt } : {}),
         }),
         cache: "no-store",
       })
@@ -275,6 +278,39 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: "Провайдер отклонил возврат, но состояние не сохранено" }, { status: 503 })
         }
         return NextResponse.json({ error: "Провайдер отклонил возврат" }, { status: 502 })
+      }
+
+      let receipt: Record<string, unknown> | undefined
+      if (intent.metadata?.full_refund !== true) {
+        const vatCode = Number(process.env.YOOKASSA_VAT_CODE)
+        if (!Number.isSafeInteger(vatCode) || vatCode <= 0) {
+          return NextResponse.json({ error: "Для частичного возврата не настроен налоговый код чека" }, { status: 503 })
+        }
+
+        const { data: accountData, error: accountError } = await service.auth.admin.getUserById(payment.user_id)
+        const customerEmail = accountData?.user?.email
+        if (accountError || !customerEmail) {
+          console.error("[YooKassa refund] Could not load customer email for partial refund receipt:", accountError)
+          return NextResponse.json({ error: "Для частичного возврата не удалось получить email покупателя для чека" }, { status: 503 })
+        }
+
+        const paymentType = payment.metadata?.payment_type
+        const planId = payment.plan_id as keyof typeof PLANS | null
+        const itemDescription = paymentType === "subscription" && planId && Object.prototype.hasOwnProperty.call(PLANS, planId)
+          ? "Подписка StartTechPro " + PLANS[planId].name
+          : "Пополнение кошелька StartTechPro"
+
+        receipt = {
+          customer: { email: customerEmail },
+          items: [{
+            description: itemDescription,
+            quantity: "1.00",
+            amount: { value: formatYooKassaAmount(intent.amount), currency: intent.currency },
+            vat_code: vatCode,
+            payment_mode: "full_payment",
+            payment_subject: "service",
+          }],
+        }
       }
 
       refund = await providerResponse.json() as ProviderRefund
