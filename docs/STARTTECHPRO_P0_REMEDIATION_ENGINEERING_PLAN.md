@@ -2,7 +2,7 @@
 
 **Версия:** 1.0  
 **Дата:** 18 декабря 2026 г.  
-**Статус:** WP-01 и WP-02 приняты; WP-05A (trusted consent evidence foundation) реализован и CI-верифицирован; внешняя интеграция и регистрационный API/UI остаются закрытыми  
+**Статус:** WP-01 и WP-02 приняты; WP-05A database foundation принят и CI-верифицирован; WP-06 FK/retention audit завершён; правовые решения и реализация closure workflow остаются открытыми  
 **Ветка:** `connector/architecture-foundation`  
 **Baseline audited:** `connector/architecture-foundation` после документационной итерации 7  
 **Область текущей итерации:** только инженерный план и критерии приёмки. Production-код, SQL, внешние ресурсы и deployments не изменялись.
@@ -687,3 +687,30 @@ The final run is tied to the exact implementation HEAD shown above; this closes 
 - Public registration must remain disabled/fail-closed until approved documents and policies are configured, the Consent Intent API/UI is implemented, and the external Auth configuration is independently verified.
 
 **WP-05A disposition:** the **database trust/evidence foundation is accepted and CI-verified**. The broader registration feature, legal approval and external deployment are **not accepted or enabled**. This work strengthens the shared StartTechPro Identity & Trust domain and does not create a separate CONNECTOR identity or account system.
+
+
+---
+
+## 15. WP-06 repository audit result — account closure and financial retention
+
+**Audit document:** `docs/STARTTECHPRO_P0_ACCOUNT_CLOSURE_AND_FINANCIAL_RETENTION_AUDIT.md`  
+**Audited migration baseline:** `001–018` at `9cd34c3e8f777713d05e33189a59b9fdaa3ddc21`  
+**Current working branch after audit document:** `de18a10166ecd7aceb1307b6d8109b911d24dfd0`
+
+### Confirmed schema findings
+
+- Direct Auth-user cascades exist for profile, wallet, wallet transaction, project, partner referral, investment, platform investor, white-label license, subscription history, payment, subscription, partner code and welcome-notification records.
+- Project deletion cascades into project versions, project investments, analytics events and analytics snapshots. Tasks and agent execution history are detached with `SET NULL`.
+- Audit logs and support tickets use `SET NULL` for their direct user reference; analytics events also use `SET NULL` for direct user attribution but remain project-cascade dependent.
+- `payment_refunds.payment_id ON DELETE RESTRICT` can block deletion of a referenced payment while payment rows themselves cascade from Auth user deletion. This is an integrity stop, not a coherent retention policy.
+- Consent events intentionally have no FK to `auth.users`, but their principal identifier may still be pseudonymous personal data and requires a documented retention basis.
+
+### WP-06 disposition
+
+**Repository FK/deletion audit: complete.** The current schema is not safe for a blanket Auth-user deletion workflow. No FK, table, data or runtime behavior was changed.
+
+**Implementation remains blocked** pending approved retention periods/legal bases, operator/jurisdiction details, closure semantics, financial-obligation handling, project transfer rules and backup/processor retention decisions. Account deletion/closure automation must remain disabled.
+
+### Next engineering action
+
+Produce a table/column-level data classification and proposed retention matrix, then review the lifecycle design against the shared Principal/Account/Organization/Workspace model. Do not write a destructive migration until the responsible operator and qualified counsel approve the policy and the target database catalog is available for verification.
