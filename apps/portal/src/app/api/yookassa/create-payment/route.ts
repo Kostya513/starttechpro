@@ -28,8 +28,10 @@ export async function POST(request: Request) {
     const plan = PLANS[planId]
     const amount = plan.price
     const rubles = (amount / 100).toFixed(2)
-    const idempotenceKey = randomUUID()
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://starttechpro.ru"
+    const requestedKey = body?.idempotencyKey
+    const idempotenceKey = typeof requestedKey === "string" && /^[a-zA-Z0-9_-]{16,64}$/.test(requestedKey)
+      ? requestedKey
+      : randomUUID()
     const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
 
     const response = await fetch("https://api.yookassa.ru/v3/payments", {
@@ -42,7 +44,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         amount: { value: rubles, currency: "RUB" },
         capture: true,
-        confirmation: { type: "redirect", return_url: `${siteUrl}/dashboard/billing?payment=return` },
+        confirmation: { type: "redirect", return_url: returnUrl },
         description: `Подписка StartTechPro ${plan.name}`,
         metadata: { user_id: user.id, plan_id: planId, type: "subscription" },
         receipt: {
@@ -51,7 +53,7 @@ export async function POST(request: Request) {
             description: `Подписка StartTechPro ${plan.name}`,
             quantity: "1.00",
             amount: { value: rubles, currency: "RUB" },
-            vat_code: Number(process.env.YOOKASSA_VAT_CODE || 1),
+            vat_code: vatCode,
             payment_mode: "full_payment",
             payment_subject: "service",
           }],
