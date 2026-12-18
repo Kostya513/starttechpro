@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { createServerSupabase } from "@/lib/supabase"
+import { createServerSupabase, createServiceClient } from "@/lib/supabase"
 
 export async function GET() {
   try {
@@ -10,13 +10,7 @@ export async function GET() {
       return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
     }
 
-    // Используем service client для доступа к финансовым таблицам
-    const { createClient } = require("@supabase/supabase-js")
-    const serviceClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
+    const serviceClient = createServiceClient()
 
     const { data: wallet, error } = await serviceClient
       .from("user_wallets")
@@ -34,7 +28,8 @@ export async function GET() {
           .single()
 
         if (createError) {
-          return NextResponse.json({ error: createError.message }, { status: 500 })
+          console.error("[Wallet API] Wallet create error:", createError)
+          return NextResponse.json({ error: "Не удалось создать кошелёк" }, { status: 500 })
         }
 
         return NextResponse.json({
@@ -46,7 +41,8 @@ export async function GET() {
         })
       }
 
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      console.error("[Wallet API] Wallet lookup error:", error)
+      return NextResponse.json({ error: "Не удалось загрузить кошелёк" }, { status: 500 })
     }
 
     return NextResponse.json({
