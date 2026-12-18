@@ -53,9 +53,11 @@ export async function GET(request: Request) {
       metadata: Record<string, unknown> | null
       created_at: string
     }
-    const rows = (transactions || []) as WalletTransactionRow[]
+    const rows: WalletTransactionRow[] = Array.isArray(transactions)
+      ? transactions as unknown as WalletTransactionRow[]
+      : []
     return NextResponse.json({
-      transactions: rows.map((t) => ({
+      transactions: rows.map((t: WalletTransactionRow) => ({
         id: t.id, type: t.type, amount: t.amount, currency: t.currency,
         balanceAfter: t.balance_after, description: t.description,
         metadata: t.metadata, createdAt: t.created_at,
