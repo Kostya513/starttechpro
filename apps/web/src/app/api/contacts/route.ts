@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { createHmac } from "crypto"
 import { createServiceClient } from "@/lib/supabase"
 
 export async function POST(request: Request) {
@@ -28,6 +29,25 @@ export async function POST(request: Request) {
     }
 
     const service = createServiceClient()
+    const rateLimitSecret = process.env.RATE_LIMIT_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY
+    if (!rateLimitSecret) {
+      return NextResponse.json({ error: "Форма обращений временно недоступна." }, { status: 503 })
+    }
+    const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
+    const ipHash = createHmac("sha256", rateLimitSecret).update(forwardedFor).digest("hex")
+    const { data: allowed, error: rateLimitError } = await service.rpc("consume_contact_intake_slot", {
+      p_ip_hash: ipHash,
+      p_limit: 5,
+      p_window_minutes: 10,
+    })
+    if (rateLimitError) {
+      console.error("[Contacts API] Rate limit error:", rateLimitError)
+      return NextResponse.json({ error: "Форма обращений временно недоступна." }, { status: 503 })
+    }
+    if (allowed !== true) {
+      return NextResponse.json({ error: "Слишком много обращений. Попробуйте позже." }, { status: 429 })
+    }
+
     const { error } = await service.from("contact_requests").insert({
       name,
       email,
