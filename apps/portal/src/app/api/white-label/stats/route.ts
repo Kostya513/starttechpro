@@ -8,6 +8,10 @@ import { createServerSupabase } from "@/lib/supabase"
 
 export async function GET() {
   try {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json({ error: "Этот модуль пока не запущен." }, { status: 503 })
+    }
+
     const supabase = await createServerSupabase()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
 
