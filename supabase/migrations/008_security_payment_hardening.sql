@@ -108,12 +108,10 @@ BEGIN
     IF NOT FOUND THEN RAISE EXCEPTION 'Wallet not found'; END IF;
 
     v_balance := v_wallet.balance + p_amount;
+    -- A payment adds funds only. It must never silently lift an administrative
+    -- restriction or restore access to an account that was blocked for another reason.
     UPDATE public.user_wallets
     SET balance = v_balance,
-        is_blocked = false,
-        blocked_at = NULL,
-        block_reason = NULL,
-        read_only_since = NULL,
         updated_at = v_now
     WHERE user_id = p_user_id;
 
@@ -175,3 +173,10 @@ GRANT EXECUTE ON FUNCTION public.process_yookassa_payment(text, uuid, integer, t
 -- Users may edit ordinary profile fields, but never consent evidence.
 REVOKE UPDATE ON public.profiles FROM authenticated;
 GRANT UPDATE (full_name, phone) ON public.profiles TO authenticated;
+
+
+-- Project rows are created by the customer API, but lifecycle, deployment,
+-- billing and moderation fields are server-managed and must not be client-writable.
+DROP POLICY IF EXISTS "Users update own projects" ON public.projects;
+REVOKE INSERT, UPDATE ON public.projects FROM authenticated;
+GRANT INSERT (user_id, name, type, description) ON public.projects TO authenticated;
