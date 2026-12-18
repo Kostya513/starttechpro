@@ -16,9 +16,9 @@ import { calculateAITokenCost, SUBSCRIPTION_PRICES, AI_TOKEN_RATES } from "../bi
 describe("Billing", () => {
   describe("SUBSCRIPTION_PRICES", () => {
     it("должен содержать цены для всех тарифов", () => {
-      expect(SUBSCRIPTION_PRICES.starter).toBe(9900)
-      expect(SUBSCRIPTION_PRICES.pro).toBe(29900)
-      expect(SUBSCRIPTION_PRICES.enterprise).toBe(99000)
+      expect(SUBSCRIPTION_PRICES.starter).toBe(990000)
+      expect(SUBSCRIPTION_PRICES.pro).toBe(2990000)
+      expect(SUBSCRIPTION_PRICES.enterprise).toBe(9900000)
     })
 
     it("цены должны быть в копейках и положительными", () => {

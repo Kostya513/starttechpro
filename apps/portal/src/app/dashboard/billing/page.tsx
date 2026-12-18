@@ -31,6 +31,7 @@ const labels: Record<string, string> = {
   ai_usage: "AI-услуги",
   payout: "Выплата",
   refund: "Возврат",
+  refund_debt_repayment: "Погашение задолженности по возврату",
   partner_commission: "Партнёрская комиссия",
   royalty_deduction: "Роялти",
   investment_dividend: "Дивиденды",

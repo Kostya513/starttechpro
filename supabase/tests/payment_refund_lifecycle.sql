@@ -19,6 +19,7 @@ DECLARE
   v_debt integer;
   v_blocked boolean;
   v_repaid integer;
+  v_refund_ledger integer;
   v_partner_balance integer;
   v_partner_earnings integer;
   v_subscription_status public.subscription_status;
@@ -132,10 +133,21 @@ BEGIN
   SELECT COALESCE(SUM(amount), 0) INTO v_repaid
   FROM public.wallet_transactions
   WHERE user_id = v_payer
+    AND type = 'refund_debt_repayment'
     AND metadata ->> 'refund_debt_repayment' = 'true';
 
   IF v_repaid <> 3000 THEN
     RAISE EXCEPTION 'Refund debt repayment ledger does not balance: %', v_repaid;
+  END IF;
+
+  SELECT COALESCE(SUM(amount), 0) INTO v_refund_ledger
+  FROM public.wallet_transactions
+  WHERE user_id = v_payer
+    AND type = 'refund'
+    AND metadata ->> 'payment_id' = 'ci-wallet-payment';
+
+  IF v_refund_ledger <> 5000 THEN
+    RAISE EXCEPTION 'Refund ledger double-counted debt repayments: %', v_refund_ledger;
   END IF;
 
   -- Paying refund debt must never clear an unrelated administrative restriction.

@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     const type = searchParams.get("type")
     const allowedTypes = new Set([
       "topup", "subscription_deduction", "infrastructure_purchase", "ai_usage",
-      "payout", "refund", "partner_commission", "royalty_deduction", "investment_dividend",
+      "payout", "refund", "refund_debt_repayment", "partner_commission", "royalty_deduction", "investment_dividend",
     ])
     if (type && !allowedTypes.has(type)) {
       return NextResponse.json({ error: "Недопустимый тип транзакции" }, { status: 400 })

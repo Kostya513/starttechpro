@@ -30,6 +30,7 @@ export type TransactionType =
   | "ai_usage"
   | "payout"
   | "refund"
+  | "refund_debt_repayment"
   | "partner_commission"
   | "royalty_deduction"
   | "investment_dividend"
@@ -85,10 +86,11 @@ export interface InvoiceData {
 // Конфигурация тарифов и лимитов
 // ============================================
 
+// All amounts are stored in minor currency units (kopecks), matching portal plans and wallet_transactions.
 export const SUBSCRIPTION_PRICES: Record<SubscriptionTier, number> = {
-  starter: 9900,
-  pro: 29900,
-  enterprise: 99000,
+  starter: 990000,
+  pro: 2990000,
+  enterprise: 9900000,
 }
 
 export const AI_TOKEN_RATES: Record<string, number> = {
