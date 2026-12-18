@@ -12,6 +12,7 @@ type PaymentIntent = {
   amount: number
   currency: string
   status: string
+  plan_id: string | null
   yookassa_id: string | null
   confirmation_url: string | null
   idempotency_key: string | null
@@ -91,7 +92,7 @@ export async function POST(request: Request) {
           provider_idempotence_key: providerIdempotenceKey,
         },
       })
-      .select("id,user_id,amount,currency,status,yookassa_id,confirmation_url,idempotency_key,provider_idempotence_key,metadata")
+      .select("id,user_id,amount,currency,status,plan_id,yookassa_id,confirmation_url,idempotency_key,provider_idempotence_key,metadata")
       .single()
 
     if (insertError) {
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
       intent.user_id !== user.id ||
       intent.amount !== amount ||
       intent.currency !== "RUB" ||
-      intent.plan_id !== undefined ||
+      intent.plan_id !== null ||
       intent.metadata?.payment_type !== "wallet_topup"
     ) {
       return NextResponse.json({ error: "Idempotency-Key уже использован для другого платежа" }, { status: 409 })
