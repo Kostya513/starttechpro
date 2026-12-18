@@ -176,13 +176,9 @@ BEGIN
     RAISE EXCEPTION 'Authenticated support-ticket insert was not blocked during closure';
   END IF;
 
-  v_failed := false;
-  BEGIN
-    UPDATE public.profiles SET full_name = 'Blocked update' WHERE id = auth.uid();
-  EXCEPTION WHEN insufficient_privilege THEN
-    v_failed := true;
-  END;
-  IF NOT v_failed THEN
+  UPDATE public.profiles SET full_name = 'Blocked update' WHERE id = auth.uid();
+  GET DIAGNOSTICS v_visible = ROW_COUNT;
+  IF v_visible <> 0 THEN
     RAISE EXCEPTION 'Authenticated profile update was not blocked during closure';
   END IF;
 
