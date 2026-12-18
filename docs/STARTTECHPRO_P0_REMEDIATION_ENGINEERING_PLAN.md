@@ -1017,3 +1017,57 @@ Two concurrent requests can receive the same number. The unique constraint preve
 No changes to finance, wallet, pricing, deployment providers, Account/Workspace architecture, project ownership semantics or production database configuration. No live Supabase deployment.
 
 WP-12 is not implemented yet. The design is ready for architectural approval; implementation begins only after approval.
+
+---
+
+## 23. WP-12 implementation — atomic project-version creation and idempotency
+
+**Implementation status:** accepted; both CI jobs passed on implementation/test HEAD \`c413847853e4cd4b1534eb3f7095f81e29255340\`.  
+**GitHub Actions:** [CI run #498](https://github.com/Kostya513/starttechpro/actions/runs/50392973632).  
+**Implementation branch:** \`connector/architecture-foundation\`.
+
+### Changes applied
+
+| File | Change |
+|---|---|
+| \`supabase/migrations/020_atomic_project_version_creation.sql\` | Adds private idempotency receipts, the serialized version-number trigger and the server-only atomic create RPC. |
+| \`supabase/tests/project_version_atomicity.sql\` | Verifies RPC permissions, same-key replay, payload mismatch rejection, parent/project validation, independent project sequences and direct-insert trigger behavior. |
+| \`supabase/tests/project_version_concurrency.sh\` | Uses independent PostgreSQL connections to verify simultaneous distinct-key creation yields versions 1 and 2, and same-key retries return one version ID and create one row. |
+| \`packages/orchestrator/src/live-editor.ts\` | Routes \`createCommit\` and \`rollbackToCommit\` through one \`create_project_version\` RPC. Removes the application-side read-then-insert allocation sequence. |
+| \`packages/orchestrator/src/__tests__/live-editor.test.ts\` | Verifies one-RPC creation, stable idempotency-key forwarding, fail-closed behavior and invalid-result rejection. |
+| \`.github/workflows/ci.yml\` | Adds the SQL atomicity test and multi-connection concurrency script to database CI. |
+
+### Database invariants
+
+- \`project_versions\` retains \`UNIQUE(project_id, version_number)\`.
+- Every insert takes a row lock on its owning \`projects\` row in a narrowly scoped trigger and receives the next version number inside the insert transaction. The trigger also protects legacy/direct insert paths.
+- \`create_project_version\` is \`SECURITY INVOKER\`, pins \`search_path\`, validates project and parent ownership, serializes by project row, creates the version and its idempotency receipt in one transaction, and is executable only by \`service_role\`.
+- The receipt key is \`(project_id, idempotency_key)\`. A replay with the same normalized payload returns the original version; a different payload under the same key is rejected.
+- The legacy \`get_next_version_number(uuid)\` remains server-only for compatibility and is documented as advisory/deprecated. No Live Editor write path calls it.
+- Idempotency keys are UUIDs. Callers that need retry safety across separate invocations must supply and reuse the same key; omitted keys are generated once for that invocation.
+
+### Compatibility and scope
+
+- Existing version fields, enum values, parent links, JSON snapshots, statuses and history reads are preserved.
+- Rollback now verifies that the target version belongs to the requested project before copying it.
+- No Account/Workspace redesign, financial ledger change, provider activation, deployment change or live Supabase migration is included.
+- The migration has not been deployed to a live Supabase project. All database checks used disposable CI PostgreSQL.
+
+### Acceptance evidence
+
+CI run #498 completed with conclusion \`success\` on exact HEAD \`c413847853e4cd4b1534eb3f7095f81e29255340\`:
+
+| Verification | Result |
+|---|---|
+| Migrations 001–020 | Passed |
+| Existing audit RPC, consent and financial lifecycle checks | Passed |
+| WP-12 RPC privilege and atomicity tests | Passed |
+| Direct-insert numbering trigger regression | Passed |
+| Concurrent distinct-key version creation | Passed |
+| Concurrent same-key idempotent retries | Passed |
+| TypeScript validation | Passed |
+| Unit tests | Passed |
+| Lint | Passed |
+| Production build | Passed |
+
+**WP-12 disposition:** accepted and CI-verified. Not deployed to live Supabase.
