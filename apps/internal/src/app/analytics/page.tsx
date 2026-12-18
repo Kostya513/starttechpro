@@ -1,267 +1,159 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { getPlatformMetrics, getDailyMetrics, getTopPages, getTrafficSources } from "@/lib/analytics"
-import type { AnalyticsMetrics, DailyMetric, TopPage, TrafficSource } from "@/lib/analytics"
+
+interface AnalyticsMetrics {
+  totalUsers: number
+  activeUsers: number
+  newUsers: number
+  totalProjects: number
+  activeProjects: number
+  mrr: number
+  subscriptions: number
+  revenue: number
+  pageViews: number
+  conversions: number
+  conversionRate: number
+  errors: number
+  avgSessionDuration: number
+}
+interface DailyMetric {
+  date: string
+  pageViews: number
+  uniqueVisitors: number
+  conversions: number
+  revenue: number
+}
+interface TopPage { path: string; views: number; avgTime: number }
+interface TrafficSource { source: string; visitors: number; percentage: number }
 
 export default function AnalyticsPage() {
   const [metrics, setMetrics] = useState<AnalyticsMetrics | null>(null)
-  const [dailyMetrics, setDailyMetrics] = useState<DailyMetric[]>([])
+  const [daily, setDaily] = useState<DailyMetric[]>([])
   const [topPages, setTopPages] = useState<TopPage[]>([])
   const [trafficSources, setTrafficSources] = useState<TrafficSource[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
 
   useEffect(() => {
-    const loadData = async () => {
+    const load = async () => {
       try {
-        const [m, d, p, s] = await Promise.all([
-          getPlatformMetrics(),
-          getDailyMetrics(30),
-          getTopPages(30),
-          getTrafficSources(30),
-        ])
-        setMetrics(m)
-        setDailyMetrics(d)
-        setTopPages(p)
-        setTrafficSources(s)
-      } catch (error) {
-        console.error("Analytics load error:", error)
+        const response = await fetch("/api/admin/analytics", { cache: "no-store" })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const data = await response.json()
+        setMetrics(data.metrics)
+        setDaily(data.daily || [])
+        setTopPages(data.topPages || [])
+        setTrafficSources(data.trafficSources || [])
+      } catch (err) {
+        setError(String(err))
+      } finally {
+        setLoading(false)
       }
-      setLoading(false)
     }
-    loadData()
+    void load()
   }, [])
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(value)
+  const formatCurrency = (kopecks: number) =>
+    new Intl.NumberFormat("ru-RU", { style: "currency", currency: "RUB", maximumFractionDigits: 0 })
+      .format((kopecks || 0) / 100)
+
+  if (loading) return <div className="p-6 text-sm text-white/50">Загрузка аналитики...</div>
+  if (error || !metrics) {
+    return <div className="p-6 text-sm text-red-300">Аналитика недоступна: {error || "Нет данных"}</div>
   }
 
-  if (loading) {
-    return (
-      <div className="p-6">
-        <div className="text-[#FAFAFA]/50 text-sm animate-pulse">Загрузка аналитики...</div>
-      </div>
-    )
-  }
+  const cards = [
+    { label: "Всего пользователей", value: metrics.totalUsers.toLocaleString("ru-RU") },
+    { label: "Профили обновлялись за 30 дней", value: metrics.activeUsers.toLocaleString("ru-RU") },
+    { label: "Новые пользователи за 30 дней", value: metrics.newUsers.toLocaleString("ru-RU") },
+    { label: "Всего проектов", value: metrics.totalProjects.toLocaleString("ru-RU") },
+    { label: "Активные проекты", value: metrics.activeProjects.toLocaleString("ru-RU") },
+    { label: "Завершённые платежи за 30 дней", value: formatCurrency(metrics.revenue) },
+    { label: "Оценочный MRR", value: formatCurrency(metrics.mrr) },
+    { label: "Активные подписки", value: metrics.subscriptions.toLocaleString("ru-RU") },
+  ]
 
-  if (!metrics) {
-    return (
-      <div className="p-6">
-        <div className="text-red-400 text-sm">Ошибка загрузки аналитики</div>
-      </div>
-    )
-  }
-
-  const mrr = metrics.mrr
-  const arr = mrr * 12
-  const ltv = metrics.totalUsers > 0 ? Math.round((mrr * 12) / metrics.totalUsers) : 0
-  const arpu = metrics.totalUsers > 0 ? Math.round(mrr / metrics.totalUsers) : 0
-  const arppu = metrics.subscriptions > 0 ? Math.round(mrr / metrics.subscriptions) : 0
-  const churnRate = metrics.totalUsers > 0 ? ((metrics.totalUsers - metrics.activeUsers) / metrics.totalUsers * 100).toFixed(1) : "0"
-  const retentionRate = (100 - parseFloat(churnRate)).toFixed(1)
+  const maxViews = Math.max(...daily.map((item) => item.pageViews), 1)
+  const maxConversions = Math.max(...daily.map((item) => item.conversions), 1)
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-[#FAFAFA]">Аналитика</h1>
-          <p className="text-sm text-[#FAFAFA]/50 mt-1">Ключевые метрики платформы</p>
-        </div>
-        <div className="flex gap-2">
-          <select className="glass rounded-lg px-3 py-1.5 text-xs text-[#FAFAFA] focus:outline-none">
-            <option>Последние 30 дней</option>
-            <option>Последние 7 дней</option>
-            <option>Последние 90 дней</option>
-          </select>
-          <button className="glass rounded-lg px-3 py-1.5 text-xs text-[#FAFAFA] hover:bg-white/[0.04] transition-all">
-            Экспорт PDF
-          </button>
-        </div>
+    <main className="p-6">
+      <div className="mb-6">
+        <h1 className="text-2xl font-bold text-white">Аналитика</h1>
+        <p className="mt-1 text-sm text-white/50">Данные из БД и платёжного реестра за последние 30 дней.</p>
       </div>
 
-      {/* KPI-панель */}
-      <div className="grid gap-4 md:grid-cols-4 mb-8">
-        <div className="glass rounded-xl p-5 neon-border">
-          <div className="text-xs text-[#FAFAFA]/50 mb-1">MRR (месячная выручка)</div>
-          <div className="text-2xl font-bold shimmer-text">{formatCurrency(mrr)}</div>
-          <div className="text-xs text-[#40E0D0] mt-1">На основе активных подписок</div>
-        </div>
-        <div className="glass rounded-xl p-5 neon-border">
-          <div className="text-xs text-[#FAFAFA]/50 mb-1">ARR (годовая выручка)</div>
-          <div className="text-2xl font-bold text-[#D4AF37]">{formatCurrency(arr)}</div>
-          <div className="text-xs text-[#FAFAFA]/40 mt-1">Run rate (MRR × 12)</div>
-        </div>
-        <div className="glass rounded-xl p-5 neon-border">
-          <div className="text-xs text-[#FAFAFA]/50 mb-1">LTV (пожизненная ценность)</div>
-          <div className="text-2xl font-bold text-[#40E0D0]">{formatCurrency(ltv)}</div>
-          <div className="text-xs text-[#FAFAFA]/40 mt-1">На пользователя</div>
-        </div>
-        <div className="glass rounded-xl p-5 neon-border">
-          <div className="text-xs text-[#FAFAFA]/50 mb-1">Churn Rate</div>
-          <div className="text-2xl font-bold text-red-400">{churnRate}%</div>
-          <div className="text-xs text-[#FAFAFA]/40 mt-1">Цель: &lt; 3%</div>
-        </div>
+      <div className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-xs leading-relaxed text-amber-100">
+        MRR — расчётная оценка по активным записям подписок, а не подтверждённая выручка.
+        Денежная выручка ниже считается по завершённым платежам. Метрики LTV, churn и retention не показываются,
+        поскольку корректная когортная модель пока не реализована.
       </div>
 
-      {/* Дополнительные KPI */}
-      <div className="grid gap-4 md:grid-cols-5 mb-8">
-        <div className="glass rounded-xl p-4 neon-border text-center">
-          <div className="text-xs text-[#FAFAFA]/50">Всего пользователей</div>
-          <div className="text-xl font-bold text-[#FAFAFA]">{metrics.totalUsers}</div>
-        </div>
-        <div className="glass rounded-xl p-4 neon-border text-center">
-          <div className="text-xs text-[#FAFAFA]/50">Активных</div>
-          <div className="text-xl font-bold text-[#40E0D0]">{metrics.activeUsers}</div>
-        </div>
-        <div className="glass rounded-xl p-4 neon-border text-center">
-          <div className="text-xs text-[#FAFAFA]/50">ARPU</div>
-          <div className="text-xl font-bold text-[#D4AF37]">{formatCurrency(arpu)}</div>
-        </div>
-        <div className="glass rounded-xl p-4 neon-border text-center">
-          <div className="text-xs text-[#FAFAFA]/50">ARPPU</div>
-          <div className="text-xl font-bold text-[#BA55D3]">{formatCurrency(arppu)}</div>
-        </div>
-        <div className="glass rounded-xl p-4 neon-border text-center">
-          <div className="text-xs text-[#FAFAFA]/50">Retention</div>
-          <div className="text-xl font-bold text-[#40E0D0]">{retentionRate}%</div>
-        </div>
-      </div>
+      <section className="mb-8 grid gap-4 md:grid-cols-4">
+        {cards.map((card) => (
+          <div key={card.label} className="glass rounded-xl p-5 neon-border">
+            <div className="text-2xl font-bold text-[#D4AF37]">{card.value}</div>
+            <div className="mt-1 text-xs text-white/60">{card.label}</div>
+          </div>
+        ))}
+      </section>
 
-      {/* График метрик */}
-      <div className="grid gap-6 md:grid-cols-2 mb-8">
+      <section className="mb-8 grid gap-6 md:grid-cols-2">
         <div className="glass rounded-xl p-6 neon-border">
-          <h2 className="text-sm font-semibold text-[#FAFAFA] mb-4">Динамика просмотров</h2>
-          {dailyMetrics.length === 0 ? (
-            <div className="text-center py-8 text-[#FAFAFA]/40 text-xs">Нет данных за период</div>
-          ) : (
-            <div className="space-y-1">
-              {dailyMetrics.slice(-14).map((point) => {
-                const maxViews = Math.max(...dailyMetrics.map(p => p.pageViews), 1)
-                const height = (point.pageViews / maxViews) * 100
-                return (
-                  <div key={point.date} className="flex items-center gap-3 text-xs">
-                    <span className="text-[#FAFAFA]/40 w-24 shrink-0">{point.date}</span>
-                    <div className="flex-1 h-4 rounded-full bg-[#1A0A10]/20 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#7E2FE0] to-[#3498db]"
-                        style={{ width: `${height}%` }}
-                      />
-                    </div>
-                    <span className="text-[#FAFAFA]/60 w-16 text-right">{point.pageViews}</span>
+          <h2 className="mb-4 text-sm font-semibold text-white">Просмотры по дням</h2>
+          {daily.length === 0 ? <p className="py-8 text-center text-xs text-white/40">Нет событий за период.</p> : (
+            <div className="space-y-2">
+              {daily.slice(-14).map((point) => (
+                <div key={point.date} className="flex items-center gap-3 text-xs">
+                  <span className="w-24 shrink-0 text-white/40">{point.date}</span>
+                  <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/5">
+                    <div className="h-full rounded-full bg-gradient-to-r from-violet-600 to-cyan-500" style={{ width: `${point.pageViews / maxViews * 100}%` }} />
                   </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="glass rounded-xl p-6 neon-border">
-          <h2 className="text-sm font-semibold text-[#FAFAFA] mb-4">Конверсии</h2>
-          {dailyMetrics.length === 0 ? (
-            <div className="text-center py-8 text-[#FAFAFA]/40 text-xs">Нет данных за период</div>
-          ) : (
-            <div className="space-y-1">
-              {dailyMetrics.slice(-14).map((point) => {
-                const maxConv = Math.max(...dailyMetrics.map(p => p.conversions), 1)
-                const height = (point.conversions / maxConv) * 100
-                return (
-                  <div key={point.date} className="flex items-center gap-3 text-xs">
-                    <span className="text-[#FAFAFA]/40 w-24 shrink-0">{point.date}</span>
-                    <div className="flex-1 h-4 rounded-full bg-[#1A0A10]/20 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#40E0D0] to-[#3498db]"
-                        style={{ width: `${height}%` }}
-                      />
-                    </div>
-                    <span className="text-[#FAFAFA]/60 w-16 text-right">{point.conversions}</span>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Топ страницы + Источники трафика */}
-      <div className="grid gap-6 md:grid-cols-2 mb-8">
-        <div className="glass rounded-xl p-6 neon-border">
-          <h2 className="text-sm font-semibold text-[#FAFAFA] mb-4">Топ страниц</h2>
-          {topPages.length === 0 ? (
-            <div className="text-center py-8 text-[#FAFAFA]/40 text-xs">Нет данных</div>
-          ) : (
-            <div className="space-y-3">
-              {topPages.slice(0, 5).map((page, i) => (
-                <div key={i} className="flex items-center justify-between glass rounded-lg p-3">
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs text-[#FAFAFA]/40 w-5">{i + 1}</span>
-                    <span className="text-sm text-[#FAFAFA]">{page.path}</span>
-                  </div>
-                  <span className="text-sm text-[#FAFAFA]/70">{page.views} просмотров</span>
+                  <span className="w-12 text-right text-white/60">{point.pageViews}</span>
                 </div>
               ))}
             </div>
           )}
         </div>
-
         <div className="glass rounded-xl p-6 neon-border">
-          <h2 className="text-sm font-semibold text-[#FAFAFA] mb-4">Источники трафика</h2>
-          {trafficSources.length === 0 ? (
-            <div className="text-center py-8 text-[#FAFAFA]/40 text-xs">Нет данных</div>
-          ) : (
-            <div className="space-y-4">
-              {trafficSources.slice(0, 5).map((source, i) => (
-                <div key={i}>
-                  <div className="flex items-center justify-between text-xs mb-1">
-                    <span className="text-[#FAFAFA]">{source.source}</span>
-                    <span className="text-[#FAFAFA]/60">{source.visitors} посетителей ({source.percentage.toFixed(1)}%)</span>
+          <h2 className="mb-4 text-sm font-semibold text-white">Конверсии по дням</h2>
+          {daily.length === 0 ? <p className="py-8 text-center text-xs text-white/40">Нет событий за период.</p> : (
+            <div className="space-y-2">
+              {daily.slice(-14).map((point) => (
+                <div key={point.date} className="flex items-center gap-3 text-xs">
+                  <span className="w-24 shrink-0 text-white/40">{point.date}</span>
+                  <div className="h-3 flex-1 overflow-hidden rounded-full bg-white/5">
+                    <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-500" style={{ width: `${point.conversions / maxConversions * 100}%` }} />
                   </div>
-                  <div className="h-3 rounded-full bg-[#1A0A10]/20 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#7E2FE0] to-[#3498db]"
-                      style={{ width: `${source.percentage}%` }}
-                    />
-                  </div>
+                  <span className="w-12 text-right text-white/60">{point.conversions}</span>
                 </div>
               ))}
             </div>
           )}
         </div>
-      </div>
+      </section>
 
-      {/* Распределение по тарифам */}
-      <div className="glass rounded-xl p-6 neon-border mb-8">
-        <h2 className="text-sm font-semibold text-[#FAFAFA] mb-4">Распределение по тарифам</h2>
-        <div className="grid gap-4 md:grid-cols-3">
-          {[
-            { plan: "Starter", users: metrics.subscriptions, revenue: metrics.subscriptions * 9900, color: "#3498db" },
-            { plan: "Pro", users: Math.round(metrics.subscriptions * 0.3), revenue: Math.round(metrics.subscriptions * 0.3 * 29900), color: "#7E2FE0" },
-            { plan: "Enterprise", users: Math.round(metrics.subscriptions * 0.1), revenue: Math.round(metrics.subscriptions * 0.1 * 99000), color: "#D4AF37" },
-          ].map((plan) => (
-            <div key={plan.plan} className="glass rounded-lg p-4 text-center">
-              <div className="text-lg font-bold text-[#FAFAFA]">{plan.plan}</div>
-              <div className="text-2xl font-bold mt-2" style={{ color: plan.color }}>{plan.users}</div>
-              <div className="text-xs text-[#FAFAFA]/50 mt-1">пользователей</div>
-              <div className="text-sm text-[#D4AF37] mt-2">{formatCurrency(plan.revenue)}</div>
+      <section className="grid gap-6 md:grid-cols-2">
+        <div className="glass rounded-xl p-6 neon-border">
+          <h2 className="mb-4 text-sm font-semibold text-white">Популярные страницы</h2>
+          {topPages.length === 0 ? <p className="text-xs text-white/40">Нет данных.</p> : topPages.slice(0, 10).map((page) => (
+            <div key={page.path} className="flex justify-between gap-4 border-b border-white/5 py-2 text-xs last:border-0">
+              <span className="truncate text-white/70">{page.path}</span>
+              <span className="shrink-0 text-white/50">{page.views}</span>
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Сводка */}
-      <div className="grid gap-6 md:grid-cols-3">
-        <div className="glass rounded-xl p-6 neon-border text-center">
-          <div className="text-xs text-[#FAFAFA]/50 mb-1">Всего проектов</div>
-          <div className="text-3xl font-bold text-[#BA55D3]">{metrics.totalProjects}</div>
+        <div className="glass rounded-xl p-6 neon-border">
+          <h2 className="mb-4 text-sm font-semibold text-white">Источники трафика</h2>
+          {trafficSources.length === 0 ? <p className="text-xs text-white/40">Нет данных.</p> : trafficSources.slice(0, 10).map((source) => (
+            <div key={source.source} className="flex justify-between gap-4 border-b border-white/5 py-2 text-xs last:border-0">
+              <span className="text-white/70">{source.source}</span>
+              <span className="shrink-0 text-white/50">{source.visitors} · {source.percentage.toFixed(1)}%</span>
+            </div>
+          ))}
         </div>
-        <div className="glass rounded-xl p-6 neon-border text-center">
-          <div className="text-xs text-[#FAFAFA]/50 mb-1">Активных проектов</div>
-          <div className="text-3xl font-bold shimmer-text">{metrics.activeProjects}</div>
-        </div>
-        <div className="glass rounded-xl p-6 neon-border text-center">
-          <div className="text-xs text-[#FAFAFA]/50 mb-1">Просмотров (30 дней)</div>
-          <div className="text-3xl font-bold text-[#D4AF37]">{metrics.pageViews.toLocaleString()}</div>
-        </div>
-      </div>
-    </div>
+      </section>
+    </main>
   )
 }
