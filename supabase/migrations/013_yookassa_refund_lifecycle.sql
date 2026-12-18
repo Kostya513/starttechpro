@@ -373,13 +373,33 @@ BEGIN
     RAISE EXCEPTION 'Invalid refund settlement parameters';
   END IF;
 
+  -- Use the same lock order as create_yookassa_refund_intent:
+  -- original payment first, refund intent second. This prevents a deadlock
+  -- between a retry reserving an intent and a webhook settling that intent.
+  SELECT payment_id INTO v_payment.id
+  FROM public.payment_refunds
+  WHERE id = p_refund_intent_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Refund intent not found';
+  END IF;
+
+  SELECT * INTO v_payment
+  FROM public.payments
+  WHERE id = v_payment.id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Original payment not found for refund';
+  END IF;
+
   SELECT * INTO v_refund
   FROM public.payment_refunds
   WHERE id = p_refund_intent_id
   FOR UPDATE;
 
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Refund intent not found';
+  IF NOT FOUND OR v_refund.payment_id <> v_payment.id THEN
+    RAISE EXCEPTION 'Refund intent payment link changed';
   END IF;
 
   IF v_refund.status = 'succeeded' THEN
@@ -393,13 +413,7 @@ BEGIN
     RAISE EXCEPTION 'Refund data mismatch or refund is not pending';
   END IF;
 
-  SELECT * INTO v_payment
-  FROM public.payments
-  WHERE id = v_refund.payment_id
-  FOR UPDATE;
-
-  IF NOT FOUND
-     OR v_payment.yookassa_id IS DISTINCT FROM p_provider_payment_id
+  IF v_payment.yookassa_id IS DISTINCT FROM p_provider_payment_id
      OR v_payment.currency <> p_currency
      OR v_payment.status NOT IN ('completed', 'refunded')
      OR v_payment.provider_status IS DISTINCT FROM 'succeeded'

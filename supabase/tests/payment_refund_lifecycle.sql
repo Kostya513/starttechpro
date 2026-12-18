@@ -147,6 +147,18 @@ BEGIN
     RAISE EXCEPTION 'Refund intent idempotency did not return the original intent';
   END IF;
 
+  v_rejected := false;
+  BEGIN
+    PERFORM public.create_yookassa_refund_intent(
+      v_wallet_payment, 4000, 'wallet-refund-key-001', repeat('a', 64), 'Conflicting amount under same key'
+    );
+  EXCEPTION WHEN raise_exception THEN
+    v_rejected := true;
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'A refund idempotency key was reused with a different amount';
+  END IF;
+
   -- Subscription payment with a partner commission: partial refunds reverse
   -- commission proportionally; the final refund cancels only this paid period.
   INSERT INTO public.partner_referrals (
