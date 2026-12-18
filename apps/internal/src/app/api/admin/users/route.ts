@@ -2,6 +2,20 @@ import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase"
 import { requireAdmin } from "@/lib/admin-auth"
 
+type AdminProfileRow = {
+  id: string
+  full_name: string | null
+  email: string | null
+  created_at: string
+  updated_at: string
+}
+type AdminWalletRow = {
+  user_id: string
+  subscription_tier: string
+  is_blocked: boolean
+}
+type AdminProjectRow = { user_id: string }
+
 export async function GET() {
   const auth = await requireAdmin()
   if (!auth.ok) return NextResponse.json({ error: "Недостаточно прав" }, { status: auth.status })
@@ -10,7 +24,7 @@ export async function GET() {
     const service = createServiceClient()
     const [profilesResult, walletsResult, projectsResult] = await Promise.all([
       service.from("profiles").select("id, full_name, email, created_at, updated_at").order("created_at", { ascending: false }).limit(500),
-      service.from("user_wallets").select("user_id, subscription_tier, is_blocked"),
+      service.from("user_wallets").select("user_id, subscription_tier, is_blocked").limit(10000),
       service.from("projects").select("user_id").limit(10000),
     ])
 
@@ -20,14 +34,17 @@ export async function GET() {
       return NextResponse.json({ error: "Не удалось загрузить пользователей" }, { status: 500 })
     }
 
-    const walletByUser = new Map((walletsResult.data || []).map((wallet) => [wallet.user_id, wallet]))
+    const profiles = (profilesResult.data || []) as AdminProfileRow[]
+    const wallets = (walletsResult.data || []) as AdminWalletRow[]
+    const projects = (projectsResult.data || []) as AdminProjectRow[]
+    const walletByUser = new Map<string, AdminWalletRow>(wallets.map((wallet) => [wallet.user_id, wallet]))
     const projectsByUser = new Map<string, number>()
-    for (const project of projectsResult.data || []) {
+    for (const project of projects) {
       projectsByUser.set(project.user_id, (projectsByUser.get(project.user_id) || 0) + 1)
     }
 
     return NextResponse.json({
-      users: (profilesResult.data || []).map((profile) => {
+      users: profiles.map((profile) => {
         const wallet = walletByUser.get(profile.id)
         return {
           id: profile.id,
@@ -40,7 +57,7 @@ export async function GET() {
           updatedAt: profile.updated_at,
         }
       }),
-      truncated: (profilesResult.data || []).length === 500,
+      truncated: profiles.length === 500,
     })
   } catch (error) {
     console.error("[Admin Users API] Error:", error)
