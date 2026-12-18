@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
 
-    if (process.env.NODE_ENV === "production") {
+    if (process.env.NODE_ENV === "production" || process.env.ALLOW_MOCK_PROVISIONING !== "true") {
       return NextResponse.json({
         error: "Самостоятельное развёртывание пока недоступно. Опишите задачу команде StartTechPro для индивидуальной оценки.",
         contactUrl: "/contacts",
