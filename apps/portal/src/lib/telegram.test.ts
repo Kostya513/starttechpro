@@ -5,6 +5,7 @@ describe("Telegram privacy boundary", () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it("uses a non-identifying default new-user notification", () => {
