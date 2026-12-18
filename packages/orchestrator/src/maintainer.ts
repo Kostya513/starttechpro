@@ -62,6 +62,16 @@ export interface WeeklyReport {
  * Проверка здоровья всех сервисов
  */
 export async function healthCheck(): Promise<HealthCheckResult> {
+  if (process.env.NODE_ENV === "production") {
+    return {
+      status: "degraded",
+      uptime: 0,
+      responseTime: 0,
+      lastIncident: "Production monitoring provider is not configured",
+      services: [],
+    }
+  }
+
   try {
     // В production: реальные проверки API
     const services = [
@@ -145,6 +155,14 @@ export async function autoRecover(incident: Incident): Promise<{
   action: "restarted" | "rolled_back" | "ticket_created" | "no_action"
   details: string
 }> {
+  if (process.env.NODE_ENV === "production") {
+    return {
+      success: false,
+      action: "no_action",
+      details: "Production recovery adapters are not configured. Manual intervention is required.",
+    }
+  }
+
   console.log(`[Maintainer] Auto-recover triggered for: ${incident.service} — ${incident.message}`)
 
   try {
@@ -188,7 +206,20 @@ export async function autoRecover(incident: Incident): Promise<{
  * Генерация еженедельного отчёта
  */
 export async function generateWeeklyReport(): Promise<WeeklyReport> {
-  // В production: агрегация данных из Sentry, Axiom, Supabase
+  if (process.env.NODE_ENV === "production") {
+    return {
+      period: new Date().toISOString().slice(0, 10),
+      uptime: 0,
+      totalRequests: 0,
+      avgResponseTime: 0,
+      errors: 0,
+      incidents: 0,
+      improvements: [],
+      resourceUsage: { cpu: 0, memory: 0, bandwidth: 0 },
+      financial: { totalUsers: 0, usersWithLowBalance: 0, blockedUsers: 0, totalRevenue: 0, avgBalance: 0 },
+    }
+  }
+
   return {
     period: "16.06.2025 — 22.06.2025",
     uptime: 99.97,
@@ -227,6 +258,7 @@ export async function generateImprovementSuggestions(): Promise<Array<{
   impact: "high" | "medium" | "low"
   effort: "small" | "medium" | "large"
 }>> {
+  if (process.env.NODE_ENV === "production") return []
   return [
     {
       category: "performance",
@@ -268,6 +300,15 @@ export async function createBackup(): Promise<{
   size: string
   timestamp: string
 }> {
+  if (process.env.NODE_ENV === "production") {
+    return {
+      success: false,
+      backupId: "",
+      size: "unavailable",
+      timestamp: new Date().toISOString(),
+    }
+  }
+
   console.log("[Maintainer] Creating backup...")
   
   // В production: pg_dump → S3/Cloud Storage
