@@ -51,6 +51,7 @@ export default function RegisterPage() {
           accepted_privacy: true,
           accepted_newsletter: acceptedNewsletter,
           consent_version: "2026-12-18",
+          ...(refCode ? { referral_code: refCode.trim() } : {}),
         },
       },
     })
@@ -67,15 +68,6 @@ export default function RegisterPage() {
     if (authData.user) {
       // Факты согласий сохраняются серверным триггером из metadata,
       // переданной при signup. Service-role ключ никогда не попадает в браузер.
-      // Если есть реферальный код — привязываем
-      if (refCode) {
-        fetch("/api/partner/claim", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ userId: authData.user.id, referralCode: refCode }),
-        }).catch(() => {})
-      }
-
       // Отправляем приветственное уведомление
       fetch("/api/notifications/welcome", { method: "POST" }).catch(() => {})
     }
