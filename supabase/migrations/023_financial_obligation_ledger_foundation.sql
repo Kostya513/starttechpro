@@ -641,4 +641,3 @@ COMMENT ON TABLE public.financial_source_events IS
   'Immutable normalized source evidence for financial obligations; excludes raw prompts, secrets, IP and user-agent data.';
 COMMENT ON TABLE public.financial_obligation_settlements IS
   'Settlement attempts and references to canonical Finance records. This table never moves money.';
-),
