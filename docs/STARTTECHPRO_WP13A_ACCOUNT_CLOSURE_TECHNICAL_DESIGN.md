@@ -230,3 +230,63 @@ Inspected Portal, Internal and Web API route files in the design baseline. Impor
 - Public contact intake is not a Principal operation and must not be blocked by account closure.
 
 The route inventory is a source snapshot, not proof of runtime deployment. Before code, every route must be assigned an explicit operation class and tested. Any service-role route with mixed user/system semantics must be split or guarded at the operation boundary.
+
+
+## 13. Authenticated mutation and API classification snapshot
+
+This section is based on source inspection of migrations 001–020 and all 25 API route files discovered in the repository tree at the design baseline.
+
+### 13.1 Direct authenticated RLS/DML paths
+
+The migrations establish user-facing policies/privileges on these important paths:
+- `profiles`: own-row update remains allowed, but column privileges are restricted to `full_name` and `phone`;
+- `projects`: own-row read and insert policy; migration 008 removed general update and grants only selected insert columns;
+- `project_versions`: own-project read/insert/update policies exist;
+- `analytics_events`: own-project read/insert policies exist;
+- `support_tickets`: own-ticket read/insert policies exist;
+- `user_wallets`: original update policy is dropped in migration 008;
+- `payments`: user insert policy is dropped and INSERT/UPDATE revoked in migration 008;
+- `support_tickets`: broad INSERT/UPDATE revoked, then limited INSERT columns granted;
+- `partner_codes`, consent evidence/intent tables, payment_refunds, contact intake limiter and project-version receipts are not client-writable under their explicit grants/revokes.
+
+Restrictive lifecycle policies must be added only after checking the final effective privilege and policy set, not merely the first migration that created a policy. Restrictive policies should cover actual authenticated mutating commands and must not broaden any existing access.
+
+### 13.2 API operation classification
+
+| API route | Observed behavior | Lifecycle treatment |
+|---|---|---|
+| `/api/partner/claim` | Authenticated service-role insert into referral relation | Block when Principal is closure_requested |
+| `/api/partner/stats` | GET may create partner code | Treat as mutation; block or refactor to read-only |
+| `/api/wallet/balance` | GET may create wallet if missing | Remove GET side effect; missing wallet is integrity error |
+| `/api/wallet/transactions` | Service-role read | Read allowed |
+| `/api/wallet/topup` | User-originated payment intent and provider create | Block before any DB/provider side effect |
+| `/api/yookassa/create-payment` | User-originated payment creation | Block before any DB/provider side effect |
+| `/api/yookassa/refund` | User-originated refund request and provider call | Block for closure_requested; obligation resolution must use trusted reviewed path |
+| `/api/yookassa/webhook` | Provider-originated payment/refund settlement | Explicitly allowlisted; must continue settlement for existing obligations |
+| `/api/notifications/welcome` | Authenticated notification delivery record and provider sends | Block after closure request |
+| `/api/support` POST | User-originated support ticket creation | Block general ticket mutation; closure request itself remains available through dedicated RPC |
+| `/api/support` GET | User-owned support reads | Read allowed |
+| `/api/projects/list`, `/api/projects/[id]`, analytics and Live Editor versions | Authenticated reads | Read allowed under existing ownership rules |
+| `/api/projects/create`, `/api/orchestrator/provision` | Currently return 503; provisioning unavailable | Remain unavailable; guard still required if later enabled |
+| `/api/investor/stats`, `/api/white-label/stats` | Authenticated service-role reads | Read allowed; no write path observed in current handlers |
+| Internal `/api/admin/*` | `requireAdmin()`; service-role admin operations, including task creation | Separate staff authorization; not governed as the requesting end-user's operation |
+| Web `/api/contacts` | Public contact intake, no Principal requirement | Unaffected by account closure |
+
+### 13.3 Financial webhook exception contract
+
+A global "deny service_role when Principal is closure_requested" rule would be incorrect. The YooKassa webhook must continue to:
+- reconcile an already-created payment;
+- settle an already-created refund;
+- update canonical payment/refund state and ledger through the existing trusted RPCs.
+
+It must not be used as a general bypass for new user-originated transactions. Webhook identity is provider/system identity, verified by the existing provider verification path. The route must remain restricted to its current payment/refund settlement functions and validated provider payloads.
+
+### 13.4 Implementation consequence
+
+The implementation requires two independent gates:
+1. **Database gate** for authenticated direct writes, implemented as additive restrictive RLS policies on the actual mutating user tables after final grants/policies are verified.
+2. **Server gate** for service-role-backed user routes, requiring a verified session Principal and a database lookup of canonical lifecycle state before side effects.
+
+The server gate must accept an explicit operation class (user mutation vs trusted provider webhook vs separately authorized admin). It must not expose a generic "skip closure check" boolean to untrusted callers. Prefer separate guard functions or route-level wrappers with narrow call sites.
+
+The inventory above is a repository source snapshot. It does not establish production route deployment, provider webhook configuration, live RLS catalog or external authorization settings.
