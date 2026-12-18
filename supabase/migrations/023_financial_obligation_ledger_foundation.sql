@@ -312,7 +312,19 @@ BEGIN
     RAISE EXCEPTION 'Normalized evidence must be a JSON object' USING ERRCODE = '22023';
   END IF;
 
-  v_digest := pg_catalog.encode(public.digest(pg_catalog.convert_to(p_normalized_evidence::text, 'UTF8'), 'sha256'), 'hex');
+  v_digest := pg_catalog.encode(public.digest(pg_catalog.convert_to(jsonb_build_object(
+    'source_domain', p_source_domain,
+    'source_event_type', p_source_event_type,
+    'source_event_key', p_source_event_key,
+    'principal_id', p_principal_id,
+    'project_id', p_project_id,
+    'provider_name', p_provider_name,
+    'provider_event_id', p_provider_event_id,
+    'occurred_at', p_occurred_at,
+    'verification_method', p_verification_method,
+    'payload_schema_version', p_payload_schema_version,
+    'normalized_evidence', p_normalized_evidence
+  )::text, 'UTF8'), 'sha256'), 'hex');
 
   INSERT INTO public.financial_source_events (
     source_domain, source_event_type, source_event_key, principal_id, project_id,
