@@ -23,7 +23,7 @@ CREATE TABLE public.legal_documents (
     (status IN ('approved', 'retired') AND approved_at IS NOT NULL
       AND length(btrim(COALESCE(approval_reference, ''))) > 0)
   ),
-  CHECK (status <> 'approved' OR effective_at IS NOT NULL)
+  CHECK (status = 'draft' OR effective_at IS NOT NULL)
 );
 
 COMMENT ON TABLE public.legal_documents IS
@@ -47,7 +47,7 @@ CREATE TABLE public.consent_purpose_policies (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (flow_key, purpose),
   CHECK (
-    (required = true AND required_decision IN ('accepted', 'acknowledged'))
+    (required = true AND required_decision IS NOT NULL AND required_decision IN ('accepted', 'acknowledged'))
     OR
     (required = false AND required_decision IS NULL)
   )
@@ -172,8 +172,15 @@ CREATE OR REPLACE FUNCTION public.guard_legal_document_revision()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
-AS $$
+AS $
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'draft' OR NEW.approved_at IS NOT NULL OR NEW.approval_reference IS NOT NULL THEN
+      RAISE EXCEPTION 'Legal document revisions must be created as drafts and approved through an explicit transition';
+    END IF;
+    RETURN NEW;
+  END IF;
+
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'Legal document revisions cannot be deleted';
   END IF;
@@ -213,7 +220,7 @@ END;
 $$;
 
 CREATE TRIGGER legal_documents_revision_guard
-  BEFORE UPDATE OR DELETE ON public.legal_documents
+  BEFORE INSERT OR UPDATE OR DELETE ON public.legal_documents
   FOR EACH ROW EXECUTE FUNCTION public.guard_legal_document_revision();
 
 CREATE OR REPLACE FUNCTION public.reject_immutable_evidence_mutation()
