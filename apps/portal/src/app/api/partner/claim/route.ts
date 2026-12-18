@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
+import { checkPrincipalLifecycle } from "@/lib/principal-lifecycle"
 
 export async function POST(request: Request) {
   try {
@@ -14,6 +15,9 @@ export async function POST(request: Request) {
     }
 
     const serviceClient = createServiceClient()
+    const lifecycle = await checkPrincipalLifecycle(serviceClient, user.id)
+    if (!lifecycle.allowed) return NextResponse.json({ error: "Операции аккаунта ограничены", code: lifecycle.code }, { status: lifecycle.status })
+
     const { data: code, error: codeError } = await serviceClient
       .from("partner_codes")
       .select("partner_id, commission_rate")
