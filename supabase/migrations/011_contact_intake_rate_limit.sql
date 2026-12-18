@@ -31,21 +31,21 @@ BEGIN
     RETURN false;
   END IF;
 
-  INSERT INTO public.contact_intake_limits (
+  INSERT INTO public.contact_intake_limits AS current_limit (
     ip_hash, window_started_at, request_count, updated_at
   ) VALUES (
     p_ip_hash, now(), 1, now()
   )
   ON CONFLICT (ip_hash) DO UPDATE SET
     window_started_at = CASE
-      WHEN public.contact_intake_limits.window_started_at < now() - make_interval(mins => p_window_minutes)
+      WHEN current_limit.window_started_at < now() - make_interval(mins => p_window_minutes)
       THEN now()
-      ELSE public.contact_intake_limits.window_started_at
+      ELSE current_limit.window_started_at
     END,
     request_count = CASE
-      WHEN public.contact_intake_limits.window_started_at < now() - make_interval(mins => p_window_minutes)
+      WHEN current_limit.window_started_at < now() - make_interval(mins => p_window_minutes)
       THEN 1
-      ELSE public.contact_intake_limits.request_count + 1
+      ELSE current_limit.request_count + 1
     END,
     updated_at = now()
   RETURNING request_count INTO v_count;
