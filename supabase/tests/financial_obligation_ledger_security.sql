@@ -61,6 +61,7 @@ DECLARE
   v_settlement uuid;
   v_failed boolean;
   v_items jsonb;
+  v_conflicting_items jsonb;
 BEGIN
   SELECT source_event_id, evidence_digest, replayed
     INTO v_source, v_digest, v_replayed
@@ -103,6 +104,7 @@ BEGIN
     'quantity',1,'unit','unit','unit_rate_minor',100,'amount_minor',100,
     'calculation_snapshot',jsonb_build_object('source','fixture')
   ));
+  v_conflicting_items := jsonb_set(v_items, '{0,amount_minor}', '101'::jsonb);
 
   SELECT obligation_id, obligation_status, replayed
     INTO v_obligation, v_status, v_replayed
@@ -137,7 +139,7 @@ BEGIN
       'principal','08000000-0000-4000-8000-000000000001',NULL,
       'platform',NULL,NULL,101,'RUB',
       '08200000-0000-4000-8000-000000000001',
-      '{"engine":"ci-test-v1"}'::jsonb,v_items,'ci_test_service',NULL,NULL
+      '{"engine":"ci-test-v1"}'::jsonb,v_conflicting_items,'ci_test_service',NULL,NULL
     );
   EXCEPTION WHEN unique_violation THEN
     v_failed := true;
