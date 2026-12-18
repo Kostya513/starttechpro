@@ -35,6 +35,7 @@ export async function GET() {
       publicRegistration: process.env.NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION === "true",
       publicContactForm: process.env.NEXT_PUBLIC_ENABLE_CONTACT_FORM === "true" && process.env.ENABLE_CONTACT_INTAKE === "true",
       selfServiceBilling: process.env.ENABLE_SELF_SERVICE_BILLING === "true",
+      partnerProgram: process.env.ENABLE_PARTNER_PROGRAM === "true",
     },
     generatedAt: new Date().toISOString(),
   })
