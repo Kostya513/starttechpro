@@ -18,32 +18,10 @@ export async function GET() {
       .eq("user_id", user.id)
       .single()
 
-    if (error) {
-      // Если кошелька нет — создаём
-      if (error.code === "PGRST116") {
-        const { data: newWallet, error: createError } = await serviceClient
-          .from("user_wallets")
-          .insert({ user_id: user.id, balance: 0, subscription_tier: "starter" })
-          .select()
-          .single()
-
-        if (createError) {
-          console.error("[Wallet API] Wallet create error:", createError)
-          return NextResponse.json({ error: "Не удалось создать кошелёк" }, { status: 500 })
-        }
-
-        return NextResponse.json({
-          balance: newWallet.balance,
-          refundDebt: newWallet.refund_debt,
-          subscriptionTier: newWallet.subscription_tier,
-          nextBillingDate: newWallet.subscription_next_billing_date,
-          isBlocked: newWallet.is_blocked,
-          readOnlySince: newWallet.read_only_since,
-        })
-      }
-
-      console.error("[Wallet API] Wallet lookup error:", error)
-      return NextResponse.json({ error: "Не удалось загрузить кошелёк" }, { status: 500 })
+    if (error || !wallet) {
+      // A read endpoint must not create financial state as a side effect.
+      console.error("[Wallet API] Wallet lookup failed", error)
+      return NextResponse.json({ error: "Кошелёк не найден или временно недоступен" }, { status: 503 })
     }
 
     return NextResponse.json({
