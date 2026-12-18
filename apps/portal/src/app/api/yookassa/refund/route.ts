@@ -72,7 +72,7 @@ export async function POST(request: Request) {
         .map((email) => email.trim().toLowerCase())
         .filter(Boolean)
     )
-    if (!user.email || !adminEmails.has(user.email.toLowerCase())) {
+    if (!user.email || !user.email_confirmed_at || !adminEmails.has(user.email.toLowerCase())) {
       return NextResponse.json({ error: "Недостаточно прав" }, { status: 403 })
     }
 
@@ -98,6 +98,18 @@ export async function POST(request: Request) {
     const secretKey = process.env.YOOKASSA_SECRET_KEY
     if (!shopId || !secretKey) {
       return NextResponse.json({ error: "Платёжная система не настроена" }, { status: 503 })
+    }
+
+    const origin = request.headers.get("origin")
+    if (origin) {
+      try {
+        const expectedOrigin = process.env.NEXT_PUBLIC_SITE_URL
+        if (!expectedOrigin || new URL(origin).origin !== new URL(expectedOrigin).origin) {
+          return NextResponse.json({ error: "Недопустимый источник запроса" }, { status: 403 })
+        }
+      } catch {
+        return NextResponse.json({ error: "Некорректный источник запроса" }, { status: 403 })
+      }
     }
 
     const service = createServiceClient()
@@ -139,17 +151,36 @@ export async function POST(request: Request) {
       ? 0
       : parseYooKassaAmount(providerPayment.refunded_amount.value)
 
+    const { data: existingIntent, error: existingIntentError } = await service
+      .from("payment_refunds")
+      .select("amount,status")
+      .eq("payment_id", payment.id)
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle()
+
+    if (existingIntentError) {
+      console.error("[YooKassa refund] Existing refund intent lookup failed:", existingIntentError)
+      return NextResponse.json({ error: "Не удалось проверить повторный запрос на возврат" }, { status: 503 })
+    }
+
+    const samePendingIntent = !!existingIntent &&
+      existingIntent.amount === amount &&
+      existingIntent.status === "pending"
+    const providerAlreadyReflectsIntent = samePendingIntent &&
+      providerRefunded !== null &&
+      providerRefunded === payment.refunded_amount + existingIntent.amount
+
     if (
       providerPayment.id !== payment.yookassa_id ||
       providerPayment.status !== "succeeded" ||
-      providerPayment.refundable !== true ||
+      (providerPayment.refundable !== true && !providerAlreadyReflectsIntent) ||
       parseYooKassaAmount(providerPayment.amount?.value) !== payment.amount ||
       providerPayment.amount?.currency !== payment.currency ||
       providerPayment.metadata?.user_id !== payment.user_id ||
       providerPayment.metadata?.type !== paymentType ||
       (paymentType === "subscription" && providerPayment.metadata?.plan_id !== payment.plan_id) ||
       providerRefunded === null ||
-      providerRefunded !== payment.refunded_amount
+      (providerRefunded !== payment.refunded_amount && !providerAlreadyReflectsIntent)
     ) {
       console.error("[YooKassa refund] Provider and local payment state differ:", payment.id)
       return NextResponse.json({ error: "Состояние платежа у провайдера и в локальном реестре расходится; сначала выполните сверку" }, { status: 409 })

@@ -132,11 +132,12 @@ async function handleRefundNotification(refundId: string, auth: string) {
       return NextResponse.json({ error: "External refund persistence failed" }, { status: 500 })
     }
     intent.yookassa_refund_id = refundId
+    intent.metadata = { ...(intent.metadata || {}), source: "external_provider" }
   }
 
   const { data: payment, error: paymentError } = await service
     .from("payments")
-    .select("id,yookassa_id")
+    .select("id,user_id,amount,currency,status,provider_status,plan_id,yookassa_id,metadata")
     .eq("id", intent.payment_id)
     .maybeSingle()
 
@@ -145,12 +146,40 @@ async function handleRefundNotification(refundId: string, auth: string) {
     return NextResponse.json({ error: "Original payment lookup failed" }, { status: 500 })
   }
 
+  if (!payment) {
+    return NextResponse.json({ error: "Original payment not found" }, { status: 404 })
+  }
+
+  const originalPaymentResponse = await fetch("https://api.yookassa.ru/v3/payments/" + encodeURIComponent(refund.payment_id), {
+    headers: { Authorization: "Basic " + auth },
+    cache: "no-store",
+  })
+  if (!originalPaymentResponse.ok) {
+    console.error("[YooKassa webhook] Could not verify original payment for refund:", refund.payment_id, originalPaymentResponse.status)
+    return NextResponse.json({ error: "Original payment verification failed" }, { status: 502 })
+  }
+  const originalPayment = await originalPaymentResponse.json()
+
   if (
-    !payment ||
+    originalPayment.id !== payment.yookassa_id ||
+    originalPayment.status !== "succeeded" ||
+    originalPayment.paid !== true ||
+    parseYooKassaAmount(originalPayment.amount?.value) !== payment.amount ||
+    originalPayment.amount?.currency !== payment.currency ||
+    originalPayment.metadata?.user_id !== payment.user_id ||
+    originalPayment.metadata?.type !== payment.metadata?.payment_type ||
+    (payment.metadata?.payment_type === "subscription" && originalPayment.metadata?.plan_id !== payment.plan_id)
+  ) {
+    console.error("[YooKassa webhook] Original payment data mismatch for refund:", refundId)
+    return NextResponse.json({ error: "Original payment data mismatch" }, { status: 409 })
+  }
+
+  if (
     refund.payment_id !== payment.yookassa_id ||
     providerAmount === null ||
     providerAmount !== intent.amount ||
     refund.amount?.currency !== intent.currency ||
+    (typeof refund.metadata?.refund_intent_id === "string" && refund.metadata.refund_intent_id !== intent.id) ||
     (intent.metadata?.source !== "external_provider" && refund.metadata?.refund_intent_id !== intent.id) ||
     (intent.yookassa_refund_id && intent.yookassa_refund_id !== refundId)
   ) {
