@@ -112,7 +112,8 @@ export async function getPlatformMetrics(): Promise<AnalyticsMetrics> {
       enterprise: 99000,
     }
 
-    const mrr = (activeSubs || []).reduce((sum, sub) => sum + (planPrices[sub.plan_id] || 0), 0)
+    const subscriptionRows = (activeSubs || []) as Array<{ plan_id: string }>
+    const mrr = subscriptionRows.reduce((sum: number, sub) => sum + (planPrices[sub.plan_id] || 0), 0)
 
     const { count: pageViews, error: pageViewsError } = await supabase
       .from("analytics_events")
@@ -140,7 +141,8 @@ export async function getPlatformMetrics(): Promise<AnalyticsMetrics> {
       .lte("created_at", dateRange.end)
       .limit(10000)
 
-    const actualRevenue = (completedPayments || []).reduce((sum, payment) => sum + (payment.amount || 0), 0)
+    const paymentRows = (completedPayments || []) as Array<{ amount: number | null }>
+    const actualRevenue = paymentRows.reduce((sum: number, payment) => sum + (payment.amount || 0), 0)
 
     const queryError = [
       totalUsersError, activeUsersError, newUsersError, totalProjectsError,
@@ -185,8 +187,14 @@ export async function getDailyMetrics(days: number = 30): Promise<DailyMetric[]>
       .lte("date", dateRange.end.split("T")[0])
       .order("date", { ascending: true })
 
-    if (snapshots && snapshots.length > 0) {
-      return snapshots.map((s) => ({
+    const snapshotRows = (snapshots || []) as Array<{
+      date: string
+      page_views: number
+      unique_visitors: number
+      conversions: number
+    }>
+    if (snapshotRows.length > 0) {
+      return snapshotRows.map((s) => ({
         date: s.date,
         pageViews: s.page_views,
         uniqueVisitors: s.unique_visitors,
