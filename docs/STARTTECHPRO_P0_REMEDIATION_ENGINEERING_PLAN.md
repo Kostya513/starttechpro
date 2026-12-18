@@ -1287,3 +1287,24 @@ WP-14A is accepted as repository implementation and disposable PostgreSQL CI ver
 - Worker/cron availability is not assumed; automated processing cannot be enabled until verified.
 
 **WP-15A disposition:** architecture and technical plan documented. Next action is WP-15B detailed SQL design and security review before implementation approval. No production code, migration, provider configuration or live financial record has been changed.
+
+### WP-15B — implementation and security foundation (ACCEPTED)
+
+**Acceptance record:** `docs/STARTTECHPRO_WP15B_IMPLEMENTATION_AND_SECURITY_ACCEPTANCE.md`  
+**Migration:** `supabase/migrations/023_financial_obligation_ledger_foundation.sql`  
+**Security tests:** `supabase/tests/financial_obligation_ledger_security.sql`  
+**Concurrency tests:** `supabase/tests/financial_obligation_ledger_concurrency.sh`  
+**Tested code HEAD:** `d4480ce9bbf03ecf1033c1ec1f01a7417799b4a7`  
+**CI:** [Run #50405758979 — successful](https://github.com/Kostya513/starttechpro/actions/runs/50405758979)  
+**Status:** ACCEPTED.
+
+Implemented seven FOL tables, source-event and obligation idempotency, policy snapshots and immutability, line-item validation, settlement-intent reservation, append-only evidence/history, Principal/Project/Finance FK RESTRICT protections, RLS, least-privilege grants and narrow server-only RPCs.
+
+CI applied migrations 001–023 and passed FOL security/idempotency and concurrency tests, existing audit/consent/account-closure/payment/refund/wallet/project-version regression suites, TypeScript, unit tests, lint and production build.
+
+**Important boundary:** settlement RPC creates a pending intent only. It does not move money. Existing Finance remains the sole source of truth for monetary movement. No AI Usage/White Label adapter, automatic charge, historical backfill or production worker was activated.
+
+Migration 023 is not deployed to live Supabase. No production user, financial record, provider or production setting was modified.
+
+**Next WP:** WP-15C — deterministic, versioned calculation engine and evidence validation. WP-15C remains a pure calculation/evidence layer; it must not activate unapproved tariffs or perform wallet/payment operations.
+
