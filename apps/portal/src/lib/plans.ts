@@ -1,6 +1,3 @@
-import { NextResponse } from "next/server"
-import { createServerSupabase } from "@/lib/supabase"
-
 /**
  * Планы подписки StartTechPro
  */
