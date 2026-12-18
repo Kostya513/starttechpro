@@ -41,12 +41,18 @@ export default function RegisterPage() {
 
     setLoading(true)
 
+    const consentTimestamp = new Date().toISOString()
     const { data: authData, error: authError } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: {
-          full_name: name,
+          full_name: name.trim(),
+          accepted_offer: true,
+          accepted_privacy: true,
+          accepted_newsletter: acceptedNewsletter,
+          consent_version: "2026-12-18",
+          consent_recorded_at: consentTimestamp,
         },
       },
     })
@@ -61,25 +67,8 @@ export default function RegisterPage() {
     }
 
     if (authData.user) {
-      // Сохраняем факт согласий в профиле
-      const { createClient } = require("@supabase/supabase-js")
-      const serviceClient = createClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.SUPABASE_SERVICE_ROLE_KEY!,
-        { auth: { autoRefreshToken: false, persistSession: false } }
-      )
-
-      const now = new Date().toISOString()
-      await serviceClient
-        .from("profiles")
-        .update({
-          accepted_offer_at: acceptedOffer ? now : null,
-          accepted_privacy_at: acceptedPrivacy ? now : null,
-          accepted_newsletter_at: acceptedNewsletter ? now : null,
-          updated_at: now,
-        })
-        .eq("id", authData.user.id)
-
+      // Факты согласий сохраняются серверным триггером из metadata,
+      // переданной при signup. Service-role ключ никогда не попадает в браузер.
       // Если есть реферальный код — привязываем
       if (refCode) {
         fetch("/api/partner/claim", {
