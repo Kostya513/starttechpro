@@ -96,6 +96,7 @@ GRANT SELECT ON TABLE
   public.account_closure_requests,
   public.account_closure_events
 TO authenticated;
+GRANT SELECT ON TABLE public.principal_lifecycle TO service_role;
 
 CREATE POLICY principal_lifecycle_read_own
   ON public.principal_lifecycle FOR SELECT TO authenticated
