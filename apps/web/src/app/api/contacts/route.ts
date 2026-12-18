@@ -3,6 +3,10 @@ import { createServiceClient } from "@/lib/supabase"
 
 export async function POST(request: Request) {
   try {
+    if (process.env.NODE_ENV === "production" && process.env.ENABLE_CONTACT_INTAKE !== "true") {
+      return NextResponse.json({ error: "Форма обращений временно отключена." }, { status: 503 })
+    }
+
     const body = await request.json()
     const name = typeof body?.name === "string" ? body.name.trim() : ""
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : ""
