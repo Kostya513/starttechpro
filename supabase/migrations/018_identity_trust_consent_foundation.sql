@@ -161,10 +161,10 @@ FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE ON TABLE
   public.legal_documents,
   public.consent_purpose_policies,
-  public.consent_intents,
-  public.consent_intent_items
+  public.consent_intents
 TO service_role;
 
+GRANT SELECT, INSERT ON TABLE public.consent_intent_items TO service_role;
 GRANT SELECT ON TABLE public.consent_events TO service_role;
 
 CREATE OR REPLACE FUNCTION public.guard_legal_document_revision()
