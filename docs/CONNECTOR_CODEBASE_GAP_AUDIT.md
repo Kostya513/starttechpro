@@ -41,7 +41,7 @@ CONNECTOR должен быть интегрирован в существующ
 | MODEL ROUTER | `packages/orchestrator/src/interfaces.ts`, `types.ts`, `agents.ts` | Scaffold | Есть общий `IAIProvider` и перечисление провайдеров, но нет реальных provider adapters, capability registry, policy-aware routing, fallback и metering | Ввести ModelProviderPort, registry, policy-based router и contract tests |
 | ORCHESTRATOR | `packages/orchestrator/src/orchestrator.ts` | Partial / demo | Последовательная цепочка; singleton; состояние и Map-память в RAM; нет durable state, retry budget, checkpoints, cancellation, parallel graph и recovery | Заменить orchestration ядро на durable state machine поверх Repository/Queue ports |
 | AGENT MANAGEMENT | `agents.ts`, `apps/internal/.../api/admin/agents` | Scaffold / read-only history | Роли и prompt presets статичны; admin endpoint читает `agent_executions`, но это не registry версий, tools, grants и runtime | Сохранить presets как seed; добавить versioned agent registry, tool schemas, ceilings, budgets и run lifecycle |
-| COMPUTER USE | Просмотренные каталоги | Absent | Не обнаружены local runtime, screen/UI inspection, input/file/browser controllers или verifier | Отдельный Local Agent продуктовый runtime; начать с одного desktop OS после spike |
+| COMPUTER USE | Просмотренные каталоги | Absent | Не обнаружены local runtime, screen/UI inspection, input/file/browser controllers или verifier | Реализовать Local Agent + Computer Use как внутренний capability-контур StartTechPro, с общей identity/task/policy/audit; включить минимальный безопасный сценарий в первый hybrid vertical slice |
 | DEVICE MANAGEMENT | Просмотренные каталоги и миграции 001–016 | Absent | Нет pairing, device identity, heartbeat, capabilities, revoke и command delivery | Device Registry + outbound gateway + typed command protocol |
 | INTEGRATIONS | `interfaces.ts`, `domain.ts`, `hosting.ts`, `mock-apis.ts` | Partial / legacy scaffold | Есть интерфейсы и mock-адаптеры доменов/хостинга; нет подтверждённых production adapters и общего manifest/scopes/revoke lifecycle | Ввести IntegrationPort и manifests; старые domain/hosting adapters изолировать |
 | AUTOMATION | Просмотренные каталоги | Absent | Нет versioned workflow definitions/runs, triggers, branches, approvals и replay protection | Строить после durable task runtime, на его execution primitives |
@@ -144,23 +144,23 @@ Portal и Internal используют `@supabase/ssr`, Supabase Auth и отд
 
 **Gate:** задача переживает restart, duplicate delivery не дублирует эффект, все результаты трассируются.
 
-### Этап D — Workspace + artifacts + approvals
+### Этап D — Workspace + artifacts + approvals + hybrid execution contracts
 
-- Расширить существующий Project/Portal опыт до Workspace.
+- Развивать существующие Project/Portal поверхности в общие Workspace capabilities StartTechPro, не создавая параллельный CONNECTOR Workspace.
 - Добавить artifacts, versions, provenance, ACL, retention и approval records.
 - Реализовать exact-action approval и серверную policy evaluation.
-- Связать monitoring с реальными событиями runtime.
+- Одновременно определить Device Identity, OS Adapter, Local Agent Gateway и typed Computer Use command contracts.
 
-**Gate:** полный cloud-only E2E от запроса до проверенного артефакта.
+**Gate:** общие Task/Workspace/Policy contracts доказуемо поддерживают cloud и local execution targets; security boundaries и ownership tests проходят.
 
-### Этап E — Local Agent / Computer Use
+### Этап E — First hybrid vertical slice (Local Agent + Computer Use)
 
-- Провести OS spike по security, accessibility APIs, packaging, update, signing и UX consent.
-- Выбрать первый desktop target на основании spike и реальной среды пользователя.
-- Реализовать pairing, device identity, outbound command channel, typed file operations и local verifier.
-- Начать с безопасного сценария создания/сохранения файла в разрешённой папке; terminal и произвольный UI input оставить выключенными.
+- Провести OS spike по security, accessibility APIs, packaging, update, signing и UX consent; выбрать один desktop target.
+- Реализовать pairing, device identity, outbound command channel, локальную policy, typed file/UI operations и local verifier.
+- Первый сценарий: общая задача StartTechPro → план → разрешённое чтение → локальное взаимодействие с UI/файлами в согласованной области → создание/сохранение артефакта → проверка фактического пути, содержимого и checksum → evidence и timeline.
+- Terminal, произвольный shell, финансовые операции и критические внешние эффекты остаются выключенными.
 
-**Gate:** полный end-to-end сценарий с проверкой фактического файла, checksum, пути, содержимого, audit и emergency stop.
+**Gate:** полный hybrid E2E с реальным локальным устройством, проверкой файла, checksum, пути, содержимого, audit, revoke и emergency stop.
 
 ### Этап F — Integrations / Automation / multiplatform
 
