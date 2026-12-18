@@ -416,6 +416,12 @@ BEGIN
     RAISE EXCEPTION 'Wallet debit RPC privilege boundary is unsafe';
   END IF;
 
+  IF has_function_privilege('anon', 'public.lock_principal_lifecycle_state(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.lock_principal_lifecycle_state(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.lock_principal_lifecycle_state(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Lifecycle row-lock helper grants are broader or narrower than intended';
+  END IF;
+
   IF has_function_privilege('anon', 'public.request_account_closure(uuid,boolean)', 'EXECUTE')
      OR has_function_privilege('service_role', 'public.request_account_closure(uuid,boolean)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.withdraw_account_closure(uuid)', 'EXECUTE')
