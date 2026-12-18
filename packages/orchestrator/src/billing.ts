@@ -180,7 +180,6 @@ export async function checkBalance(
 
 async function executeWalletDebit(
   event: BillingEvent,
-  rpcName: "deduct_wallet_atomic" | "deduct_wallet_obligation_atomic" = "deduct_wallet_atomic",
 ): Promise<{
   success: boolean
   newBalance: number
@@ -193,7 +192,7 @@ async function executeWalletDebit(
     }
 
     const supabase = createServiceClient()
-    const { data, error } = await supabase.rpc(rpcName, {
+    const { data, error } = await supabase.rpc("deduct_wallet_atomic", {
       p_user_id: event.userId,
       p_amount: event.amount,
       p_currency: event.currency,
@@ -263,24 +262,6 @@ export async function deductFromWallet(event: BillingEvent): Promise<{
     return { success: false, newBalance: 0, error: "Principal is not active; new debits are blocked" }
   }
   return executeWalletDebit(event)
-}
-
-/**
- * Only an accrued White Label royalty with a stable source id may settle after
- * closure has been requested. The database wrapper enforces the same type and
- * idempotency restrictions; this helper is intentionally not exported.
- */
-async function deductSystemRoyalty(event: BillingEvent): Promise<{
-  success: boolean
-  newBalance: number
-  transactionId?: string
-  error?: string
-}> {
-  const key = event.metadata?.idempotencyKey ?? event.metadata?.idempotency_key
-  if (event.type !== "royalty_deduction" || typeof key !== "string" || key.length < 8) {
-    return { success: false, newBalance: 0, error: "A stable royalty obligation idempotency key is required" }
-  }
-  return executeWalletDebit(event, "deduct_wallet_obligation_atomic")
 }
 
 // ============================================
@@ -892,7 +873,6 @@ export async function createSplitPayment(params: {
 export async function processWhiteLabelRoyalty(
   licenseeId: string,
   clientRevenue: number,
-  idempotencyKey: string,
 ): Promise<{
   success: boolean
   royaltyAmount: number
@@ -917,13 +897,13 @@ export async function processWhiteLabelRoyalty(
 
     const royaltyAmount = Math.round(clientRevenue * (license.royalty_rate / 100))
 
-    const result = await deductSystemRoyalty({
+    const result = await deductFromWallet({
       userId: licenseeId,
       type: "royalty_deduction",
       amount: royaltyAmount,
       currency: "RUB",
       description: `Royalty (${license.royalty_rate}%) за White-Label лицензию`,
-      metadata: { clientRevenue, royaltyRate: license.royalty_rate, idempotencyKey },
+      metadata: { clientRevenue, royaltyRate: license.royalty_rate },
     })
 
     return {
