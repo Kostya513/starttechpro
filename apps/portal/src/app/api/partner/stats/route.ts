@@ -79,9 +79,18 @@ export async function GET() {
       return NextResponse.json({ error: "Не удалось загрузить баланс" }, { status: 500 })
     }
 
+    type PartnerReferralRow = {
+      id: string
+      referred_user_id: string
+      commission_rate: number
+      lifetime_earnings: number | null
+      status: string
+      created_at: string
+    }
+    const referralRows = (referrals || []) as PartnerReferralRow[]
     const referralCode = partnerCode.referral_code
-    const activeReferrals = (referrals || []).filter((r) => r.status === "active").length
-    const totalEarnings = (referrals || []).reduce((sum, r) => sum + (r.lifetime_earnings || 0), 0)
+    const activeReferrals = referralRows.filter((r) => r.status === "active").length
+    const totalEarnings = referralRows.reduce((sum: number, r) => sum + (r.lifetime_earnings || 0), 0)
 
     return NextResponse.json({
       referralCode,
@@ -90,7 +99,7 @@ export async function GET() {
       activeReferrals,
       balance: wallet?.balance || 0,
       commissionRate: partnerCode.commission_rate,
-      referrals: (referrals || []).map((r) => ({
+      referrals: referralRows.map((r) => ({
         id: r.id,
         referredUserId: r.referred_user_id,
         commissionRate: r.commission_rate,
