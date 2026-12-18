@@ -103,7 +103,7 @@ export async function POST(request: Request) {
 
       const { data: existingIntent, error: existingError } = await service
         .from("payments")
-        .select("id,user_id,amount,currency,status,yookassa_id,confirmation_url,idempotency_key,provider_idempotence_key,metadata")
+        .select("id,user_id,amount,currency,status,plan_id,yookassa_id,confirmation_url,idempotency_key,provider_idempotence_key,metadata")
         .eq("user_id", user.id)
         .eq("idempotency_key", idempotencyKey)
         .maybeSingle()
