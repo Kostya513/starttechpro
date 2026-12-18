@@ -23,13 +23,26 @@ export async function POST(request: Request) {
 
     const shopId = process.env.YOOKASSA_SHOP_ID
     const secretKey = process.env.YOOKASSA_SECRET_KEY
-    if (!shopId || !secretKey || !user.email) {
-      return NextResponse.json({ error: "Платёжная система не настроена или отсутствует email" }, { status: 503 })
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL
+    const vatCode = Number(process.env.YOOKASSA_VAT_CODE)
+    if (!shopId || !secretKey || !siteUrl || !user.email || !user.email_confirmed_at ||
+        !Number.isSafeInteger(vatCode) || vatCode <= 0) {
+      return NextResponse.json({ error: "Платёжная система, подтверждённый email, URL возврата или налоговые настройки не готовы" }, { status: 503 })
+    }
+    let returnUrl: string
+    try {
+      const parsedSiteUrl = new URL(siteUrl)
+      if (parsedSiteUrl.protocol !== "https:") throw new Error("HTTPS required")
+      returnUrl = new URL("/dashboard/billing?payment=return", parsedSiteUrl).toString()
+    } catch {
+      return NextResponse.json({ error: "Некорректный NEXT_PUBLIC_SITE_URL" }, { status: 503 })
     }
 
-    const paymentIdempotenceKey = randomUUID()
+    const requestedKey = body?.idempotencyKey
+    const paymentIdempotenceKey = typeof requestedKey === "string" && /^[a-zA-Z0-9_-]{16,64}$/.test(requestedKey)
+      ? requestedKey
+      : randomUUID()
     const rubles = (amount / 100).toFixed(2)
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://starttechpro.ru"
     const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
 
     const providerResponse = await fetch("https://api.yookassa.ru/v3/payments", {
@@ -41,7 +54,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         amount: { value: rubles, currency: "RUB" },
-        confirmation: { type: "redirect", return_url: `${siteUrl}/dashboard/billing?payment=return` },
+        confirmation: { type: "redirect", return_url: returnUrl },
         description: `Пополнение кошелька StartTechPro на ${rubles} ₽`,
         capture: true,
         metadata: { user_id: user.id, type: "wallet_topup" },
@@ -51,7 +64,7 @@ export async function POST(request: Request) {
             description: "Пополнение кошелька StartTechPro",
             quantity: "1.00",
             amount: { value: rubles, currency: "RUB" },
-            vat_code: Number(process.env.YOOKASSA_VAT_CODE || 1),
+            vat_code: vatCode,
             payment_mode: "full_payment",
             payment_subject: "service",
           }],
