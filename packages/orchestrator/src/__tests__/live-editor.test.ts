@@ -1,3 +1,5 @@
+import { describe, expect, it } from "vitest"
+
 /**
  * Тесты для Live Editor
  *
@@ -7,8 +9,8 @@
  * - getABTestRecommendation: рекомендации A/B тестов
  */
 
-import { createCommit, compareCommits, getABTestRecommendation } from "./live-editor"
-import type { EditCommit } from "./live-editor"
+import { createCommit, compareCommits, getABTestRecommendation } from "../live-editor"
+import type { EditCommit } from "../live-editor"
 
 describe("LiveEditor", () => {
   describe("createCommit", () => {
