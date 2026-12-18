@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { createServerSupabase } from "@/lib/supabase"
+import { createServerSupabase, createServiceClient } from "@/lib/supabase"
 import { provisionProject } from "../../../../../../../packages/orchestrator/src/provisioner"
 
 const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/
@@ -40,7 +40,8 @@ export async function POST(request: Request) {
     }
 
     // ID and lifecycle fields are generated/controlled by the database and server.
-    const { data: createdProject, error: insertError } = await supabase
+    const serviceClient = createServiceClient()
+    const { data: createdProject, error: insertError } = await serviceClient
       .from("projects")
       .insert({
         user_id: user.id,
