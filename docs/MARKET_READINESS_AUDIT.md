@@ -340,6 +340,6 @@ These are repository-level changes only. Migration 013 has not been applied to s
 
 - Generated and committed the npm workspace lockfile at the repository root.
 - CI pins npm 10.0.0 to match the root `packageManager` declaration and installs with `npm ci`, not a floating `npm install`.
-- A dedicated CI job checks that the lockfile can be regenerated without lifecycle scripts and commits an updated lockfile when package manifests change on this same-repository working PR.
+- The committed lockfile was generated with lifecycle scripts disabled; future dependency updates must regenerate and review the lockfile before changing the manifests.
 
 The lockfile generation job uses a repository-scoped Actions token with `contents:write` only for this PR branch. Production dependency scanning and periodic update policy remain release-maintenance tasks.
