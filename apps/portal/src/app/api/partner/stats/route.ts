@@ -1,64 +1,92 @@
 import { NextResponse } from "next/server"
-import { createServerSupabase } from "@/lib/supabase"
-
-/**
- * API партнёрской программы
- * GET /api/partner/stats — статистика партнёра
- */
+import { randomBytes } from "crypto"
+import { createServerSupabase, createServiceClient } from "@/lib/supabase"
 
 export async function GET() {
   try {
-    const supabase = await createServerSupabase()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    const authClient = await createServerSupabase()
+    const { data: { user }, error: authError } = await authClient.auth.getUser()
+    if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
 
-    if (authError || !user) {
-      return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
+    const serviceClient = createServiceClient()
+
+    let { data: partnerCode, error: codeError } = await serviceClient
+      .from("partner_codes")
+      .select("referral_code, commission_rate, is_active")
+      .eq("partner_id", user.id)
+      .maybeSingle()
+
+    if (codeError) {
+      console.error("[Partner API] Code lookup failed:", codeError)
+      return NextResponse.json({ error: "Не удалось загрузить партнёрский код" }, { status: 500 })
     }
 
-    const { createClient } = require("@supabase/supabase-js")
-    const serviceClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
+    if (!partnerCode) {
+      const candidate = `stp_${randomBytes(8).toString("hex")}`
+      const { error: insertError } = await serviceClient.from("partner_codes").insert({
+        partner_id: user.id,
+        referral_code: candidate,
+        commission_rate: 20,
+        is_active: true,
+      })
 
-    // Получаем рефералы партнёра
+      if (insertError && insertError.code !== "23505") {
+        console.error("[Partner API] Code creation failed:", insertError)
+        return NextResponse.json({ error: "Не удалось создать партнёрский код" }, { status: 500 })
+      }
+
+      const refreshed = await serviceClient
+        .from("partner_codes")
+        .select("referral_code, commission_rate, is_active")
+        .eq("partner_id", user.id)
+        .maybeSingle()
+
+      if (refreshed.error || !refreshed.data) {
+        console.error("[Partner API] Code reload failed:", refreshed.error)
+        return NextResponse.json({ error: "Не удалось получить партнёрский код" }, { status: 500 })
+      }
+      partnerCode = refreshed.data
+    }
+
+    if (!partnerCode.is_active) {
+      return NextResponse.json({ error: "Партнёрская программа для аккаунта приостановлена" }, { status: 403 })
+    }
+
     const { data: referrals, error: refError } = await serviceClient
       .from("partner_referrals")
-      .select("*, referred_user_id")
+      .select("id, referred_user_id, commission_rate, lifetime_earnings, status, created_at")
       .eq("partner_id", user.id)
-      .eq("status", "active")
+      .order("created_at", { ascending: false })
+      .limit(500)
 
     if (refError) {
-      return NextResponse.json({ error: refError.message }, { status: 500 })
+      console.error("[Partner API] Referrals query failed:", refError)
+      return NextResponse.json({ error: "Не удалось загрузить рефералов" }, { status: 500 })
     }
 
-    // Получаем кошелёк для отображения баланса
-    const { data: wallet } = await serviceClient
+    const { data: wallet, error: walletError } = await serviceClient
       .from("user_wallets")
       .select("balance")
       .eq("user_id", user.id)
-      .single()
+      .maybeSingle()
 
-    // Генерируем реферальный код, если его нет
-    let referralCode = ""
-    if (!referrals || referrals.length === 0) {
-      referralCode = `stp_${user.id.slice(0, 8)}_${Date.now().toString(36)}`
-    } else {
-      referralCode = referrals[0].referral_code
+    if (walletError) {
+      console.error("[Partner API] Wallet query failed:", walletError)
+      return NextResponse.json({ error: "Не удалось загрузить баланс" }, { status: 500 })
     }
 
-    const totalEarnings = referrals?.reduce((sum, r) => sum + (r.lifetime_earnings || 0), 0) || 0
-    const activeReferrals = referrals?.length || 0
+    const referralCode = partnerCode.referral_code
+    const activeReferrals = (referrals || []).filter((r) => r.status === "active").length
+    const totalEarnings = (referrals || []).reduce((sum, r) => sum + (r.lifetime_earnings || 0), 0)
 
     return NextResponse.json({
       referralCode,
-      referralLink: `https://starttechpro.ru/register?ref=${referralCode}`,
+      referralLink: `https://starttechpro.ru/register?ref=${encodeURIComponent(referralCode)}`,
       totalEarnings,
       activeReferrals,
       balance: wallet?.balance || 0,
-      commissionRate: 20, // 20% пожизненно
-      referrals: (referrals || []).map((r: Record<string, unknown>) => ({
+      commissionRate: partnerCode.commission_rate,
+      referrals: (referrals || []).map((r) => ({
         id: r.id,
         referredUserId: r.referred_user_id,
         commissionRate: r.commission_rate,
