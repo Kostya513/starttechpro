@@ -1231,3 +1231,59 @@ WP-13B remains blocked by the previously documented legal, ownership, retention 
 WP-14A is accepted as repository implementation and disposable PostgreSQL CI verification. Migration 022 has not been deployed to live Supabase. No production Auth user, financial record, project, provider, session or account lifecycle state was modified.
 
 **Remaining work:** external worker/cron inventory outside this repository is not proven. Trusted source ledgers for accrued AI usage and White Label royalty, staff authorization review, and destructive closure/retention work remain separate tasks with their existing prerequisites. WP-13B remains blocked.
+
+
+---
+
+## 27. WP-15 — ecosystem-wide Financial Obligation Ledger
+
+**Architecture specification:** docs/STARTTECHPRO_WP15_FINANCIAL_OBLIGATION_LEDGER_SPECIFICATION.md  
+**Specification commit:** 8eaa8b2fcbd97969833502d56b18625836b71cdc  
+**Status:** WP-15A specification prepared; no implementation started.
+
+### Approved architecture decisions
+
+- One Financial Obligation Ledger for the entire StartTechPro ecosystem, implemented inside the Billing & Finance bounded context.
+- Existing Finance remains the only source of truth for actual money movement: wallet balances, wallet_transactions, payment/refund settlement and related financial records.
+- FOL records verified source evidence, approved calculation policy/version, immutable obligation snapshots, adjustments and settlement references. It is not a second wallet or money ledger.
+- Existing Principal IDs and ownership remain canonical. No parallel Identity, Account or Finance system is introduced.
+- All new wallet debits continue through the WP-14A Principal lifecycle gate. No AI/White Label debit bypass is allowed.
+- Historical financial records are not automatically backfilled or recalculated; no duplicate charge or credit may be created during adapter migration.
+
+### Audit findings driving the design
+
+- Current AI billing accepts caller-provided model/token aggregates and calculates a charge in processDailyAICosts; the inspected orchestrator still simulates agent execution and blocks production execution without a real LLM provider.
+- Current AI rate constants have not been established as approved, versioned commercial policy; unknown models currently fall back to a default rate.
+- Current processWhiteLabelRoyalty accepts clientRevenue as a function argument and reads a mutable white_label_licenses.royalty_rate. The inspected repository did not establish a canonical client revenue/payment source or immutable contract terms history.
+- Existing subscription settlement creates partner commission wallet credits inside process_yookassa_payment; refund settlement reverses commissions proportionally. FOL migration must preserve this transaction and reversal behavior without double credit.
+- Existing payment/refund lifecycle, wallet atomicity, refund debt and WP-14A lifecycle guards are compatibility constraints, not replacement targets.
+
+### Target data model
+
+- financial_source_events — immutable, idempotent normalized source evidence;
+- financial_pricing_policies — immutable approved policy revisions and effective periods;
+- financial_obligations — debtor/creditor, amount, currency, policy snapshot and state;
+- financial_obligation_items — calculation line items linked to source events;
+- financial_obligation_adjustments — append-only corrections;
+- financial_obligation_settlements — idempotent attempts linked to authoritative wallet/payment records;
+- financial_obligation_events — append-only lifecycle history.
+
+### Implementation sequence
+
+1. WP-15B: additive SQL schema, constraints, FK RESTRICT, RLS, grants, narrow RPC and SQL security tests. No backfill or automatic settlement.
+2. WP-15C: deterministic, versioned calculation engine and evidence validation.
+3. WP-15D: AI Usage source adapter, gated by real provider runtime and approved tariffs.
+4. WP-15E: White Label revenue adapter, gated by canonical client payment evidence and approved royalty base/contract terms.
+5. WP-15F: Finance settlement integration with idempotency, reconciliation and WP-14A preservation.
+6. WP-15G: source-by-source migration of subscriptions, partner commissions and other approved domains, only after proving no double accounting.
+7. WP-15H: worker/reconciliation operations after the actual runtime/cron environment and authorization model are verified.
+
+### Release gates and non-goals
+
+- No live Supabase deployment, external provider activation, real AI billing, White Label royalty collection or self-service billing activation.
+- No automatic debit for a Principal in closure_requested; previously accrued obligations remain recorded and unsettled unless a separately approved policy permits a later action.
+- No invented AI rates, White Label royalty base, tax/FX rules, retention periods, write-off authority or post-closure collection policy.
+- Investment/dividend/payout flows remain gated by separate commercial, legal and operational decisions.
+- Worker/cron availability is not assumed; automated processing cannot be enabled until verified.
+
+**WP-15A disposition:** architecture and technical plan documented. Next action is WP-15B detailed SQL design and security review before implementation approval. No production code, migration, provider configuration or live financial record has been changed.
