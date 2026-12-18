@@ -1,5 +1,20 @@
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase-server"
+import { isValidPaymentIdempotencyKey, parseYooKassaAmount } from "@/lib/yookassa-money"
+
+type StoredPayment = {
+  id: string
+  user_id: string
+  amount: number
+  currency: string
+  status: string
+  plan_id: string | null
+  yookassa_id: string | null
+  idempotency_key: string | null
+  metadata: Record<string, unknown> | null
+}
+
+const PAYMENT_EVENTS = ["payment.succeeded", "payment.canceled", "payment.waiting_for_capture"]
 
 export async function POST(request: Request) {
   try {
@@ -11,7 +26,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid notification" }, { status: 400 })
     }
 
-    if (!["payment.succeeded", "payment.canceled", "payment.waiting_for_capture"].includes(event)) {
+    if (!PAYMENT_EVENTS.includes(event)) {
       return NextResponse.json({ ok: true, ignored: true })
     }
 
@@ -22,11 +37,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Webhook is not configured" }, { status: 503 })
     }
 
-    // YooKassa notifications are not trusted as payment proof.
-    // Fetch canonical payment state directly from YooKassa over authenticated TLS.
-    const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
-    const providerResponse = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
-      headers: { Authorization: `Basic ${auth}` },
+    // Notifications are only hints. Verify the canonical provider object over authenticated TLS.
+    const auth = Buffer.from(\`\${shopId}:\${secretKey}\`).toString("base64")
+    const providerResponse = await fetch(\`https://api.yookassa.ru/v3/payments/\${encodeURIComponent(paymentId)}\`, {
+      headers: { Authorization: \`Basic \${auth}\` },
       cache: "no-store",
     })
     if (!providerResponse.ok) {
@@ -37,10 +51,16 @@ export async function POST(request: Request) {
     const payment = await providerResponse.json()
     if (payment.id !== paymentId) return NextResponse.json({ error: "Payment ID mismatch" }, { status: 400 })
 
+    const providerAmount = parseYooKassaAmount(payment.amount?.value)
+    const providerCurrency = payment.amount?.currency
+    const metadata = payment.metadata || {}
     const service = createServiceClient()
-    const { data: stored, error: lookupError } = await service
+    const paymentSelect = "id,user_id,amount,currency,status,plan_id,yookassa_id,idempotency_key,metadata"
+
+    let stored: StoredPayment | null = null
+    const { data: byProviderId, error: lookupError } = await service
       .from("payments")
-      .select("user_id, amount, currency, status, plan_id, metadata")
+      .select(paymentSelect)
       .eq("yookassa_id", paymentId)
       .maybeSingle()
 
@@ -48,27 +68,77 @@ export async function POST(request: Request) {
       console.error("[YooKassa webhook] Payment lookup failed:", lookupError)
       return NextResponse.json({ error: "Payment lookup failed" }, { status: 500 })
     }
+    stored = byProviderId as StoredPayment | null
+
+    // Recovery path: the provider may have created the payment while the API process
+    // failed before linking its ID. The signed-in user's durable intent key is echoed
+    // in provider metadata, so this webhook can safely attach the canonical payment.
+    if (!stored && typeof metadata.user_id === "string" && isValidPaymentIdempotencyKey(metadata.payment_intent_key)) {
+      const { data: intent, error: intentError } = await service
+        .from("payments")
+        .select(paymentSelect)
+        .eq("user_id", metadata.user_id)
+        .eq("idempotency_key", metadata.payment_intent_key)
+        .maybeSingle()
+
+      if (intentError) {
+        console.error("[YooKassa webhook] Intent recovery lookup failed:", intentError)
+        return NextResponse.json({ error: "Payment recovery lookup failed" }, { status: 500 })
+      }
+
+      if (intent) {
+        const expectedType = intent.metadata?.payment_type
+        if (
+          providerAmount === null ||
+          providerAmount !== intent.amount ||
+          providerCurrency !== intent.currency ||
+          metadata.type !== expectedType ||
+          (expectedType === "subscription" && metadata.plan_id !== intent.plan_id) ||
+          (intent.yookassa_id && intent.yookassa_id !== paymentId)
+        ) {
+          console.error("[YooKassa webhook] Recovered intent does not match provider payment:", paymentId)
+          return NextResponse.json({ error: "Payment data mismatch" }, { status: 409 })
+        }
+
+        if (!intent.yookassa_id) {
+          const { error: attachError } = await service
+            .from("payments")
+            .update({
+              yookassa_id: paymentId,
+              confirmation_url: payment.confirmation?.confirmation_url || null,
+              provider_status: payment.status,
+            })
+            .eq("id", intent.id)
+            .is("yookassa_id", null)
+
+          if (attachError) {
+            console.error("[YooKassa webhook] Could not attach recovered payment:", paymentId, attachError)
+            return NextResponse.json({ error: "Payment recovery persistence failed" }, { status: 500 })
+          }
+        }
+
+        const { data: attached, error: attachedError } = await service
+          .from("payments")
+          .select(paymentSelect)
+          .eq("yookassa_id", paymentId)
+          .maybeSingle()
+
+        if (attachedError) {
+          console.error("[YooKassa webhook] Recovered payment verification failed:", attachedError)
+          return NextResponse.json({ error: "Payment recovery verification failed" }, { status: 500 })
+        }
+        stored = attached as StoredPayment | null
+      }
+    }
+
     if (!stored) {
       console.error("[YooKassa webhook] Unknown payment notification:", paymentId)
       return NextResponse.json({ error: "Unknown payment" }, { status: 404 })
     }
 
-    if (payment.status === "canceled") {
-      await service.from("payments").update({ status: "failed" }).eq("yookassa_id", paymentId).eq("status", "pending")
-      return NextResponse.json({ ok: true })
-    }
-
-    if (payment.status !== "succeeded" || payment.paid !== true) {
-      return NextResponse.json({ ok: true, pending: true })
-    }
-
-    const providerAmount = Math.round(Number(payment.amount?.value) * 100)
-    const providerCurrency = payment.amount?.currency
-    const metadata = payment.metadata || {}
     const paymentType = stored.metadata?.payment_type
-
     if (
-      !Number.isSafeInteger(providerAmount) ||
+      providerAmount === null ||
       providerAmount !== stored.amount ||
       providerCurrency !== stored.currency ||
       metadata.user_id !== stored.user_id ||
@@ -77,6 +147,42 @@ export async function POST(request: Request) {
     ) {
       console.error("[YooKassa webhook] Payment data mismatch:", paymentId)
       return NextResponse.json({ error: "Payment data mismatch" }, { status: 409 })
+    }
+
+    if (payment.status === "canceled") {
+      const { error: cancelError } = await service
+        .from("payments")
+        .update({
+          status: "failed",
+          provider_status: "canceled",
+          failure_reason: payment.cancellation_details?.reason || "canceled",
+        })
+        .eq("yookassa_id", paymentId)
+        .eq("status", "pending")
+
+      if (cancelError) {
+        console.error("[YooKassa webhook] Could not persist canceled payment:", paymentId, cancelError)
+        return NextResponse.json({ error: "Payment cancellation persistence failed" }, { status: 500 })
+      }
+      return NextResponse.json({ ok: true })
+    }
+
+    if (payment.status === "waiting_for_capture") {
+      const { error: captureError } = await service
+        .from("payments")
+        .update({ provider_status: "waiting_for_capture" })
+        .eq("yookassa_id", paymentId)
+        .eq("status", "pending")
+
+      if (captureError) {
+        console.error("[YooKassa webhook] Could not persist capture state:", paymentId, captureError)
+        return NextResponse.json({ error: "Payment state persistence failed" }, { status: 500 })
+      }
+      return NextResponse.json({ ok: true, pending: true })
+    }
+
+    if (payment.status !== "succeeded" || payment.paid !== true) {
+      return NextResponse.json({ ok: true, pending: true })
     }
 
     const { data: processed, error: processError } = await service.rpc("process_yookassa_payment", {
@@ -92,6 +198,16 @@ export async function POST(request: Request) {
     if (processError) {
       console.error("[YooKassa webhook] Atomic processing failed:", processError)
       return NextResponse.json({ error: "Payment processing failed" }, { status: 500 })
+    }
+
+    const { error: providerStatusError } = await service
+      .from("payments")
+      .update({ provider_status: "succeeded" })
+      .eq("yookassa_id", paymentId)
+
+    if (providerStatusError) {
+      console.error("[YooKassa webhook] Settlement succeeded but provider status update failed:", paymentId, providerStatusError)
+      return NextResponse.json({ error: "Payment status persistence failed" }, { status: 500 })
     }
 
     return NextResponse.json({ ok: true, processed: processed === true })

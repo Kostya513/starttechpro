@@ -97,6 +97,7 @@ Feature flags, которые по умолчанию должны остава�
 9. `009_partner_referral_attribution.sql`
 10. `010_welcome_notification_idempotency.sql`
 11. `011_contact_intake_rate_limit.sql`
+12. `012_payment_intent_idempotency.sql`
 
 Миграции 008–009 добавляют ограничения доступа к финансовым и проектным данным, атомарные операции кошелька, платёжный settlement и серверную атрибуцию рефералов. Применять их к production можно только после staging-прогона, backup и проверки схемы/грантов.
 

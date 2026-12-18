@@ -1,11 +1,12 @@
 /**
- * Планы подписки StartTechPro
+ * Планы подписки StartTechPro.
+ * Все цены хранятся в минимальных денежных единицах (копейках).
  */
 export const PLANS = {
   starter: {
     id: "starter",
     name: "Starter",
-    price: 9900, // 9 900 ₽/мес
+    price: 990000, // 9 900 ₽/мес
     features: [
       "1 активный проект",
       "Базовые AI-агенты",
@@ -17,7 +18,7 @@ export const PLANS = {
   pro: {
     id: "pro",
     name: "Pro",
-    price: 29900, // 29 900 ₽/мес
+    price: 2990000, // 29 900 ₽/мес
     features: [
       "5 активных проектов",
       "Все AI-агенты",
@@ -31,7 +32,7 @@ export const PLANS = {
   enterprise: {
     id: "enterprise",
     name: "Enterprise",
-    price: 99000, // 99 000 ₽/мес
+    price: 9900000, // 99 000 ₽/мес
     features: [
       "Неограниченные проекты",
       "Выделенные AI-агенты",
@@ -43,6 +44,6 @@ export const PLANS = {
       "Обучение команды",
     ],
   },
-}
+} as const
 
 export type PlanId = keyof typeof PLANS

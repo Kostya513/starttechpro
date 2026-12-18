@@ -309,3 +309,16 @@ At the time of the initial audit, no runtime or CI test had been confirmed. Subs
 - Исправлены несовместимости типов в partner, wallet, analytics и middleware коде, а также добавлены тесты для pure helper функций.
 - Актуальная CI-проверка прошла: install, typecheck, unit tests, lint и production builds.
 - Миграции 008–011 всё ещё требуют отдельного применения и проверки на staging; успешный build не проверяет поведение RLS, SQL-триггеров, RPC и платёжных интеграций.
+
+
+## 12. Payment intent hardening — implementation in progress
+
+- Payment creation must first persist a local pending intent with a per-user idempotency key.
+- The same stable provider idempotence key is reused for every YooKassa retry; the key is derived from the user, payment type and client key.
+- Provider payment IDs and redirect URLs are linked to the durable intent after provider creation.
+- If that linkage fails, a later webhook can recover the intent using the payment intent key echoed in canonical YooKassa metadata, after checking user, amount, currency, payment type and plan.
+- Amount conversion is performed using integer minor units and decimal-string parsing rather than floating-point rounding.
+- Cancellation and waiting-for-capture webhook updates are checked for database errors; a persistence failure returns a retryable server error.
+- Self-service billing remains disabled by default. The corrected plan amounts do not constitute approval to enable billing or publish those prices.
+
+This remediation is code-level only until migration 012 is applied and verified in staging, and the YooKassa test-shop matrix passes.
