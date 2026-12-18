@@ -714,3 +714,46 @@ The final run is tied to the exact implementation HEAD shown above; this closes 
 ### Next engineering action
 
 Produce a table/column-level data classification and proposed retention matrix, then review the lifecycle design against the shared Principal/Account/Organization/Workspace model. Do not write a destructive migration until the responsible operator and qualified counsel approve the policy and the target database catalog is available for verification.
+
+
+---
+
+## 16. WP-07 implementation and verification — project provisioning lifecycle fail-closed
+
+**Implementation HEAD:** `ecef0e9d13d7a021b48e7137912370a6692beddb`  
+**GitHub Actions:** [CI run #451](https://github.com/Kostya513/starttechpro/actions/runs/50376870552) — completed successfully.
+
+### Defects addressed
+
+1. The project-creation API previously inserted a project row before invoking a provisioner that was already intentionally disabled. This could leave an orphaned project in a misleading `provisioning` state when the request ultimately returned an error.
+2. The previous `deprovisionProject()` path logged an intended provider deletion and archived the project without confirmed provider-side deletion. That behavior could report a false-success lifecycle transition.
+
+### Changes applied
+
+| File | Change |
+|---|---|
+| `apps/portal/src/app/api/projects/create/route.ts` | Authenticates the caller, then returns `503 PROVISIONING_UNAVAILABLE` before any project insert. Removes the development/mock-flag path that could leave an orphan row. |
+| `apps/portal/src/app/api/projects/create/route.test.ts` | Adds route tests for unauthenticated requests, authenticated fail-closed behavior and the legacy development mock flag. All assert that no database table access/insert is attempted. |
+| `packages/orchestrator/src/provisioner.ts` | Makes `deprovisionProject()` return `false` and emit a warning until real provider adapters can confirm deletion and persist durable receipts. It no longer archives a project or claims deletion. |
+| `packages/orchestrator/src/__tests__/provisioner.test.ts` | Adds a regression test asserting that deprovisioning fails closed and does not invoke the service database client. |
+
+### Acceptance evidence
+
+- PostgreSQL migration, audit RPC, consent evidence, payment/refund lifecycle and concurrency/idempotency job: **passed**.
+- TypeScript validation: **passed**.
+- Unit tests: **passed**.
+- Lint: **passed**.
+- Production build: **passed**.
+- Both CI jobs completed with conclusion `success` on the exact HEAD above.
+
+**WP-07 disposition:** repository-level fail-closed safeguards are **accepted and CI-verified**. This does not mean project provisioning or provider deprovisioning is implemented. Both remain unavailable until real provider adapters, durable operation state, reconciliation, authorization and end-to-end verification exist.
+
+### Explicit boundaries
+
+- No project infrastructure was provisioned or deleted.
+- No wallet, billing, payment, DNS, hosting or external provider operation was executed.
+- No live Supabase environment was accessed.
+- The API intentionally returns unavailable rather than creating a project record that cannot be fulfilled.
+- Future provisioning must be implemented as a lifecycle owned by the shared StartTechPro Projects domain and orchestrated by CONNECTOR—not as a separate CONNECTOR project/account subsystem.
+
+**Next work package:** complete the table/column-level personal-data and financial-evidence classification; derive a reviewed retention matrix and account-closure lifecycle contract. Keep destructive deletion and automated closure disabled until legal/operator decisions and live-catalog verification are available.
