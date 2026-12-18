@@ -1,10 +1,15 @@
 \set ON_ERROR_STOP on
 
 -- Auth triggers create each user's profile, wallet and starter subscription.
+-- The CI fixture script issues email-bound server-side consent intents first.
+-- These inserts still pass through the production Auth trigger and consume each
+-- one-time token atomically; no trigger or security check is bypassed.
 INSERT INTO auth.users (id, email, raw_user_meta_data)
 VALUES
-  ('10000000-0000-4000-8000-000000000001', 'ci-partner@example.test', '{}'::jsonb),
-  ('10000000-0000-4000-8000-000000000002', 'ci-payer@example.test', '{}'::jsonb);
+  ('10000000-0000-4000-8000-000000000001', 'ci-partner@example.test',
+   jsonb_build_object('full_name', 'CI Partner', 'stp_consent_intent', 'ci-payment-partner-consent-token-v1')),
+  ('10000000-0000-4000-8000-000000000002', 'ci-payer@example.test',
+   jsonb_build_object('full_name', 'CI Payer', 'stp_consent_intent', 'ci-payment-payer-consent-token-v1'));
 
 DO $$
 DECLARE
