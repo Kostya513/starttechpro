@@ -76,6 +76,23 @@ export default function RegisterPage() {
     router.refresh()
   }
 
+  if (process.env.NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION !== "true") {
+    return (
+      <main className="min-h-screen flex items-center justify-center px-6">
+        <div className="glass max-w-lg rounded-xl p-8 text-center neon-border">
+          <h1 className="mb-3 text-2xl font-bold text-white">Регистрация временно закрыта</h1>
+          <p className="mb-6 text-sm leading-relaxed text-gray-400">
+            Мы завершаем настройку договорных документов и пользовательского кабинета.
+            Чтобы обсудить проект, свяжитесь с командой StartTechPro.
+          </p>
+          <Link href="/contacts" className="inline-flex rounded-full bg-gradient-to-r from-violet-600 to-cyan-600 px-7 py-3 text-sm font-semibold text-white">
+            Связаться с нами
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center px-6">
       <div className="w-full max-w-md">
