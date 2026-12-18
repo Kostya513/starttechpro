@@ -243,8 +243,8 @@ export const SUBSCRIPTION_PLANS: PricingPlan[] = [
   {
     id: "starter",
     name: "Starter",
-    monthlyPrice: 9900,
-    annualPrice: 99000, // 8 250 ₽/мес при годовой оплате
+    monthlyPrice: 990000,
+    annualPrice: 9900000, // 8 250 ₽/мес при годовой оплате
     features: [
       "1 активный проект",
       "Базовые AI-агенты",
@@ -256,8 +256,8 @@ export const SUBSCRIPTION_PLANS: PricingPlan[] = [
   {
     id: "pro",
     name: "Pro",
-    monthlyPrice: 29900,
-    annualPrice: 299000, // 24 917 ₽/мес при годовой оплате
+    monthlyPrice: 2990000,
+    annualPrice: 29900000, // 24 917 ₽/мес при годовой оплате
     features: [
       "5 активных проектов",
       "Все AI-агенты",
@@ -272,8 +272,8 @@ export const SUBSCRIPTION_PLANS: PricingPlan[] = [
   {
     id: "enterprise",
     name: "Enterprise",
-    monthlyPrice: 99000,
-    annualPrice: 990000, // 82 500 ₽/мес при годовой оплате
+    monthlyPrice: 9900000,
+    annualPrice: 99000000, // 82 500 ₽/мес при годовой оплате
     features: [
       "Неограниченные проекты",
       "Выделенные AI-агенты",
