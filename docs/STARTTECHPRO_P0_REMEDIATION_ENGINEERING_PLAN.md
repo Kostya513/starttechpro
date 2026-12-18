@@ -1177,3 +1177,21 @@ Implemented:
 **No deployment:** migration 021 has not been applied to any live Supabase instance. No production Auth Principal, wallet, ledger, payment, refund, project or consent record has been modified.
 
 **Remaining acceptance gates:** final CI green; inspect final branch diff and source branch immutability; verify that route-level user mutation guards and RLS policies are represented by tests. Admin review, access revocation, final closure, erasure and WP-13B remain out of scope.
+
+
+### WP-13A — ACCEPTED
+
+**Tested code HEAD:** `5db93a0a8fbfff39aba6bacade64e64da60bb953`  
+**CI:** [Run #50395730167 — successful](https://github.com/Kostya513/starttechpro/actions/runs/50395730167)
+
+Acceptance evidence:
+- Migrations 001–021 applied successfully to disposable PostgreSQL.
+- Existing audit RPC, analytics/version trust boundary and consent evidence tests passed.
+- WP-13A SQL tests passed: Auth lifecycle initialization, registration trigger compatibility, confirmation requirement, idempotent request replay, duplicate-open conflict, self-only withdrawal, read preservation, blocked authenticated inserts/updates, restore after withdrawal, Auth deletion RESTRICT and unchanged wallet/ledger/project/consent evidence.
+- Existing payment/refund lifecycle and concurrent wallet/refund tests passed.
+- Existing atomic project-version and concurrency tests passed.
+- TypeScript, unit tests, lint and production build passed.
+
+**Scope accepted:** repository implementation and CI verification only. Migration 021 is not deployed to live Supabase. No production user or data was changed. No external Auth settings, provider settings, session revocation, final closure, anonymization, legal retention period or purge were activated.
+
+WP-13B remains blocked by the previously documented legal, ownership, retention and live-catalog prerequisites.
