@@ -20,11 +20,6 @@ INSERT INTO public.financial_pricing_policies (
   'ci-only-concurrency-fixture', now()
 );
 
-SELECT * FROM public.record_financial_source_event(
-  'ci_concurrency','usage_recorded','wp15b-concurrency-source-001',
-  NULL,NULL,NULL,NULL,now(),'internal_transaction',1,
-  '{"units":1,"kind":"concurrency-test"}'::jsonb,NULL
-);
 SQL
 
 tmp_one="$(mktemp)"
