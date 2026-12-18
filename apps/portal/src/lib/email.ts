@@ -42,7 +42,7 @@ export async function sendEmail({ to, subject, html }: EmailOptions): Promise<{ 
 
     return { success: true, correlationId }
   } catch (error) {
-    const errorCode = error instanceof Error ? error.name : "UNKNOWN"
+    const errorCode = error instanceof Error && /^[A-Za-z0-9_.-]{1,40}$/.test(error.name) ? error.name : "UNKNOWN"
     console.error("[Email] Delivery request failed", { correlationId, errorCode })
     return { success: false, errorCode, correlationId }
   }
