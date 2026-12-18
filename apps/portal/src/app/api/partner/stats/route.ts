@@ -4,7 +4,7 @@ import { createServerSupabase, createServiceClient } from "@/lib/supabase"
 
 export async function GET() {
   try {
-    if (process.env.NODE_ENV === "production" && process.env.ENABLE_SELF_SERVICE_BILLING !== "true") {
+    if (process.env.NODE_ENV === "production" && (process.env.ENABLE_SELF_SERVICE_BILLING !== "true" || process.env.ENABLE_PARTNER_PROGRAM !== "true")) {
       return NextResponse.json({ error: "Партнёрская программа пока не принимает новых участников." }, { status: 503 })
     }
 
