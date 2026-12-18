@@ -2,7 +2,7 @@
 
 **Версия:** 1.0  
 **Дата:** 18 декабря 2026 г.  
-**Статус:** утверждённая техническая декомпозиция; реализация ещё не начата  
+**Статус:** WP-01 реализован; CI пройден; API route-specific regression test остаётся отдельным пунктом приёмки  
 **Ветка:** `connector/architecture-foundation`  
 **Baseline audited:** `connector/architecture-foundation` после документационной итерации 7  
 **Область текущей итерации:** только инженерный план и критерии приёмки. Production-код, SQL, внешние ресурсы и deployments не изменялись.
@@ -514,3 +514,35 @@ This is a safety shutdown of the legacy mock-provisioning path, not delivery of 
 - No live database, wallet, payment provider, external DNS or hosting resource was accessed.
 
 **WP-01 disposition:** implementation committed; do not mark accepted or release-ready until the package tests, repository typecheck/lint/build, and existing financial regression suite pass on the exact resulting commit.
+
+---
+
+## 11. WP-01 verification result — 18 December 2026
+
+**Verified commit:** `16b39dfbd78b6b4f8792c8dcb793b99dd04c86b8`  
+**GitHub Actions:** [CI run #407](https://github.com/Kostya513/starttechpro/actions/runs/50364061108) — completed, conclusion `success`.
+
+### Exact workflow evidence
+
+| Job / step | Result |
+|---|---|
+| Dependency installation | Passed |
+| TypeScript validation | Passed |
+| Unit tests | Passed |
+| Lint | Passed |
+| Production build | Passed |
+| PostgreSQL bootstrap and migrations | Passed |
+| Payment/refund lifecycle smoke tests | Passed |
+| Concurrent wallet debit, idempotency and refund reservation tests | Passed |
+
+The unit-test log explicitly reports `src/__tests__/provisioner.test.ts` with **10 tests passed**. The orchestrator Vitest invocation reports **3 test files and 23 tests passed**. The package-level regression checks exercised direct `provisionProject()` calls with `NODE_ENV=development` and `ALLOW_MOCK_PROVISIONING=true`, and with `NODE_ENV=production` and the mock flag enabled. Assertions verify no Billing, database-client, domain or hosting adapter calls.
+
+### Acceptance assessment
+
+- **Package-level mock financial isolation:** verified by passing direct-call regression tests.
+- **Repository build/typecheck/lint:** verified by CI.
+- **Existing SQL financial regression suite:** verified by CI against the temporary PostgreSQL 16 service used by the workflow.
+- **Portal route response behavior:** implementation is fail-closed and authenticated, but no dedicated route-level regression test exists at `apps/portal/src/app/api/orchestrator/provision/route.test.ts`. This remains an explicit test-coverage gap.
+- **External runtime / real wallet / payment provider:** not tested and not claimed.
+
+**WP-01 disposition:** package-level safety fix is CI-verified. The work package remains **conditionally accepted** until the authenticated API route behavior is covered by an automated test (401 for unauthenticated requests; 503 with `PROVISIONING_UNAVAILABLE` for authenticated requests) and that test passes. Live provisioning remains disabled.
