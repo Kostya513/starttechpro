@@ -18,7 +18,7 @@ SQL
 
 create_version() {
   local key="$1" title="$2"
-  "${PSQL[@]}" -c "SET ROLE service_role; SELECT id || ':' || version_number FROM public.create_project_version(
+  "${PSQL[@]}" -c "SET ROLE service_role; SELECT id::text || ':' || version_number::text FROM public.create_project_version(
     '$PROJECT_ID', '$key', NULL, 'main', '$title', 'concurrency test',
     'user', NULL, 'draft', '[]'::jsonb, '{}'::jsonb
   )"
