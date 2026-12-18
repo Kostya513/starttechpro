@@ -188,7 +188,7 @@ Still required before this can be considered closed:
 - Confirm receipt/VAT/tax configuration with the merchant's accountant.
 - Run a security review before production.
 
-No runtime or CI test is claimed as passed. GitHub reports no workflow runs/check-runs for the branch commit currently inspected.
+At the time of the initial audit, no runtime or CI test had been confirmed. Subsequent remediation work added CI and passed the current automated checks; this does not establish staging or production readiness.
 
 
 ## 12. Повторная проверка и результаты итерации 2
@@ -278,9 +278,16 @@ No runtime or CI test is claimed as passed. GitHub reports no workflow runs/chec
 
 ### Проверка CI
 
-Первый GitHub Actions запуск выявил конфликт peer dependencies при `npm install`, связанный с неиспользуемым `@langchain/community`. Зависимости LangChain удалены до реализации реального AI adapter. CI необходимо дождаться повторно на актуальном HEAD.
+Первый GitHub Actions запуск выявил конфликт peer dependencies при `npm install`, связанный с неиспользуемым `@langchain/community`. Неиспользуемые LangChain зависимости удалены до реализации реального AI adapter.
 
-Новый build/typecheck/lint ещё не подтверждён. Если workflow не запускается или завершается ошибкой, устранить причину до закрытия PR.
+**Последний подтверждённый CI HEAD `874ac1035ed16ef0aef25ee8147a33e8f5273e57`:**
+- npm install — passed;
+- TypeScript validation — passed;
+- Vitest unit tests — passed;
+- ESLint — passed;
+- production build для web, portal и internal — passed.
+
+В build присутствует non-blocking warning от Supabase SSR dependency (`process.version` в Edge Runtime); сборка завершается успешно. Staging/RLS/payment/runtime проверки не выполнялись.
 
 ### Оставшиеся технические ограничения
 
@@ -292,3 +299,13 @@ No runtime or CI test is claimed as passed. GitHub reports no workflow runs/chec
 
 
 Итерация 3 — дополнительная защита публичной формы: миграция 011 добавляет атомарный rate limit (5 запросов за 10 минут на хешированный IP), а API хранит только HMAC-хеш адреса и отклоняет превышение лимита. Honeypot остаётся дополнительным, но не единственным механизмом защиты.
+
+
+## 14. Итерация 4 — серверные границы и проверка сборки
+
+- Browser Supabase clients вынесены в клиентские модули без `next/headers`; серверные session/service-role клиенты вынесены в отдельные server-only модули для portal и internal.
+- Auth callback переведён на server-only Supabase helper.
+- Прямые authenticated INSERT/UPDATE/DELETE для проектов и финансовых таблиц отозваны; проект создаётся серверным API после проверки сессии.
+- Исправлены несовместимости типов в partner, wallet, analytics и middleware коде, а также добавлены тесты для pure helper функций.
+- Актуальная CI-проверка прошла: install, typecheck, unit tests, lint и production builds.
+- Миграции 008–011 всё ещё требуют отдельного применения и проверки на staging; успешный build не проверяет поведение RLS, SQL-триггеров, RPC и платёжных интеграций.
