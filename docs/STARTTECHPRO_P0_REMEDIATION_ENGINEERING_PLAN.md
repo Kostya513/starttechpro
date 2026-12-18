@@ -479,3 +479,38 @@ The first remediation change must eliminate the mock-to-Billing call path. The s
 Consent, deletion/retention and deprovisioning require more than code changes: they need approved legal/data semantics and explicit external evidence. Until those decisions are resolved, their flows stay disabled.
 
 This plan preserves StartTechPro as one integrated ecosystem. It does not split CONNECTOR into a separate product, does not replace the financial domain, and does not authorize infrastructure migration or production rollout.
+
+---
+
+## 10. WP-01 implementation log — 18 December 2026
+
+**Implementation status:** code change committed; acceptance pending automated execution of the test suite.
+
+### Changes applied
+
+| File | Change |
+|---|---|
+| `packages/orchestrator/src/provisioner.ts` | Removed Billing, domain and hosting adapter dependencies from the provisioning execution path. Added pure `simulateProvisionProject()`. `provisionProject()` now fails closed regardless of environment flags and performs no database, Billing or provider operation. Existing status-read and deprovision exports remain unchanged for separate work packages. |
+| `packages/orchestrator/src/__tests__/provisioner.test.ts` | Added direct package-call regression tests asserting no Billing mutation, database client creation, domain adapter or hosting adapter calls. Added explicit production + mock-flag test and simulation-result assertions. |
+| `apps/portal/src/app/api/orchestrator/provision/route.ts` | Retained authentication and changed the endpoint to return HTTP 503 until real provider adapters and an approved live execution/charging contract exist. No project read or mutation is performed by this endpoint. |
+
+### Security properties established by the code change
+
+1. `ALLOW_MOCK_PROVISIONING=true` cannot enable a provisioning execution path.
+2. The package's `provisionProject()` entry point no longer imports or calls Billing.
+3. The package's provisioning entry point no longer creates a Supabase service client or calls domain/hosting adapters.
+4. The simulation function only derives branch/subdomain/environment metadata and explicitly reports `status: simulated`, `infrastructureCreated: false` and `financialOperationsPerformed: false`.
+5. The API endpoint is authenticated and fail-closed with `PROVISIONING_UNAVAILABLE` / HTTP 503.
+
+### Deliberate scope boundary
+
+This is a safety shutdown of the legacy mock-provisioning path, not delivery of live provisioning. Real provider adapters, charge authorization, idempotent live orchestration, and truthful provider-result verification remain unimplemented and require a separate accepted work package. Existing Billing implementation, wallet RPCs, ledger semantics, and financial records were not changed.
+
+### Validation status
+
+- GitHub branch diff confirms exactly three modified files for WP-01.
+- Regression tests have been added but have **not yet been executed** in this environment.
+- No GitHub Actions workflow run is currently associated with the WP-01 head commit; CI acceptance is therefore pending.
+- No live database, wallet, payment provider, external DNS or hosting resource was accessed.
+
+**WP-01 disposition:** implementation committed; do not mark accepted or release-ready until the package tests, repository typecheck/lint/build, and existing financial regression suite pass on the exact resulting commit.
