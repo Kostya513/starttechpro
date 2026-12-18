@@ -82,27 +82,23 @@ interface ProvisionStep {
 // Вспомогательные функции
 // ============================================
 
-function generateBranchName(userId: string, projectName: string): string {
-  const safeName = projectName
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "-")
-    .replace(/-+/g, "-")
-    .slice(0, 40)
-  return `user-${userId.slice(0, 8)}-${safeName}`
+function createProjectSlug(projectName: string): string {
+  const normalized = projectName.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+  const slug = normalized.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30)
+  return slug || "project"
 }
 
-function generateSubdomain(projectName: string): string {
-  const safeName = projectName
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "")
-    .replace(/-+/g, "-")
-    .slice(0, 30)
-  return `${safeName}.starttechpro.ru`
+function generateBranchName(userId: string, projectName: string, projectId: string): string {
+  return `user-${userId.slice(0, 8)}-${createProjectSlug(projectName)}-${projectId.slice(0, 8)}`
+}
+
+function generateSubdomain(projectName: string, projectId: string): string {
+  return `${createProjectSlug(projectName)}-${projectId.slice(0, 8)}.starttechpro.ru`
 }
 
 function generateEnvVars(provision: ProvisionRequest): Record<string, string> {
-  const branchName = generateBranchName(provision.userId, provision.projectName)
-  const subdomain = generateSubdomain(provision.projectName)
+  const branchName = generateBranchName(provision.userId, provision.projectName, provision.projectId)
+  const subdomain = generateSubdomain(provision.projectName, provision.projectId)
   const tenantId = `tenant_${provision.userId.slice(0, 8)}_${provision.projectId.slice(0, 8)}`
 
   return {
@@ -181,10 +177,19 @@ async function rollbackStep(step: number, provision: ProvisionRequest): Promise<
 // ============================================
 
 export async function provisionProject(provision: ProvisionRequest): Promise<ProvisionResult> {
-  const branchName = generateBranchName(provision.userId, provision.projectName)
-  const subdomain = generateSubdomain(provision.projectName)
+  const branchName = generateBranchName(provision.userId, provision.projectName, provision.projectId)
+  const subdomain = generateSubdomain(provision.projectName, provision.projectId)
   const envVars = generateEnvVars(provision)
   const tenantId = `tenant_${provision.userId.slice(0, 8)}_${provision.projectId.slice(0, 8)}`
+
+  // The current domain and hosting adapters are mocks. Never charge a customer
+  // or report a successful deployment while running in production.
+  if (process.env.NODE_ENV === "production") {
+    const error = "Автоматическое развёртывание временно недоступно: реальные интеграции DNS и хостинга ещё не подключены. Списание средств не выполнялось."
+    logger.error("Provisioner", "production-disabled", error)
+    await updateProjectStatus(provision.projectId, "failed")
+    return { success: false, branchName, subdomain, envVars, error, failedStep: 0 }
+  }
 
   const steps: ProvisionStep[] = [
     { step: 0, name: "Проверка и списание баланса", status: "pending", startedAt: "" },
