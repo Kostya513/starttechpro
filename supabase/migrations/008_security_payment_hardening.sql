@@ -4,32 +4,34 @@
 -- Users must never be able to mutate wallet balances or administrative lock flags.
 DROP POLICY IF EXISTS "Users update own wallet" ON public.user_wallets;
 
--- Consent evidence is populated by the auth.users trigger, not a browser service-role client.
+-- Consent evidence and document versions are populated by the auth.users trigger,
+-- not by a browser service-role client or a client-supplied timestamp.
+ALTER TABLE public.profiles
+  ADD COLUMN IF NOT EXISTS accepted_offer_version text,
+  ADD COLUMN IF NOT EXISTS accepted_privacy_version text,
+  ADD COLUMN IF NOT EXISTS accepted_newsletter_version text;
+
 CREATE OR REPLACE FUNCTION public.handle_new_user_profile()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
-DECLARE
-  v_recorded_at timestamptz;
 BEGIN
-  BEGIN
-    v_recorded_at := NULLIF(NEW.raw_user_meta_data ->> 'consent_recorded_at', '')::timestamptz;
-  EXCEPTION WHEN others THEN
-    v_recorded_at := NULL;
-  END;
-
   INSERT INTO public.profiles (
     id, full_name, email, accepted_offer_at, accepted_privacy_at,
-    accepted_newsletter_at, created_at, updated_at
+    accepted_newsletter_at, accepted_offer_version, accepted_privacy_version,
+    accepted_newsletter_version, created_at, updated_at
   ) VALUES (
     NEW.id,
     NEW.raw_user_meta_data ->> 'full_name',
     NEW.email,
-    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_offer' = 'true' THEN COALESCE(v_recorded_at, now()) END,
-    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_privacy' = 'true' THEN COALESCE(v_recorded_at, now()) END,
-    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_newsletter' = 'true' THEN COALESCE(v_recorded_at, now()) END,
+    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_offer' = 'true' THEN now() END,
+    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_privacy' = 'true' THEN now() END,
+    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_newsletter' = 'true' THEN now() END,
+    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_offer' = 'true' THEN NEW.raw_user_meta_data ->> 'consent_version' END,
+    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_privacy' = 'true' THEN NEW.raw_user_meta_data ->> 'consent_version' END,
+    CASE WHEN NEW.raw_user_meta_data ->> 'accepted_newsletter' = 'true' THEN NEW.raw_user_meta_data ->> 'consent_version' END,
     now(), now()
   )
   ON CONFLICT (id) DO UPDATE SET
@@ -38,6 +40,9 @@ BEGIN
     accepted_offer_at = COALESCE(public.profiles.accepted_offer_at, EXCLUDED.accepted_offer_at),
     accepted_privacy_at = COALESCE(public.profiles.accepted_privacy_at, EXCLUDED.accepted_privacy_at),
     accepted_newsletter_at = COALESCE(public.profiles.accepted_newsletter_at, EXCLUDED.accepted_newsletter_at),
+    accepted_offer_version = COALESCE(public.profiles.accepted_offer_version, EXCLUDED.accepted_offer_version),
+    accepted_privacy_version = COALESCE(public.profiles.accepted_privacy_version, EXCLUDED.accepted_privacy_version),
+    accepted_newsletter_version = COALESCE(public.profiles.accepted_newsletter_version, EXCLUDED.accepted_newsletter_version),
     updated_at = now();
 
   RETURN NEW;
