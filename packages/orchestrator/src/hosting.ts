@@ -73,7 +73,7 @@ function getHostingApi(): IHostingApi {
   if (!hostingApiInstance) {
     const env = getCurrentEnvironment()
     if (env === "production") {
-      logger.warn("Hosting", "init", "Production Hosting API не реализован, используется mock")
+      throw new Error("Production Hosting API is not configured. Mock hosting operations are disabled.")
     }
     hostingApiInstance = createMockHostingApi()
   }
