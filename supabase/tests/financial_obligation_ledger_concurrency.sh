@@ -29,7 +29,7 @@ trap cleanup EXIT
 
 query="SELECT * FROM public.record_financial_source_event(
   'ci_concurrency','usage_recorded','wp15b-concurrency-source-001',
-  NULL,NULL,NULL,NULL,now(),'internal_transaction',1,
+  NULL,NULL,NULL,NULL,'2026-12-18T00:00:00Z'::timestamptz,'internal_transaction',1,
   '{\"kind\":\"concurrency-test\",\"units\":1}'::jsonb,NULL
 );"
 
