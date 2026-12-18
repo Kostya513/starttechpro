@@ -3,6 +3,7 @@ import { createServerSupabase, createServiceClient } from "@/lib/supabase-server
 import { sendEmail, emailTemplates } from "@/lib/email"
 import { sendTelegram, telegramTemplates } from "@/lib/telegram"
 import { logSafeError } from "@/lib/safe-log"
+import { checkPrincipalLifecycle } from "@/lib/principal-lifecycle"
 
 /**
  * Send the welcome notification once per account.
@@ -21,6 +22,9 @@ export async function POST() {
     }
 
     const service = createServiceClient()
+    const lifecycle = await checkPrincipalLifecycle(service, user.id)
+    if (!lifecycle.allowed) return NextResponse.json({ error: "Операции аккаунта ограничены", code: lifecycle.code }, { status: lifecycle.status })
+
     const { error: claimError } = await service
       .from("welcome_notification_deliveries")
       .insert({ user_id: user.id, status: "pending" })
