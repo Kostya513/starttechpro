@@ -219,10 +219,10 @@ BEGIN
     RAISE EXCEPTION 'Closure request/idempotency evidence is not unique';
   END IF;
 END;
-$;
+$$;
 
 -- Privileged service-role paths must enforce lifecycle state independently of RLS.
-DO $
+DO $$
 DECLARE
   v_failed boolean := false;
   v_success boolean;
@@ -338,7 +338,7 @@ BEGIN
     RAISE EXCEPTION 'Privileged version operations changed preserved version history';
   END IF;
 END;
-$;
+$$;
 
 -- A different Principal cannot withdraw another user's request.
 SET LOCAL "request.jwt.claim.sub" = '07000000-0000-4000-8000-000000000002';
