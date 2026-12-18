@@ -1,56 +1,56 @@
 import { NextResponse } from "next/server"
+import { createServerSupabase } from "@/lib/supabase"
 import { provisionProject } from "../../../../../../packages/orchestrator/src/provisioner"
 
 /**
- * API оркестратора для провижининга инфраструктуры
- * POST /api/orchestrator/provision
- *
- * Вызывается из /api/projects/create после проверки авторизации
- * Использует service_role key для аутентификации
+ * Authenticated provisioning endpoint.
+ * The caller's identity and project ownership are verified server-side.
  */
 export async function POST(request: Request) {
   try {
-    // Проверяем service_role key (межсервисная аутентификация)
-    const authHeader = request.headers.get("Authorization")
-    if (!authHeader || authHeader !== `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
+    const supabase = await createServerSupabase()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
 
     const body = await request.json()
-    const { userId, projectId, projectName, projectType, planId, customDomain } = body
+    const projectId = typeof body?.projectId === "string" ? body.projectId : ""
+    if (!projectId) return NextResponse.json({ error: "Не указан проект" }, { status: 400 })
 
-    if (!userId || !projectId || !projectName || !projectType) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    const { data: project, error: projectError } = await supabase
+      .from("projects")
+      .select("id, name, type, user_id, status, custom_domain")
+      .eq("id", projectId)
+      .eq("user_id", user.id)
+      .maybeSingle()
+
+    if (projectError || !project) return NextResponse.json({ error: "Проект не найден" }, { status: 404 })
+    if (project.status !== "provisioning") {
+      return NextResponse.json({ error: "Проект не находится в состоянии подготовки" }, { status: 409 })
     }
 
-    // Вызываем Agent-Provisioner
     const result = await provisionProject({
-      userId,
-      projectId,
-      projectName,
-      projectType,
-      planId: planId || "starter",
-      customDomain: customDomain || undefined,
+      userId: user.id,
+      projectId: project.id,
+      projectName: project.name,
+      projectType: project.type,
+      planId: "starter",
+      customDomain: project.custom_domain || undefined,
     })
 
     if (!result.success) {
-      // Проверяем, связана ли ошибка с балансом
       if (result.balanceCheck && !result.balanceCheck.canPublish) {
         return NextResponse.json({
-          error: result.error,
+          error: result.error || "Недостаточно средств",
           insufficientBalance: true,
           balanceCheck: result.balanceCheck,
         }, { status: 402 })
       }
-
-      return NextResponse.json({
-        error: result.error || "Provisioning failed",
-      }, { status: 500 })
+      return NextResponse.json({ error: result.error || "Provisioning failed" }, { status: 500 })
     }
 
     return NextResponse.json(result)
   } catch (error) {
     console.error("[Orchestrator API] Provision error:", error)
-    return NextResponse.json({ error: "Internal error" }, { status: 500 })
+    return NextResponse.json({ error: "Внутренняя ошибка сервера" }, { status: 500 })
   }
 }
