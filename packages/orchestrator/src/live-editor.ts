@@ -68,14 +68,24 @@ const OPERATION_COSTS = {
 async function getNextVersionNumber(projectId: string): Promise<number> {
   try {
     const supabase = createServiceClient()
-    const { data } = await supabase
+    const { data, error } = await supabase
       .rpc("get_next_version_number", { p_project_id: projectId })
-    
-    if (data) return data as number
+
+    if (error) {
+      throw new Error("RPC get_next_version_number returned an error")
+    }
+
+    if (typeof data !== "number" || !Number.isSafeInteger(data) || data < 1) {
+      throw new Error("RPC get_next_version_number returned an invalid version number")
+    }
+
+    return data
   } catch (error) {
-    logger.error("LiveEditor", "version-number", `Ошибка получения номера версии: ${String(error)}`)
+    logger.error("LiveEditor", "version-number", "Не удалось получить корректный номер версии")
+    throw error instanceof Error
+      ? error
+      : new Error("Не удалось получить следующий номер версии")
   }
-  return Date.now()
 }
 
 /**
