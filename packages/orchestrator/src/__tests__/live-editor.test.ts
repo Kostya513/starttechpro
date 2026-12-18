@@ -12,72 +12,68 @@ describe("LiveEditor", () => {
     vi.mocked(createServiceClient).mockReset()
   })
 
-  describe("createCommit version allocation", () => {
+  describe("createCommit atomic version creation", () => {
     const params = {
       projectId: "11111111-1111-4111-8111-111111111111",
       title: "Test version",
-      description: "Version allocation regression",
+      description: "Atomic version creation regression",
       files: [],
       ragContext: { userRequest: "test", aiRationale: "test", relevantHistory: [] },
+      idempotencyKey: "22222222-2222-4222-8222-222222222222",
     }
 
-    it("fails closed when the version RPC returns an error", async () => {
-      const rpc = vi.fn().mockResolvedValue({
-        data: null,
-        error: { message: "permission denied" },
-      })
-      const insert = vi.fn()
-      vi.mocked(createServiceClient).mockReturnValue({
-        rpc,
-        from: vi.fn(() => ({ insert })),
-      } as never)
+    const row = {
+      id: "version-7",
+      project_id: params.projectId,
+      version_number: 7,
+      parent_version_id: null,
+      branch: "main",
+      author: "user",
+      created_at: "2026-12-18T00:00:00.000Z",
+      title: params.title,
+      description: params.description,
+      files: [],
+      rag_context: params.ragContext,
+      status: "draft",
+    }
 
-      await expect(createCommit(params)).rejects.toThrow("RPC get_next_version_number returned an error")
-      expect(rpc).toHaveBeenCalledWith("get_next_version_number", { p_project_id: params.projectId })
-      expect(insert).not.toHaveBeenCalled()
-    })
-
-    it("fails closed when the version RPC returns null or an invalid number", async () => {
-      for (const invalidValue of [null, 0, -1, 1.5, Number.NaN, "2"]) {
-        const rpc = vi.fn().mockResolvedValue({ data: invalidValue, error: null })
-        const insert = vi.fn()
-        vi.mocked(createServiceClient).mockReturnValue({
-          rpc,
-          from: vi.fn(() => ({ insert })),
-        } as never)
-
-        await expect(createCommit(params)).rejects.toThrow("RPC get_next_version_number returned an invalid version number")
-        expect(insert).not.toHaveBeenCalled()
-      }
-    })
-
-    it("uses a valid allocated version number for the insert", async () => {
-      const rpc = vi.fn().mockResolvedValue({ data: 7, error: null })
-      const row = {
-        id: "version-7",
-        project_id: params.projectId,
-        parent_version_id: null,
-        branch: "main",
-        author: "user",
-        created_at: "2026-12-18T00:00:00.000Z",
-        title: params.title,
-        description: params.description,
-        files: [],
-        rag_context: params.ragContext,
-        status: "draft",
-      }
+    it("uses one atomic RPC and passes the stable idempotency key", async () => {
       const single = vi.fn().mockResolvedValue({ data: row, error: null })
-      const select = vi.fn(() => ({ single }))
-      const insert = vi.fn(() => ({ select }))
-      vi.mocked(createServiceClient).mockReturnValue({
-        rpc,
-        from: vi.fn(() => ({ insert })),
-      } as never)
+      const rpc = vi.fn(() => ({ single }))
+      vi.mocked(createServiceClient).mockReturnValue({ rpc } as never)
 
       const result = await createCommit(params)
 
       expect(result.id).toBe("version-7")
-      expect(insert).toHaveBeenCalledWith(expect.objectContaining({ version_number: 7 }))
+      expect(rpc).toHaveBeenCalledTimes(1)
+      expect(rpc).toHaveBeenCalledWith("create_project_version", expect.objectContaining({
+        p_project_id: params.projectId,
+        p_idempotency_key: params.idempotencyKey,
+        p_title: params.title,
+        p_status: "draft",
+      }))
+    })
+
+    it("does not fall back to a separate insert when the atomic RPC fails", async () => {
+      const single = vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "permission denied" },
+      })
+      const rpc = vi.fn(() => ({ single }))
+      const from = vi.fn()
+      vi.mocked(createServiceClient).mockReturnValue({ rpc, from } as never)
+
+      await expect(createCommit(params)).rejects.toThrow("Не удалось атомарно создать версию проекта")
+      expect(rpc).toHaveBeenCalledTimes(1)
+      expect(from).not.toHaveBeenCalled()
+    })
+
+    it("rejects an invalid RPC result", async () => {
+      const single = vi.fn().mockResolvedValue({ data: null, error: null })
+      const rpc = vi.fn(() => ({ single }))
+      vi.mocked(createServiceClient).mockReturnValue({ rpc } as never)
+
+      await expect(createCommit(params)).rejects.toThrow("RPC create_project_version returned an invalid version row")
     })
   })
   const baseCommit: EditCommit = {
