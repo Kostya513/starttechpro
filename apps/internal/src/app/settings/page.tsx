@@ -30,7 +30,7 @@ const sections: Array<{ key: keyof Omit<ConfigStatus, "generatedAt">; title: str
   } },
   { key: "launchFlags", title: "Публичные функции", labels: {
     publicRegistration: "Public registration", publicContactForm: "Contact intake",
-    selfServiceBilling: "Self-service billing",
+    selfServiceBilling: "Self-service billing", partnerProgram: "Partner program",
   } },
 ]
 
