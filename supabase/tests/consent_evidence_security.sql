@@ -158,6 +158,18 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
+    SELECT 1 FROM public.consent_events
+     WHERE principal_id = '05000000-0000-4000-8000-000000000002'
+       AND purpose = 'offer_acceptance'
+       AND policy_version = 'policy-test-1'
+       AND required = true
+       AND event_type = 'accepted'
+       AND document_sha256 = repeat('a', 64)
+  ) THEN
+    RAISE EXCEPTION 'Consent event did not preserve the policy and exact document snapshot';
+  END IF;
+
+  IF NOT EXISTS (
     SELECT 1 FROM public.profiles
      WHERE id = '05000000-0000-4000-8000-000000000002'
        AND accepted_offer_at IS NOT NULL
