@@ -361,7 +361,7 @@ export async function POST(request: Request) {
       provider_status: refund.status,
       ...(refund.receipt_registration ? { receipt_registration_status: refund.receipt_registration } : {}),
       failure_reason: refund.status === "canceled"
-        ? refund.cancellation_details?.reason || "canceled"
+        ? "canceled
         : null,
     }
     if (refund.status === "canceled") refundPatch.status = "canceled"
