@@ -11,7 +11,7 @@ export async function GET() {
     const [profilesResult, walletsResult, projectsResult] = await Promise.all([
       service.from("profiles").select("id, full_name, email, created_at, updated_at").order("created_at", { ascending: false }).limit(500),
       service.from("user_wallets").select("user_id, subscription_tier, is_blocked"),
-      service.from("projects").select("user_id"),
+      service.from("projects").select("user_id").limit(10000),
     ])
 
     const failure = profilesResult.error || walletsResult.error || projectsResult.error
