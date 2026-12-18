@@ -32,6 +32,11 @@ export async function POST(request: Request) {
     if (!code) return NextResponse.json({ error: "Реферальный код не найден" }, { status: 404 })
     if (code.partner_id === user.id) return NextResponse.json({ error: "Нельзя использовать собственный реферальный код" }, { status: 400 })
 
+    const partnerLifecycle = await checkPrincipalLifecycle(serviceClient, code.partner_id)
+    if (!partnerLifecycle.allowed) {
+      return NextResponse.json({ error: "Партнёрский аккаунт временно не принимает новые привязки" }, { status: 403 })
+    }
+
     const { error: insertError } = await serviceClient.from("partner_referrals").insert({
       partner_id: code.partner_id,
       referred_user_id: user.id,
