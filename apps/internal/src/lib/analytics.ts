@@ -137,6 +137,8 @@ export async function getPlatformMetrics(): Promise<AnalyticsMetrics> {
       .select("amount")
       .eq("status", "completed")
       .gte("created_at", dateRange.start)
+      .lte("created_at", dateRange.end)
+      .limit(10000)
 
     const actualRevenue = (completedPayments || []).reduce((sum, payment) => sum + (payment.amount || 0), 0)
 
