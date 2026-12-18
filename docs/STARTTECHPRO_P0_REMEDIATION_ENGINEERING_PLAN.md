@@ -294,6 +294,13 @@ These two values can drift. The API is still the authoritative operation boundar
 - document content hash and exact version are retrievable;
 - no unapproved legal document can be accepted.
 
+**Ecosystem architecture alignment:**
+- WP-05 strengthens the shared Identity & Trust foundation of StartTechPro; it must not introduce a separate registration/account system for CONNECTOR or any other capability.
+- The canonical legal evidence model must be provider-neutral. Supabase Auth is the current adapter and legacy Principal source, not the conceptual owner of legal semantics.
+- Consent/acceptance records must be attributable to a canonical Principal and, when the shared Account model is introduced, support an explicit and validated Account/Organization/Workspace scope without prematurely creating duplicate entities.
+- Registration, authentication verification, legal acceptance and ongoing account lifecycle are distinct events and must not be conflated.
+- This work package is an enabling trust capability for the single full-lifecycle StartTechPro ecosystem; it does not itself certify legal adequacy or make the overall ecosystem production-ready.
+
 ## WP-06 — Account closure, deletion and financial retention
 
 **Priority:** P0 before account closure or Account migration  
