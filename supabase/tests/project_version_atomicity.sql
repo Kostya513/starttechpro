@@ -132,7 +132,7 @@ BEGIN
     RAISE EXCEPTION 'direct insert trigger did not assign the next version: %', v_direct_version_number;
   END IF;
 END;
-$;
+$$;
 RESET ROLE;
 
 DO $$
