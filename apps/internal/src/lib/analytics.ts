@@ -176,7 +176,7 @@ export async function getDailyMetrics(days: number = 30): Promise<DailyMetric[]>
     const supabase = createServiceClient()
     const dateRange = getDateRange(days)
 
-    const { data: snapshots } = await supabase
+    const { data: snapshots, error: snapshotsError } = await supabase
       .from("analytics_snapshots")
       .select("*")
       .gte("date", dateRange.start.split("T")[0])
@@ -193,12 +193,15 @@ export async function getDailyMetrics(days: number = 30): Promise<DailyMetric[]>
       }))
     }
 
-    const { data: events } = await supabase
+    const { data: events, error: eventsError } = await supabase
       .from("analytics_events")
       .select("event_type, created_at")
       .gte("created_at", dateRange.start)
       .lte("created_at", dateRange.end)
       .limit(10000)
+
+    if (eventsError) throw eventsError
+    if (snapshotsError) logError("daily-snapshots-fallback", snapshotsError)
 
     const dailyMap = new Map<string, { pageViews: number; conversions: number }>()
 
@@ -221,7 +224,7 @@ export async function getDailyMetrics(days: number = 30): Promise<DailyMetric[]>
       }))
   } catch (error) {
     logError("daily-metrics", error)
-    return []
+    throw error
   }
 }
 
@@ -233,13 +236,15 @@ export async function getTopPages(days: number = 30): Promise<TopPage[]> {
     const supabase = createServiceClient()
     const dateRange = getDateRange(days)
 
-    const { data: events } = await supabase
+    const { data: events, error: eventsError } = await supabase
       .from("analytics_events")
       .select("metadata")
       .eq("event_type", "page_view")
       .gte("created_at", dateRange.start)
       .lte("created_at", dateRange.end)
       .limit(10000)
+
+    if (eventsError) throw eventsError
 
     const pageMap = new Map<string, number>()
 
@@ -258,7 +263,7 @@ export async function getTopPages(days: number = 30): Promise<TopPage[]> {
       }))
   } catch (error) {
     logError("top-pages", error)
-    return []
+    throw error
   }
 }
 
@@ -278,6 +283,8 @@ export async function getTrafficSources(days: number = 30): Promise<TrafficSourc
       .lte("created_at", dateRange.end)
       .limit(10000)
 
+    if (eventsError) throw eventsError
+
     const sourceMap = new Map<string, number>()
     let total = 0
 
@@ -296,7 +303,7 @@ export async function getTrafficSources(days: number = 30): Promise<TrafficSourc
       }))
   } catch (error) {
     logError("traffic-sources", error)
-    return []
+    throw error
   }
 }
 
