@@ -5,6 +5,9 @@ This checklist is mandatory before deploying the P0 hardening branch.
 ## Required environment configuration
 
 - `ADMIN_EMAILS`: comma-separated list of exact administrator email addresses. The internal app denies access to everyone if this variable is empty. Do not use a broad domain wildcard.
+- `NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION`: keep unset until legal documents and data-processing configuration are approved.
+- `NEXT_PUBLIC_ENABLE_CONTACT_FORM` and `ENABLE_CONTACT_INTAKE`: keep unset until the public data-intake legal basis and storage location are verified.
+- `ENABLE_SELF_SERVICE_BILLING`: keep unset. The current commercial model is project-based and self-service payments are not part of the initial pilot.
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `SUPABASE_SERVICE_ROLE_KEY`: server-only secret. Never prefix it with `NEXT_PUBLIC_`, never use it in a Client Component, and rotate it if it has ever been exposed in a browser bundle.
@@ -17,11 +20,12 @@ This checklist is mandatory before deploying the P0 hardening branch.
 
 Apply `supabase/migrations/008_security_payment_hardening.sql` to the intended Supabase project using the normal migration/release process.
 
-The migration:
-- removes the authenticated user's direct UPDATE policy on `user_wallets`;
+Migrations 008–009:
+- remove the authenticated user's direct UPDATE policy on `user_wallets`;
 - records initial consent facts from signup metadata in the database trigger;
 - prevents authenticated users from editing consent evidence fields;
-- adds a service-role-only atomic payment settlement function.
+- add service-role-only atomic and idempotent wallet debit/credit and payment settlement functions;
+- add stable partner codes and server-side referral attribution on signup.
 
 Do not deploy the application changes without applying this migration first. Back up the database and test the migration against a staging copy before production.
 
@@ -48,3 +52,14 @@ Do not deploy the application changes without applying this migration first. Bac
 - Inspect built browser assets to confirm no service-role key is present.
 - Confirm backups and a tested restore procedure.
 - Do not enable live payment collection until the checks above pass.
+
+
+## Product-scope and legal launch gates
+
+- Keep `NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION`, `NEXT_PUBLIC_ENABLE_CONTACT_FORM`, `ENABLE_CONTACT_INTAKE`, and `ENABLE_SELF_SERVICE_BILLING` unset until the relevant checks are complete.
+- In Supabase Auth settings, disable public signups until the operator identity, privacy policy, consent forms, retention, processor list and data-location review are complete. Hiding the registration page alone does not disable the Supabase Auth signup API.
+- Replace every legal placeholder with the real legal entity, registration details, address, contact details, data-protection contact and bank/payment information. Have the documents reviewed by qualified counsel.
+- Verify the actual Supabase region, backups, logs, email provider, analytics, monitoring, hosting and subprocessors. Do not claim Russian data-localization or 152-FZ compliance until the actual architecture and legal basis have been reviewed.
+- Do not advertise investment returns, equity, White-label licensing, marketplace escrow, AI automation, uptime SLAs or referral commissions as available products. Those modules are paused pending separate product, legal, financial and technical readiness.
+- Do not enable project creation or payments while hosting, DNS and LLM production adapters are mocks or unavailable.
+- The initial pilot should use manual discovery, individually approved scope and estimates, documented acceptance, and manually supervised delivery.
