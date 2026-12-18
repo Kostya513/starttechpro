@@ -260,25 +260,57 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Конфликт идентификатора платежа; требуется сверка поддержки" }, { status: 409 })
     }
 
-    const { error: saveError } = await service
+    // Link only an unlinked pending intent. A webhook may have attached and
+    // settled this payment already; never overwrite its canonical provider state.
+    const { data: linkedIntent, error: saveError } = await service
       .from("payments")
       .update({
         yookassa_id: payment.id,
         confirmation_url: payment.confirmation?.confirmation_url || null,
         provider_status: payment.status,
-        provider_idempotence_key: stableProviderKey,
       })
       .eq("id", intent.id)
+      .eq("status", "pending")
+      .is("yookassa_id", null)
+      .select("id,yookassa_id,status,provider_status,confirmation_url")
+      .maybeSingle()
 
     if (saveError) {
       console.error("[Create payment] Provider payment exists but local linkage failed:", payment.id, saveError)
       return NextResponse.json({ error: "Платёж создан у провайдера, но его связь с намерением не сохранена. Повторите запрос с тем же Idempotency-Key." }, { status: 503 })
     }
 
+    let resolved = linkedIntent
+    if (!resolved) {
+      const { data: currentIntent, error: currentIntentError } = await service
+        .from("payments")
+        .select("id,yookassa_id,status,provider_status,confirmation_url")
+        .eq("id", intent.id)
+        .maybeSingle()
+
+      if (currentIntentError || !currentIntent) {
+        console.error("[Create payment] Could not reload payment after concurrent webhook update:", payment.id, currentIntentError)
+        return NextResponse.json({ error: "Не удалось подтвердить состояние созданного платежа. Повторите запрос с тем же Idempotency-Key." }, { status: 503 })
+      }
+
+      if (currentIntent.yookassa_id !== payment.id) {
+        console.error("[Create payment] Local payment was linked to a different provider payment:", intent.id, currentIntent.yookassa_id, payment.id)
+        return NextResponse.json({ error: "Конфликт идентификатора платежа; требуется сверка поддержки" }, { status: 409 })
+      }
+      resolved = currentIntent
+    }
+
+    if (resolved.status === "failed") {
+      return NextResponse.json({ error: "Платёж отменён. Для новой попытки используйте новый Idempotency-Key." }, { status: 409 })
+    }
+
     return NextResponse.json({
       id: payment.id,
-      status: payment.status,
-      confirmation_url: payment.confirmation?.confirmation_url || intent.confirmation_url || null,
+      status: resolved.status === "completed" ? "succeeded" : "pending",
+      providerStatus: resolved.provider_status || payment.status,
+      confirmation_url: resolved.confirmation_url || payment.confirmation?.confirmation_url || null,
+      ...(resolved.status === "completed" ? { alreadyProcessed: true } : {}),
+      ...(resolved.provider_status === "succeeded" && resolved.status !== "completed" ? { settlementPending: true } : {}),
     })
   } catch (error) {
     console.error("[Create payment] Error:", error)
