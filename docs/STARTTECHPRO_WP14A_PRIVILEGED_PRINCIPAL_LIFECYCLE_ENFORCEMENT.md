@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Stage:** P0 — Identity / Principal Lifecycle  
-**Status:** Implementation in CI verification  
+**Status:** ACCEPTED — implementation and CI verification complete  
 **Implementation branch:** `connector/architecture-foundation`  
 **Migration:** `022_principal_lifecycle_privileged_guards.sql`
 
@@ -30,7 +30,8 @@ The database repeats enforcement under locks:
 - a database trigger rejects project-version UPDATE and DELETE while the owner is not active;
 - an idempotent replay of an already-created version may return the original row without creating new state;
 - new payment-intent INSERTs, partner-code INSERTs and partner-referral INSERTs are checked in database triggers, covering the service-role routes that create these records;
-- payment UPDATEs remain available for provider settlement, while payment Principal ownership is immutable.
+- payment UPDATEs remain available for provider settlement, while payment Principal ownership is immutable;
+- signup referral attribution is optional: if the referrer is closing or changes state concurrently, the referral edge is skipped rather than failing creation of the new Auth Principal.
 
 The lifecycle row lock serializes a new project-version mutation against the closure request's `FOR UPDATE` lock. If version creation acquires the lock first, closure waits until it commits; if closure commits first, the version mutation sees the non-active state and fails.
 
@@ -86,4 +87,17 @@ It does not claim to audit or control workers, cron jobs or services outside the
 
 ## 7. Acceptance record
 
-Acceptance is recorded only after the CI run for the final code HEAD completes successfully. The final acceptance entry must identify the exact tested code HEAD and CI run. Documentation-only commits may follow without changing the tested code.
+<badge>WP-14A ACCEPTED</badge>
+
+**Tested code HEAD:** `d224eaa449139336438f34b9b97e8c50b2c48a60`  
+**CI:** [Run #50399250185 — successful](https://github.com/Kostya513/starttechpro/actions/runs/50399250185)
+
+Acceptance evidence:
+- Migrations 001–022 applied successfully to disposable PostgreSQL.
+- WP-13A and WP-14A account-closure SQL regression tests passed, including privileged project-version INSERT/UPDATE/DELETE, atomic RPC, wallet debit, new payment intent, partner code and partner referral checks.
+- Existing provider updates to a payment during closure remain permitted.
+- Existing audit RPC, RPC trust boundary, consent evidence, payment/refund lifecycle and wallet/refund concurrency tests passed.
+- Atomic project-version idempotency and concurrency tests passed under `service_role` with the narrow lifecycle row-lock helper.
+- TypeScript validation, unit tests, lint and production build passed.
+
+**Scope accepted:** repository implementation and disposable PostgreSQL CI verification only. Migration 022 is not deployed to live Supabase. No external Auth configuration, payment provider settings, production user, wallet, ledger, payment, refund, project or consent record was changed.
