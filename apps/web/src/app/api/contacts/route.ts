@@ -1,40 +1,42 @@
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase"
 
-/**
- * API контактной формы
- * POST /api/contacts — отправка сообщения с сайта
- */
 export async function POST(request: Request) {
   try {
     const body = await request.json()
-    const { name, email, phone, message } = body
+    const name = typeof body?.name === "string" ? body.name.trim() : ""
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : ""
+    const phone = typeof body?.phone === "string" ? body.phone.trim() : ""
+    const message = typeof body?.message === "string" ? body.message.trim() : ""
 
-    if (!name || !email || !message) {
-      return NextResponse.json({ error: "Имя, email и сообщение обязательны" }, { status: 400 })
+    if (!name || name.length > 120 || !email || email.length > 254 || !message || message.length > 5000) {
+      return NextResponse.json({ error: "Проверьте имя, email и сообщение. Допустимая длина сообщения — до 5 000 символов." }, { status: 400 })
     }
+    if (phone.length > 40) return NextResponse.json({ error: "Некорректный телефон" }, { status: 400 })
 
-    // Базовая валидация email
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(email)) {
-      return NextResponse.json({ error: "Некорректный email" }, { status: 400 })
+    if (!emailRegex.test(email)) return NextResponse.json({ error: "Некорректный email" }, { status: 400 })
+    if (body?.acceptedPrivacy !== true) {
+      return NextResponse.json({ error: "Необходимо согласие на обработку данных для ответа на обращение." }, { status: 400 })
     }
 
-    const supabase = createServiceClient()
-
-    const { error } = await supabase
-      .from("contact_requests")
-      .insert({
-        name,
-        email,
-        phone: phone || null,
-        message,
-        source: "website",
-        status: "new",
-      })
+    const service = createServiceClient()
+    const { error } = await service.from("contact_requests").insert({
+      name,
+      email,
+      phone: phone || null,
+      message,
+      source: "website",
+      status: "new",
+      metadata: {
+        privacy_consent: true,
+        privacy_consent_at: new Date().toISOString(),
+        privacy_version: typeof body.privacyVersion === "string" ? body.privacyVersion.slice(0, 32) : "unspecified",
+      },
+    })
 
     if (error) {
-      console.error("[Contacts API] Error:", error)
+      console.error("[Contacts API] Insert error:", error)
       return NextResponse.json({ error: "Ошибка отправки сообщения" }, { status: 500 })
     }
 
