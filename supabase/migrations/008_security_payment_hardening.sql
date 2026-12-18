@@ -309,7 +309,13 @@ BEGIN
     LIMIT 1;
 
     IF FOUND THEN
-      RETURN QUERY SELECT true, v_wallet.balance, v_existing.id, NULL::text;
+      IF v_existing.amount <> p_amount
+         OR v_existing.currency <> p_currency
+         OR v_existing.type <> p_type THEN
+        RETURN QUERY SELECT false, v_wallet.balance, v_existing.id, 'Idempotency key conflicts with a different debit';
+      ELSE
+        RETURN QUERY SELECT true, v_wallet.balance, v_existing.id, NULL::text;
+      END IF;
       RETURN;
     END IF;
     v_metadata := COALESCE(p_metadata, '{}'::jsonb) || jsonb_build_object('idempotency_key', v_idempotency_key);
@@ -396,7 +402,13 @@ BEGIN
   LIMIT 1;
 
   IF FOUND THEN
-    RETURN QUERY SELECT true, v_wallet.balance, v_existing.id, NULL::text;
+    IF v_existing.amount <> p_amount
+       OR v_existing.currency <> p_currency
+       OR v_existing.type <> p_type THEN
+      RETURN QUERY SELECT false, v_wallet.balance, v_existing.id, 'Idempotency key conflicts with a different credit';
+    ELSE
+      RETURN QUERY SELECT true, v_wallet.balance, v_existing.id, NULL::text;
+    END IF;
     RETURN;
   END IF;
 
