@@ -74,6 +74,8 @@ CI workflow находится в `.github/workflows/ci.yml`. Успешный �
 - `YOOKASSA_VAT_CODE`
 - `NEXT_PUBLIC_SITE_URL`
 
+Для локальных тестов mock-провижининга требуется явный флаг `ALLOW_MOCK_PROVISIONING=true`. Никогда не устанавливайте его в production.
+
 Feature flags, которые по умолчанию должны оставаться выключенными:
 - `NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION=true` — показать форму регистрации после юридической проверки. Дополнительно проверьте настройки Supabase Auth: скрытый UI не отключает прямую регистрацию через Auth API.
 - `NEXT_PUBLIC_ENABLE_CONTACT_FORM=true` и server-side `ENABLE_CONTACT_INTAKE=true` — включить сбор обращений только после проверки оператора, правового основания, регионов хранения и обработчиков.
