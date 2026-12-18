@@ -117,7 +117,7 @@ The first accepted closure request should not delete data or immediately revoke 
 - do not rely on Portal middleware because API paths bypass its page-navigation gate;
 - do not rely on RLS alone because service-role clients bypass RLS.
 
-The implementation must inventory every authenticated mutation path and privileged API route. A route that cannot be proven to enforce lifecycle state remains unavailable for Principals in `closure_requested`; fail closed rather than silently bypassing the guard.
+The implementation must inventory every authenticated mutation path and privileged API route. A route that cannot be proven to enforce lifecycle state remains unavailable for Principals in `closure_requested`; fail closed rather than silently bypassing the guard. This guard applies to user-originated operations performed with service-role credentials, not indiscriminately to all service-role activity.
 
 The initial implementation must not disable all Auth sessions globally: this could prevent request review/withdrawal and is not equivalent to a controlled read-only state. Session revocation is a later, separately tested transition to `access_restricted`.
 
@@ -199,7 +199,7 @@ CI:
 ## 10. Acceptance gates and known dependencies
 
 Before implementation:
-- verify full route inventory and all privileged service-role mutation paths;
+- verify full route inventory and all privileged service-role mutation paths, explicitly classifying user-originated, provider-webhook/reconciliation and administrative operations;
 - verify the full RLS table/policy inventory in migrations 001–020;
 - verify the existing audit action enum and resource constraints can represent closure transitions;
 - verify whether a trusted admin/reviewer authorization domain exists; if not, do not implement admin review actions;
@@ -217,3 +217,16 @@ This design preserves the existing Principal and business domains, adds one shar
 - legal retention and erasure.
 
 **Implementation is not yet started.** Next engineering action is the bounded mutation-route/RLS inventory and then WP-13A implementation only if the complete guard coverage can be proven. If any service-role path cannot be guarded safely in this package, split the work and do not claim access restriction is complete.
+
+
+## 12. Route inventory findings added during design
+
+Inspected Portal, Internal and Web API route files in the design baseline. Important examples:
+- User-originated service-role writes: partner claim, partner stats (GET can create a partner code), welcome notification delivery, wallet balance (GET can create a wallet), wallet top-up, payment creation and user-requested refund.
+- Read-only service-role access: investor stats, wallet transaction history, white-label stats.
+- Provider/system-originated financial mutations: YooKassa payment/refund webhook. These must continue processing already-existing obligations during closure; a blanket service-role block is prohibited.
+- Authenticated session/RLS paths: project analytics, project listing/detail, live-editor version reads, support ticket creation/read, and selected project routes.
+- Internal admin APIs use a separate `requireAdmin()` allowlist and service-role access; they require an explicit staff-authorization classification, not the end-user lifecycle guard.
+- Public contact intake is not a Principal operation and must not be blocked by account closure.
+
+The route inventory is a source snapshot, not proof of runtime deployment. Before code, every route must be assigned an explicit operation class and tested. Any service-role route with mixed user/system semantics must be split or guarded at the operation boundary.
