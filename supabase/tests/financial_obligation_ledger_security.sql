@@ -187,16 +187,6 @@ BEGIN
     RAISE EXCEPTION 'Pending settlement reservations allowed over-allocation';
   END IF;
 
-  v_failed := false;
-  BEGIN
-    UPDATE public.financial_source_events SET source_event_type = 'tampered'
-     WHERE id = v_source;
-  EXCEPTION WHEN SQLSTATE '55000' THEN
-    v_failed := true;
-  END;
-  IF NOT v_failed THEN
-    RAISE EXCEPTION 'Immutable source evidence was modified';
-  END IF;
 END;
 $$;
 
@@ -231,6 +221,17 @@ BEGIN
   END;
   IF NOT v_failed THEN
     RAISE EXCEPTION 'Principal with financial evidence was not protected from deletion';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    UPDATE public.financial_source_events SET source_event_type = 'tampered'
+     WHERE source_event_key = 'wp15b-source-001';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Immutable source evidence was modified';
   END IF;
 
   v_failed := false;
