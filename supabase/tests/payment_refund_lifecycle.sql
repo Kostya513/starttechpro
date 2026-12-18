@@ -418,7 +418,7 @@ BEGIN
     RAISE EXCEPTION 'One-shot full refund did not preserve the correct wallet balance';
   END IF;
 END;
-$;
+$$;
 
 -- The authenticated role may read its own wallet but must not mutate balance.
 BEGIN;
