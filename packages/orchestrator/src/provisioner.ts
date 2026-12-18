@@ -257,6 +257,7 @@ export async function provisionProject(provision: ProvisionRequest): Promise<Pro
         projectName: provision.projectName,
         projectType: provision.projectType,
         domainCost: balanceCheck.estimatedCost,
+        idempotencyKey: `project-provisioning:${provision.projectId}`,
       },
     })
 
