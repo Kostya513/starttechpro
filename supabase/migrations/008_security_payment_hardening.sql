@@ -296,11 +296,6 @@ BEGIN
     RETURN;
   END IF;
 
-  IF v_wallet.is_blocked OR v_wallet.read_only_since IS NOT NULL THEN
-    RETURN QUERY SELECT false, v_wallet.balance, NULL::uuid, 'Wallet is restricted';
-    RETURN;
-  END IF;
-
   v_idempotency_key := NULLIF(COALESCE(
     p_metadata ->> 'idempotency_key',
     p_metadata ->> 'idempotencyKey'
@@ -320,6 +315,11 @@ BEGIN
     v_metadata := COALESCE(p_metadata, '{}'::jsonb) || jsonb_build_object('idempotency_key', v_idempotency_key);
   ELSE
     v_metadata := COALESCE(p_metadata, '{}'::jsonb);
+  END IF;
+
+  IF v_wallet.is_blocked OR v_wallet.read_only_since IS NOT NULL THEN
+    RETURN QUERY SELECT false, v_wallet.balance, NULL::uuid, 'Wallet is restricted';
+    RETURN;
   END IF;
 
   IF v_wallet.balance < p_amount THEN
