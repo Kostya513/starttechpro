@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { createServerSupabase } from "@/lib/supabase"
-import { provisionProject } from "../../../../../../packages/orchestrator/src/provisioner"
+import { provisionProject } from "../../../../../../../../../packages/orchestrator/src/provisioner"
 
 /**
  * Authenticated provisioning endpoint.
