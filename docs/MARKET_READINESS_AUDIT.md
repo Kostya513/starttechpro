@@ -343,7 +343,7 @@ These are repository-level changes only. Migrations 012–014 have not been appl
 - CI pins npm 10.0.0 to match the root `packageManager` declaration and installs with `npm ci`, not a floating `npm install`.
 - The committed lockfile was generated with lifecycle scripts disabled; future dependency updates must regenerate and review the lockfile before changing the manifests.
 
-The lockfile generation job uses a repository-scoped Actions token with `contents:write` only for this PR branch. Production dependency scanning and periodic update policy remain release-maintenance tasks.
+The lockfile is committed and CI uses `npm ci`; dependency updates must regenerate and review the lockfile in a trusted development workflow. No privileged pull-request workflow writes to the repository. Production dependency scanning and periodic update policy remain release-maintenance tasks.
 
 
 ## 15. YooKassa refund receipt status
@@ -354,3 +354,13 @@ The lockfile generation job uses a repository-scoped Actions token with `content
 - The local PostgreSQL smoke test verifies the receipt status remains independently auditable after refund settlement.
 
 Source: YooKassa receipt guidance, checked 18.12.2026: https://yookassa.ru/developers/payment-acceptance/receipts/54fz/yoomoney/refunds
+
+
+## 16. Refund debt ledger separation and subscription amount consistency
+
+- Migration 015 adds the dedicated `refund_debt_repayment` transaction type. Provider refund transfers remain recorded as `refund`; future wallet credits that repay a refund shortfall are recorded separately and cannot inflate refund totals.
+- Wallet history API, portal labels and orchestrator transaction types expose the new ledger category.
+- Subscription renewal amounts in the orchestrator now use the same minor-unit values as portal plan definitions (9,900 / 29,900 / 99,000 RUB represented as 990,000 / 2,990,000 / 9,900,000 kopecks).
+- Unit tests assert the canonical minor-unit subscription values. SQL smoke tests assert both the debt-repayment amount and that the original refund ledger remains exactly equal to the provider refund amount.
+
+These changes are repository-level only. Migration 015 is exercised by the PostgreSQL CI smoke test; it has not been applied to a real Supabase staging project. Self-service billing remains disabled by default.
