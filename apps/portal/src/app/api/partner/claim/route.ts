@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase"
 
-/**
- * Claim a referral for the currently authenticated account.
- * The referred user identity is always taken from the Supabase session.
- */
 export async function POST(request: Request) {
   try {
     const authClient = await createServerSupabase()
@@ -18,42 +14,31 @@ export async function POST(request: Request) {
     }
 
     const serviceClient = createServiceClient()
-    const { data: referral, error: refError } = await serviceClient
-      .from("partner_referrals")
+    const { data: code, error: codeError } = await serviceClient
+      .from("partner_codes")
       .select("partner_id, commission_rate")
       .eq("referral_code", referralCode)
-      .eq("status", "active")
+      .eq("is_active", true)
       .maybeSingle()
 
-    if (refError || !referral) {
-      return NextResponse.json({ error: "Реферальный код не найден" }, { status: 404 })
+    if (codeError) {
+      console.error("[Partner Claim API] Code lookup failed:", codeError)
+      return NextResponse.json({ error: "Не удалось проверить реферальный код" }, { status: 500 })
     }
-    if (referral.partner_id === user.id) {
-      return NextResponse.json({ error: "Нельзя использовать собственный реферальный код" }, { status: 400 })
-    }
-
-    const { data: existing, error: existingError } = await serviceClient
-      .from("partner_referrals")
-      .select("id")
-      .eq("referred_user_id", user.id)
-      .maybeSingle()
-
-    if (existingError) return NextResponse.json({ error: "Не удалось проверить реферальную привязку" }, { status: 500 })
-    if (existing) return NextResponse.json({ error: "Пользователь уже привязан к партнёру" }, { status: 409 })
+    if (!code) return NextResponse.json({ error: "Реферальный код не найден" }, { status: 404 })
+    if (code.partner_id === user.id) return NextResponse.json({ error: "Нельзя использовать собственный реферальный код" }, { status: 400 })
 
     const { error: insertError } = await serviceClient.from("partner_referrals").insert({
-      partner_id: referral.partner_id,
+      partner_id: code.partner_id,
       referred_user_id: user.id,
-      commission_rate: referral.commission_rate,
+      commission_rate: code.commission_rate,
       referral_code: referralCode,
       lifetime_earnings: 0,
       status: "active",
     })
 
     if (insertError) {
-      if (insertError.code === "23505") {
-        return NextResponse.json({ error: "Пользователь уже привязан к партнёру" }, { status: 409 })
-      }
+      if (insertError.code === "23505") return NextResponse.json({ error: "Пользователь уже привязан к партнёру" }, { status: 409 })
       console.error("[Partner Claim API] Insert error:", insertError)
       return NextResponse.json({ error: "Не удалось сохранить реферальную привязку" }, { status: 500 })
     }
