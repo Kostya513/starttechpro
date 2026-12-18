@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   formatYooKassaAmount,
+  isFullPaymentRefund,
   isValidPaymentIdempotencyKey,
   parseYooKassaAmount,
 } from "./yookassa-money"
@@ -23,6 +24,14 @@ describe("YooKassa monetary units", () => {
     expect(parseYooKassaAmount("1,00")).toBeNull()
     expect(parseYooKassaAmount("9007199254740992.00")).toBeNull()
     expect(parseYooKassaAmount(null)).toBeNull()
+  })
+
+  it("classifies each refund operation, not cumulative refunds, for fiscal receipt requirements", () => {
+    expect(isFullPaymentRefund(990000, 990000)).toBe(true)
+    expect(isFullPaymentRefund(495000, 990000)).toBe(false)
+    // The final 50% installment completes a cumulative 100% refund, but is still partial itself.
+    expect(isFullPaymentRefund(495000, 990000)).toBe(false)
+    expect(isFullPaymentRefund(0, 990000)).toBe(false)
   })
 
   it("requires a stable, bounded idempotency key", () => {

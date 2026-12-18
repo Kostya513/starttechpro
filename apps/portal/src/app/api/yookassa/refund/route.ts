@@ -4,6 +4,7 @@ import { createServerSupabase, createServiceClient } from "@/lib/supabase-server
 import { PLANS } from "@/lib/plans"
 import {
   formatYooKassaAmount,
+  isFullPaymentRefund,
   isValidPaymentIdempotencyKey,
   parseYooKassaAmount,
 } from "@/lib/yookassa-money"
@@ -274,7 +275,7 @@ export async function POST(request: Request) {
       }
 
       let receipt: Record<string, unknown> | undefined
-      if (intent.metadata?.full_refund !== true) {
+      if (!isFullPaymentRefund(intent.amount, payment.amount)) {
         const vatCode = Number(process.env.YOOKASSA_VAT_CODE)
         if (!Number.isSafeInteger(vatCode) || vatCode <= 0) {
           return NextResponse.json({ error: "Для частичного возврата не настроен налоговый код чека" }, { status: 503 })

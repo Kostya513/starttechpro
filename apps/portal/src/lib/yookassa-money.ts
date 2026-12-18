@@ -30,3 +30,16 @@ export function parseYooKassaAmount(value: unknown): number | null {
 export function isValidPaymentIdempotencyKey(value: unknown): value is string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{16,64}$/.test(value)
 }
+
+/**
+ * A full refund is one operation returning the entire original payment.
+ * The final installment of several partial refunds is still a partial refund
+ * and therefore still requires its own fiscal receipt data.
+ */
+export function isFullPaymentRefund(refundAmountMinorUnits: number, originalAmountMinorUnits: number): boolean {
+  return Number.isSafeInteger(refundAmountMinorUnits) &&
+    Number.isSafeInteger(originalAmountMinorUnits) &&
+    refundAmountMinorUnits > 0 &&
+    originalAmountMinorUnits > 0 &&
+    refundAmountMinorUnits === originalAmountMinorUnits
+}
