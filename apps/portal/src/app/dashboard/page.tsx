@@ -186,12 +186,12 @@ export default function DashboardPage() {
           <div className="glass rounded-xl p-10 neon-border text-center">
             <div className="text-4xl mb-4">🚀</div>
             <div className="text-lg font-semibold text-[#FAFAFA] mb-2">У вас пока нет проектов</div>
-            <p className="text-sm text-[#FAFAFA]/60 mb-6">Создайте первый проект с помощью AI-агентов</p>
+            <p className="text-sm text-[#FAFAFA]/60 mb-6">Опишите задачу — команда подготовит план и индивидуальную оценку</p>
             <Link
               href="/dashboard/new-project"
               className="gradient-neon rounded-lg px-6 py-3 text-sm font-bold text-white neon-border transition-all hover:opacity-90 inline-block"
             >
-              Создать проект
+              Обсудить проект
             </Link>
           </div>
         ) : (
@@ -227,51 +227,24 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* Быстрые действия */}
+        {/* Доступные действия */}
         <div className="mt-10">
-          <h2 className="text-2xl font-bold text-[#FAFAFA] mb-6">Быстрые действия</h2>
-          <div className="grid gap-4 md:grid-cols-4">
-            <Link href="/dashboard/new-project" className="glass rounded-xl p-6 neon-border text-center hover:bg-white/[0.04] transition-all">
-              <div className="text-3xl mb-2">🚀</div>
-              <div className="text-sm font-semibold text-[#FAFAFA]">Новый проект</div>
-              <div className="text-xs text-[#FAFAFA]/70 mt-1">Запустите новый проект с AI-агентами</div>
+          <h2 className="mb-6 text-2xl font-bold text-[#FAFAFA]">Следующие шаги</h2>
+          <div className="grid gap-4 md:grid-cols-3">
+            <Link href="/dashboard/new-project" className="glass rounded-xl p-6 neon-border text-center transition-all hover:bg-white/[0.04]">
+              <div className="mb-2 text-3xl">🧭</div>
+              <div className="text-sm font-semibold text-[#FAFAFA]">Обсудить новый проект</div>
+              <div className="mt-1 text-xs text-[#FAFAFA]/70">Сформировать задачу, объём и план работ</div>
             </Link>
-            <Link href="/dashboard/live-editor" className="glass rounded-xl p-6 neon-border text-center hover:bg-white/[0.04] transition-all">
-              <div className="text-3xl mb-2">✏️</div>
-              <div className="text-sm font-semibold text-[#FAFAFA]">Live Editor</div>
-              <div className="text-xs text-[#FAFAFA]/70 mt-1">Редактируйте проект через чат с AI</div>
+            <Link href="/dashboard/billing" className="glass rounded-xl p-6 neon-border text-center transition-all hover:bg-white/[0.04]">
+              <div className="mb-2 text-3xl">🧾</div>
+              <div className="text-sm font-semibold text-[#FAFAFA]">Финансовая информация</div>
+              <div className="mt-1 text-xs text-[#FAFAFA]/70">Посмотреть баланс и историю операций</div>
             </Link>
-            <Link href="/dashboard/billing" className="glass rounded-xl p-6 neon-border text-center hover:bg-white/[0.04] transition-all">
-              <div className="text-3xl mb-2">💎</div>
-              <div className="text-sm font-semibold text-[#FAFAFA]">Тарифы и оплата</div>
-              <div className="text-xs text-[#FAFAFA]/70 mt-1">Изменить тариф или пополнить баланс</div>
-            </Link>
-            <Link href="/dashboard/partner" className="glass rounded-xl p-6 neon-border text-center hover:bg-white/[0.04] transition-all">
-              <div className="text-3xl mb-2">🤝</div>
-              <div className="text-sm font-semibold text-[#FAFAFA]">Партнёрская программа</div>
-              <div className="text-xs text-[#FAFAFA]/70 mt-1">Привлекайте клиентов и зарабатывайте 20%</div>
-            </Link>
-          </div>
-          <div className="grid gap-4 md:grid-cols-4 mt-4">
-            <Link href="/dashboard/investor" className="glass rounded-xl p-6 neon-border text-center hover:bg-white/[0.04] transition-all">
-              <div className="text-3xl mb-2">📈</div>
-              <div className="text-sm font-semibold text-[#FAFAFA]">Инвестиции</div>
-              <div className="text-xs text-[#FAFAFA]/70 mt-1">Управляйте инвестициями и доходностью</div>
-            </Link>
-            <Link href="/dashboard/white-label" className="glass rounded-xl p-6 neon-border text-center hover:bg-white/[0.04] transition-all">
-              <div className="text-3xl mb-2">🏢</div>
-              <div className="text-sm font-semibold text-[#FAFAFA]">White-Label</div>
-              <div className="text-xs text-[#FAFAFA]/70 mt-1">Запустите платформу под своим брендом</div>
-            </Link>
-            <Link href="/dashboard/support" className="glass rounded-xl p-6 neon-border text-center hover:bg-white/[0.04] transition-all">
-              <div className="text-3xl mb-2">💬</div>
+            <Link href="/dashboard/support" className="glass rounded-xl p-6 neon-border text-center transition-all hover:bg-white/[0.04]">
+              <div className="mb-2 text-3xl">💬</div>
               <div className="text-sm font-semibold text-[#FAFAFA]">Поддержка</div>
-              <div className="text-xs text-[#FAFAFA]/70 mt-1">Связаться с командой</div>
-            </Link>
-            <Link href="/dashboard/notifications" className="glass rounded-xl p-6 neon-border text-center hover:bg-white/[0.04] transition-all">
-              <div className="text-3xl mb-2">🔔</div>
-              <div className="text-sm font-semibold text-[#FAFAFA]">Уведомления</div>
-              <div className="text-xs text-[#FAFAFA]/70 mt-1">Настройка оповещений</div>
+              <div className="mt-1 text-xs text-[#FAFAFA]/70">Задать вопрос команде</div>
             </Link>
           </div>
         </div>
