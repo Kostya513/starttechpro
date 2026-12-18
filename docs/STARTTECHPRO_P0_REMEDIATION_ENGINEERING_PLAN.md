@@ -1195,3 +1195,39 @@ Acceptance evidence:
 **Scope accepted:** repository implementation and CI verification only. Migration 021 is not deployed to live Supabase. No production user or data was changed. No external Auth settings, provider settings, session revocation, final closure, anonymization, legal retention period or purge were activated.
 
 WP-13B remains blocked by the previously documented legal, ownership, retention and live-catalog prerequisites.
+
+
+---
+
+## 26. WP-14A — privileged Principal Lifecycle enforcement
+
+**Design/acceptance document:** `docs/STARTTECHPRO_WP14A_PRIVILEGED_PRINCIPAL_LIFECYCLE_ENFORCEMENT.md`  
+**Migration:** `supabase/migrations/022_principal_lifecycle_privileged_guards.sql`  
+**Tested code HEAD:** `d224eaa449139336438f34b9b97e8c50b2c48a60`  
+**CI:** [Run #50399250185 — successful](https://github.com/Kostya513/starttechpro/actions/runs/50399250185)  
+**Status:** ACCEPTED.
+
+### Implemented
+
+- Added server-side orchestrator guards in `packages/orchestrator/src/principal-lifecycle.ts`. Project ownership is resolved from the canonical `projects.user_id`, not inferred from caller-supplied identity.
+- Integrated lifecycle and ownership checks into Live Editor version creation, rollback, preview, merge and A/B entry points.
+- Reworked the existing version-number trigger to reject direct inserts for non-active Principals; added UPDATE/DELETE guards for project-version history.
+- Recreated `create_project_version` while preserving `SECURITY INVOKER` and its signature. It now obtains a transaction-scoped Principal row lock through the narrowly granted `lock_principal_lifecycle_state(uuid)` definer helper. Existing idempotent replays remain read-only and return the original row.
+- Hardened the existing `deduct_wallet_atomic` path. New debits require an existing active Principal and hold the lifecycle row lock through the transaction. The internal debit implementation is not directly executable by service roles; the public RPC remains service-role-only.
+- Added database INSERT guards for new payment intents, partner codes and partner referrals. Existing payment UPDATEs remain available for provider settlement, and payment ownership cannot be reassigned.
+- Updated partner claim API to reject referrals for a closing partner. Signup remains available if an optional referrer is closing: the referral edge is skipped rather than failing new account registration.
+- Kept YooKassa settlement/refund RPCs and system credit operations separate from new user-initiated debits. No unverified White Label royalty or AI-usage debit bypass was introduced; trusted source-ledger evidence is still required before those obligations can be settled after closure.
+
+### Regression and CI evidence
+
+- SQL regression verifies privileged project-version INSERT/UPDATE/DELETE and atomic version RPC are blocked while closure is pending.
+- SQL regression verifies new privileged wallet debits, payment intents, partner codes and partner referrals are blocked while closure is pending.
+- SQL regression verifies provider updates to an existing payment still succeed and preserves wallet, ledger, project, payment and consent evidence.
+- Existing atomic project-version idempotency and concurrency tests pass with `service_role`.
+- Existing payment/refund lifecycle, wallet/refund concurrency, audit RPC, consent, TypeScript, unit tests, lint and production build all pass.
+
+### Scope and non-deployment
+
+WP-14A is accepted as repository implementation and disposable PostgreSQL CI verification. Migration 022 has not been deployed to live Supabase. No production Auth user, financial record, project, provider, session or account lifecycle state was modified.
+
+**Remaining work:** external worker/cron inventory outside this repository is not proven. Trusted source ledgers for accrued AI usage and White Label royalty, staff authorization review, and destructive closure/retention work remain separate tasks with their existing prerequisites. WP-13B remains blocked.
