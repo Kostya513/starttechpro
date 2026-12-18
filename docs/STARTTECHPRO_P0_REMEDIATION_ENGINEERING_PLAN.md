@@ -1142,3 +1142,17 @@ Legal controller/entity, jurisdiction, retention basis/period by data class, pro
 Full inventory of RLS policies and privileged mutation routes; SQL tests for FK RESTRICT, request idempotency/concurrency, self-only actor binding, withdrawal, denied direct writes, mutation gates and unchanged financial/project/consent evidence; route tests for all service-role paths; complete CI.
 
 **Disposition:** technical design is documented. Implementation is gated on completion of the privileged mutation/RLS inventory and proof that every mutation path can enforce the lifecycle state. No migration or application code has been changed in this design iteration.
+
+
+### WP-13A design refinement — full source route/RLS snapshot
+
+**Inventory/design update:** `b1c7e88310859aac9ca4de222a16ad8b83dbf8e8`.
+
+- Reviewed final RLS and grants in migrations 001–020, including profile column grants, project/version write policies, analytics event insert, support ticket insert and explicit client revokes on payments, wallets, consent, refunds and internal receipts.
+- Reviewed all 25 API route files discovered in the repository tree.
+- Classified user-originated service-role writes (partner claim, partner stats' GET side effect, wallet balance's GET side effect, welcome notification, top-up/payment creation, user refund), read-only service-role routes, provider-originated YooKassa webhook settlement, admin APIs and public contact intake.
+- Critical correction: a blanket service-role deny would break legitimate settlement of existing payments/refunds. Webhook/reconciliation operations must remain explicitly system-originated and narrowly allowlisted, while user-originated service-role operations must be lifecycle-gated.
+- Identified two GET handlers with write side effects (`partner/stats` creates partner code; `wallet/balance` can create wallet). They must be blocked during closure or refactored to read-only semantics; missing wallet should be treated as an integrity error rather than silently created during a read.
+- Portal middleware bypasses all API paths, confirming it cannot be the only gate.
+
+**Implementation status remains not started.** The technical design is now refined with the complete repository route/RLS classification. Next: implement the narrow lifecycle data model, FK RESTRICT barrier, request/withdraw RPC and direct-write gates; then integrate service-role user-route guards while preserving provider settlement and admin authorization. If full coverage cannot be proven, keep the package split and do not claim global access restriction.
