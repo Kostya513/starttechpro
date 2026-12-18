@@ -32,6 +32,11 @@ INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
  ('08000000-0000-4000-8000-000000000002', 'wp15b-two@example.test',
   '{"stp_consent_intent":"wp15b-principal-two-token"}'::jsonb);
 
+INSERT INTO public.projects (id, user_id, name, type)
+VALUES ('08400000-0000-4000-8000-000000000001',
+        '08000000-0000-4000-8000-000000000001',
+        'WP-15B retained source project', 'website');
+
 INSERT INTO public.financial_pricing_policies (
   id, policy_code, version, source_domain, obligation_type, currency,
   effective_from, status, calculation_engine_version, parameters,
@@ -61,7 +66,7 @@ BEGIN
     INTO v_source, v_digest, v_replayed
     FROM public.record_financial_source_event(
       'ci_test','usage_recorded','wp15b-source-001',
-      '08000000-0000-4000-8000-000000000001',NULL,NULL,NULL,now(),
+      '08000000-0000-4000-8000-000000000001','08400000-0000-4000-8000-000000000001',NULL,NULL,now(),
       'internal_transaction',1,'{"units":1,"category":"test"}'::jsonb,NULL
     );
   IF v_source IS NULL OR v_replayed OR length(v_digest) <> 64 THEN
@@ -196,8 +201,11 @@ DO $$
 BEGIN
   IF has_table_privilege('anon','public.financial_obligations','SELECT')
      OR has_table_privilege('authenticated','public.financial_obligations','SELECT')
-     OR has_table_privilege('authenticated','public.financial_obligations','INSERT') THEN
-    RAISE EXCEPTION 'Browser roles have direct Financial Obligation Ledger access';
+     OR has_table_privilege('authenticated','public.financial_obligations','INSERT')
+     OR has_table_privilege('service_role','public.financial_obligations','INSERT')
+     OR has_table_privilege('service_role','public.financial_obligations','UPDATE')
+     OR has_table_privilege('service_role','public.financial_obligations','DELETE') THEN
+    RAISE EXCEPTION 'Direct Financial Obligation Ledger table writes or browser reads are enabled';
   END IF;
   IF has_function_privilege('anon','public.record_financial_source_event(text,text,text,uuid,uuid,text,text,timestamptz,text,integer,jsonb,uuid)','EXECUTE')
      OR has_function_privilege('authenticated','public.create_financial_obligation(text,text,text,text,uuid,text,text,uuid,text,bigint,text,uuid,jsonb,jsonb,text,timestamptz,uuid)','EXECUTE') THEN
@@ -232,6 +240,17 @@ BEGIN
   END;
   IF NOT v_failed THEN
     RAISE EXCEPTION 'Immutable source evidence was modified';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    DELETE FROM public.projects
+     WHERE id = '08400000-0000-4000-8000-000000000001';
+  EXCEPTION WHEN foreign_key_violation THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Project with financial source evidence was not protected from deletion';
   END IF;
 
   v_failed := false;
