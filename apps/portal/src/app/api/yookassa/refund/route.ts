@@ -243,6 +243,39 @@ export async function POST(request: Request) {
         }, { status: 409 })
       }
 
+      let receipt: Record<string, unknown> | undefined
+      if (intent.metadata?.full_refund !== true) {
+        const vatCode = Number(process.env.YOOKASSA_VAT_CODE)
+        if (!Number.isSafeInteger(vatCode) || vatCode <= 0) {
+          return NextResponse.json({ error: "Для частичного возврата не настроен налоговый код чека" }, { status: 503 })
+        }
+
+        const { data: accountData, error: accountError } = await service.auth.admin.getUserById(payment.user_id)
+        const customerEmail = accountData?.user?.email
+        if (accountError || !customerEmail) {
+          console.error("[YooKassa refund] Could not load customer email for partial refund receipt:", accountError)
+          return NextResponse.json({ error: "Для частичного возврата не удалось получить email покупателя для чека" }, { status: 503 })
+        }
+
+        const paymentType = payment.metadata?.payment_type
+        const planId = payment.plan_id as keyof typeof PLANS | null
+        const itemDescription = paymentType === "subscription" && planId && Object.prototype.hasOwnProperty.call(PLANS, planId)
+          ? "Подписка StartTechPro " + PLANS[planId].name
+          : "Пополнение кошелька StartTechPro"
+
+        receipt = {
+          customer: { email: customerEmail },
+          items: [{
+            description: itemDescription,
+            quantity: "1.00",
+            amount: { value: formatYooKassaAmount(intent.amount), currency: intent.currency },
+            vat_code: vatCode,
+            payment_mode: "full_payment",
+            payment_subject: "service",
+          }],
+        }
+      }
+
       const providerResponse = await fetch("https://api.yookassa.ru/v3/refunds", {
         method: "POST",
         headers: {
@@ -278,39 +311,6 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: "Провайдер отклонил возврат, но состояние не сохранено" }, { status: 503 })
         }
         return NextResponse.json({ error: "Провайдер отклонил возврат" }, { status: 502 })
-      }
-
-      let receipt: Record<string, unknown> | undefined
-      if (intent.metadata?.full_refund !== true) {
-        const vatCode = Number(process.env.YOOKASSA_VAT_CODE)
-        if (!Number.isSafeInteger(vatCode) || vatCode <= 0) {
-          return NextResponse.json({ error: "Для частичного возврата не настроен налоговый код чека" }, { status: 503 })
-        }
-
-        const { data: accountData, error: accountError } = await service.auth.admin.getUserById(payment.user_id)
-        const customerEmail = accountData?.user?.email
-        if (accountError || !customerEmail) {
-          console.error("[YooKassa refund] Could not load customer email for partial refund receipt:", accountError)
-          return NextResponse.json({ error: "Для частичного возврата не удалось получить email покупателя для чека" }, { status: 503 })
-        }
-
-        const paymentType = payment.metadata?.payment_type
-        const planId = payment.plan_id as keyof typeof PLANS | null
-        const itemDescription = paymentType === "subscription" && planId && Object.prototype.hasOwnProperty.call(PLANS, planId)
-          ? "Подписка StartTechPro " + PLANS[planId].name
-          : "Пополнение кошелька StartTechPro"
-
-        receipt = {
-          customer: { email: customerEmail },
-          items: [{
-            description: itemDescription,
-            quantity: "1.00",
-            amount: { value: formatYooKassaAmount(intent.amount), currency: intent.currency },
-            vat_code: vatCode,
-            payment_mode: "full_payment",
-            payment_subject: "service",
-          }],
-        }
       }
 
       refund = await providerResponse.json() as ProviderRefund
