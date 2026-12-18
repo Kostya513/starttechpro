@@ -204,4 +204,7 @@ Local Agent и Computer Use являются обязательной часть
 - MTS-03: Computer Use, Local Agent и OS Adapters.
 - MTS-04: Devices, Integrations, Automation, Workspace и Memory.
 - MTS-05: UI/UX, Security, Testing, Operations и Acceptance.
-- ADR-001: архитектурные решения и запреты на преждевременные интеграции.
+- ADR-001: базовые архитектурные решения и запреты на преждевременные интеграции.
+- ADR-002: StartTechPro как единая экосистема; CONNECTOR как внутренняя capability; гибридный первый срез с Computer Use.
+- CONNECTOR_CANONICAL_DOMAIN_MODEL.md: согласованная модель Principal/Personal Account/Organization Account/Workspace и runtime contracts.
+- CONNECTOR_HYBRID_VERTICAL_SLICE_IMPLEMENTATION_BLUEPRINT.md: sequence, module boundaries, security gates, file-level implementation map и test matrix.
