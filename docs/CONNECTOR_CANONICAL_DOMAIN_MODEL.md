@@ -2,12 +2,12 @@
 
 Версия: 0.1  
 Дата: 18.12.2026  
-Статус: архитектурное предложение для review; не является утверждённой схемой БД  
+Статус: архитектурная модель; D-01 и D-02 согласованы, физическая схема БД требует отдельного технического review  
 Ветка: `connector/architecture-foundation`
 
 ## 1. Цель модели
 
-Создать единый доменный язык и контракты CONNECTOR, встроенные в StartTechPro, без дублирования текущих Project, Billing, Identity и Admin domains.
+Определить единый доменный язык и contracts StartTechPro, внутри которых CONNECTOR реализуется как функциональная capability экосистемы, без дублирования текущих Project, Billing, Identity, Workspace и Admin domains.
 
 Принципы:
 1. Один source of truth на каждый aggregate.
@@ -30,12 +30,13 @@
 
 Текущая база использует `auth.users.id` и `user_id` на большинстве ресурсов. Предлагаемое безопасное развитие:
 - `auth.users.id` остаётся legacy Principal ID;
-- в первой поставке каждому текущему пользователю соответствует один Personal Account;
-- допускается несколько Memberships и будущие Organization Accounts;
-- новые CONNECTOR ресурсы получают account/workspace scope;
-- существующие ресурсы переводятся через explicit mapping/backfill, не через массовую замену `user_id`.
+- каждому существующему пользователю соответствует один Personal Account;
+- модель с первого дня поддерживает Organization Accounts, несколько Memberships и совместные Workspaces; это не означает обязательного включения организационного UI в первый релиз;
+- Workspace является общей capability StartTechPro и не создаётся как отдельная CONNECTOR сущность/продукт;
+- новые ресурсы получают корректный Account/Workspace scope;
+- существующие ресурсы связываются через explicit mapping/backfill, не через массовую замену `user_id`.
 
-**Decision D-01 (нужен review):** Personal Account по умолчанию с архитектурной поддержкой Organization Accounts — рекомендуемый вариант. Он сохраняет текущий индивидуальный продукт и не блокирует командные workspace в будущем. В первой версии UI можно оставить personal-only.
+**Decision D-01 — СОГЛАСОВАНО:** каждому существующему пользователю соответствует Personal Account; архитектура сразу поддерживает Organization Accounts, multi-membership и совместные Workspaces. `auth.users.id` остаётся legacy Principal ID. Это логическая модель владения, а не разрешение на немедленную миграцию БД.
 
 ## 3. Aggregate ownership
 
@@ -243,7 +244,7 @@ No stack traces, credentials, raw provider responses or sensitive prompt context
 - Device command: unique command ID, expiry, sequence, device audience and signed payload.
 - External integration call: adapter idempotency where supported; otherwise reconciliation before retry.
 
-## 8. Data model — logical tables (proposal only)
+## 8. Data model — logical tables (proposal only; физические миграции не утверждены)
 
 ### Identity and scope
 - `connector_accounts`
