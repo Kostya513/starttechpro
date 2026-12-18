@@ -99,7 +99,7 @@ RETURNS text
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
-AS $
+AS $$
 DECLARE
   v_state text;
 BEGIN
@@ -109,7 +109,7 @@ BEGIN
    FOR SHARE;
   RETURN v_state;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION public.lock_principal_lifecycle_state(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
