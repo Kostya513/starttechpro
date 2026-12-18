@@ -261,6 +261,9 @@ DECLARE
   v_wallet public.user_wallets%ROWTYPE;
   v_new_balance integer;
   v_transaction_id uuid;
+  v_existing public.wallet_transactions%ROWTYPE;
+  v_idempotency_key text;
+  v_metadata jsonb;
 BEGIN
   IF p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0 OR p_currency <> 'RUB' THEN
     RETURN QUERY SELECT false, 0, NULL::uuid, 'Invalid debit parameters';
@@ -282,6 +285,27 @@ BEGIN
     RETURN;
   END IF;
 
+  v_idempotency_key := NULLIF(COALESCE(
+    p_metadata ->> 'idempotency_key',
+    p_metadata ->> 'idempotencyKey'
+  ), '');
+
+  IF v_idempotency_key IS NOT NULL THEN
+    SELECT * INTO v_existing
+    FROM public.wallet_transactions
+    WHERE user_id = p_user_id
+      AND COALESCE(metadata ->> 'idempotency_key', metadata ->> 'idempotencyKey') = v_idempotency_key
+    LIMIT 1;
+
+    IF FOUND THEN
+      RETURN QUERY SELECT true, v_wallet.balance, v_existing.id, NULL::text;
+      RETURN;
+    END IF;
+    v_metadata := COALESCE(p_metadata, '{}'::jsonb) || jsonb_build_object('idempotency_key', v_idempotency_key);
+  ELSE
+    v_metadata := COALESCE(p_metadata, '{}'::jsonb);
+  END IF;
+
   IF v_wallet.balance < p_amount THEN
     RETURN QUERY SELECT false, v_wallet.balance, NULL::uuid, 'Insufficient balance';
     RETURN;
@@ -301,7 +325,7 @@ BEGIN
     user_id, type, amount, currency, balance_after, description, metadata
   ) VALUES (
     p_user_id, p_type, p_amount, p_currency, v_new_balance,
-    p_description, COALESCE(p_metadata, '{}'::jsonb)
+    p_description, v_metadata
   ) RETURNING id INTO v_transaction_id;
 
   RETURN QUERY SELECT true, v_new_balance, v_transaction_id, NULL::text;
