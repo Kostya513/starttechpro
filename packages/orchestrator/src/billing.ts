@@ -17,6 +17,7 @@
 import { createServiceClient } from "./supabase"
 import { logger } from "./logger"
 import { cache, CacheKeys } from "./cache"
+import { randomUUID } from "crypto"
 
 // ============================================
 // Типы данных
@@ -183,80 +184,47 @@ export async function deductFromWallet(
   error?: string
 }> {
   try {
-    const supabase = createServiceClient()
-
-    const { data: wallet, error: walletError } = await supabase
-      .from("user_wallets")
-      .select("balance")
-      .eq("user_id", event.userId)
-      .single()
-
-    if (walletError || !wallet) {
-      logger.error("Billing", "deduct", "Кошелёк не найден", {
-        userId: event.userId.slice(0, 8),
-      })
-      return { success: false, newBalance: 0, error: "Кошелёк не найден" }
+    if (!Number.isSafeInteger(event.amount) || event.amount <= 0 || event.currency !== "RUB") {
+      return { success: false, newBalance: 0, error: "Некорректные параметры списания" }
     }
 
-    if (wallet.balance < event.amount) {
-      logger.warn("Billing", "deduct-insufficient", `Недостаточно средств`, {
+    const supabase = createServiceClient()
+    const { data, error } = await supabase.rpc("deduct_wallet_atomic", {
+      p_user_id: event.userId,
+      p_amount: event.amount,
+      p_currency: event.currency,
+      p_type: event.type,
+      p_description: event.description,
+      p_metadata: event.metadata || {},
+    })
+
+    if (error) {
+      logger.error("Billing", "deduct-rpc", `Ошибка атомарного списания: ${error.message}`, {
         userId: event.userId.slice(0, 8),
-        required: event.amount,
-        balance: wallet.balance,
       })
+      return { success: false, newBalance: 0, error: "Не удалось выполнить списание" }
+    }
+
+    const result = Array.isArray(data) ? data[0] : data
+    if (!result?.success) {
       return {
         success: false,
-        newBalance: wallet.balance,
-        error: `Недостаточно средств. Требуется: ${event.amount} коп., доступно: ${wallet.balance} коп.`,
+        newBalance: result?.new_balance ?? 0,
+        error: result?.error_message || "Списание отклонено",
       }
     }
 
-    const newBalance = wallet.balance - event.amount
-
-    const { error: updateError } = await supabase
-      .from("user_wallets")
-      .update({ balance: newBalance, updated_at: new Date().toISOString() })
-      .eq("user_id", event.userId)
-
-    if (updateError) {
-      logger.error("Billing", "deduct-update", `Ошибка обновления баланса: ${updateError.message}`, {
-        userId: event.userId.slice(0, 8),
-      })
-      return { success: false, newBalance: wallet.balance, error: updateError.message }
-    }
-
-    // Инвалидируем кэш кошелька
+    const newBalance = result.new_balance as number
     cache.delete(CacheKeys.wallet(event.userId))
-
-    const { data: transaction, error: txError } = await supabase
-      .from("wallet_transactions")
-      .insert({
-        user_id: event.userId,
-        type: event.type,
-        amount: event.amount,
-        currency: event.currency,
-        balance_after: newBalance,
-        description: event.description,
-        metadata: event.metadata || {},
-      })
-      .select()
-      .single()
-
-    if (txError) {
-      logger.error("Billing", "deduct-tx", `Ошибка записи транзакции: ${txError.message}`, {
-        userId: event.userId.slice(0, 8),
-      })
-    }
 
     if (newBalance < LOW_BALANCE_THRESHOLD && newBalance > 0) {
       await notifyLowBalance(event.userId, newBalance)
     }
-
     if (newBalance === 0) {
-      await blockService(event.userId, "Нулевой баланс")
+      await notifyServiceBlocked(event.userId, "Нулевой баланс")
     }
 
-    logger.info("Billing", "deduct-success", `Списание ${event.amount} коп.`, {
+    logger.info("Billing", "deduct-success", `Атомарное списание ${event.amount} коп. выполнено`, {
       userId: event.userId.slice(0, 8),
       type: event.type,
       newBalance,
@@ -265,7 +233,7 @@ export async function deductFromWallet(
     return {
       success: true,
       newBalance,
-      transactionId: transaction?.id,
+      transactionId: result.transaction_id || undefined,
     }
   } catch (error) {
     logger.error("Billing", "deduct-error", `Ошибка списания: ${String(error)}`, {
@@ -291,81 +259,54 @@ export async function topUpWallet(
   error?: string
 }> {
   try {
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return { success: false, newBalance: 0, error: "Некорректная сумма пополнения" }
+    }
+
     const supabase = createServiceClient()
+    const idempotencyKey = typeof metadata?.idempotencyKey === "string"
+      ? metadata.idempotencyKey
+      : randomUUID()
+    const transactionType: TransactionType = metadata?.type === "partner_commission"
+      ? "partner_commission"
+      : "topup"
 
-    const { data: wallet, error: walletError } = await supabase
-      .from("user_wallets")
-      .select("balance, is_blocked, read_only_since")
-      .eq("user_id", userId)
-      .single()
+    const { data, error } = await supabase.rpc("credit_wallet_atomic", {
+      p_user_id: userId,
+      p_amount: amount,
+      p_currency: "RUB",
+      p_description: description,
+      p_idempotency_key: idempotencyKey,
+      p_metadata: metadata || {},
+      p_type: transactionType,
+    })
 
-    if (walletError || !wallet) {
-      logger.error("Billing", "topup", "Кошелёк не найден", { userId: userId.slice(0, 8) })
-      return { success: false, newBalance: 0, error: "Кошелёк не найден" }
-    }
-
-    const newBalance = wallet.balance + amount
-
-    const updateData: Record<string, unknown> = {
-      balance: newBalance,
-      updated_at: new Date().toISOString(),
-    }
-
-    if (wallet.is_blocked) {
-      updateData.is_blocked = false
-      updateData.blocked_at = null
-      updateData.block_reason = null
-      updateData.read_only_since = null
-    }
-
-    const { error: updateError } = await supabase
-      .from("user_wallets")
-      .update(updateData)
-      .eq("user_id", userId)
-
-    if (updateError) {
-      logger.error("Billing", "topup-update", `Ошибка обновления: ${updateError.message}`, {
+    if (error) {
+      logger.error("Billing", "topup-rpc", `Ошибка атомарного пополнения: ${error.message}`, {
         userId: userId.slice(0, 8),
       })
-      return { success: false, newBalance: wallet.balance, error: updateError.message }
+      return { success: false, newBalance: 0, error: "Не удалось выполнить пополнение" }
     }
 
-    // Инвалидируем кэш кошелька
+    const result = Array.isArray(data) ? data[0] : data
+    if (!result?.success) {
+      return {
+        success: false,
+        newBalance: result?.new_balance ?? 0,
+        error: result?.error_message || "Пополнение отклонено",
+      }
+    }
+
     cache.delete(CacheKeys.wallet(userId))
-
-    const { data: transaction, error: txError } = await supabase
-      .from("wallet_transactions")
-      .insert({
-        user_id: userId,
-        type: "topup",
-        amount: amount,
-        currency: "RUB",
-        balance_after: newBalance,
-        description: description,
-        metadata: metadata || {},
-      })
-      .select()
-      .single()
-
-    if (txError) {
-      logger.error("Billing", "topup-tx", `Ошибка записи транзакции: ${txError.message}`, {
-        userId: userId.slice(0, 8),
-      })
-    }
-
-    if (wallet.is_blocked) {
-      await notifyServiceRestored(userId)
-    }
-
-    logger.info("Billing", "topup-success", `Пополнение ${amount} коп.`, {
+    logger.info("Billing", "topup-success", `Атомарное пополнение ${amount} коп.`, {
       userId: userId.slice(0, 8),
-      newBalance,
+      newBalance: result.new_balance,
     })
 
     return {
       success: true,
-      newBalance,
-      transactionId: transaction?.id,
+      newBalance: result.new_balance,
+      transactionId: result.transaction_id || undefined,
     }
   } catch (error) {
     logger.error("Billing", "topup-error", `Ошибка пополнения: ${String(error)}`, {
@@ -643,13 +584,17 @@ export async function unblockService(userId: string): Promise<boolean> {
 export async function processPartnerCommission(
   partnerId: string,
   referredUserId: string,
-  subscriptionAmount: number
+  subscriptionAmount: number,
+  paymentId?: string
 ): Promise<{
   success: boolean
   commissionAmount: number
   error?: string
 }> {
   try {
+    if (!paymentId) {
+      return { success: false, commissionAmount: 0, error: "Для идемпотентной выплаты требуется ID платежа" }
+    }
     const supabase = createServiceClient()
 
     const { data: referral, error: refError } = await supabase
@@ -674,18 +619,10 @@ export async function processPartnerCommission(
       partnerId,
       commissionAmount,
       `Партнёрская комиссия (20%) за подписку пользователя ${referredUserId.slice(0, 8)}`,
-      { referredUserId, subscriptionAmount, type: "partner_commission" }
+      { referredUserId, subscriptionAmount, type: "partner_commission", idempotencyKey: `partner-commission:${paymentId}` }
     )
 
     if (topupResult.success) {
-      await supabase
-        .from("partner_referrals")
-        .update({
-          lifetime_earnings: referral.lifetime_earnings + commissionAmount,
-        })
-        .eq("partner_id", partnerId)
-        .eq("referred_user_id", referredUserId)
-
       logger.info("Billing", "partner-commission-paid", `Комиссия ${commissionAmount} коп. выплачена`, {
         partnerId: partnerId.slice(0, 8),
         referredUserId: referredUserId.slice(0, 8),
