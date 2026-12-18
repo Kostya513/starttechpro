@@ -1,172 +1,102 @@
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase"
 
-/**
- * Webhook для уведомлений от YooKassa
- * POST /api/yookassa/webhook
- *
- * Обрабатывает:
- * - Оплату подписки (subscription)
- * - Пополнение кошелька (wallet_topup)
- * - Split Payments (комиссия платформы)
- */
 export async function POST(request: Request) {
   try {
-    const body = await request.json()
-    const { event, object } = body
+    const notification = await request.json()
+    const event = notification?.event
+    const paymentId = notification?.object?.id
 
-    // Проверка подписи (в production — validate IP и HMAC)
-    if (!event || !object) {
-      return NextResponse.json({ error: "Invalid payload" }, { status: 400 })
+    if (typeof event !== "string" || typeof paymentId !== "string" || !paymentId) {
+      return NextResponse.json({ error: "Invalid notification" }, { status: 400 })
     }
 
-    const supabase = createServiceClient()
-    const metadata = object.metadata || {}
-    const paymentType = metadata.type // "subscription" | "wallet_topup"
-
-    // Подтверждаем платёж (если требуется)
-    if (event === "payment.waiting_for_capture") {
-      // Автоматически подтверждаем
-      const auth = Buffer.from(
-        `${process.env.YOOKASSA_SHOP_ID}:${process.env.YOOKASSA_SECRET_KEY}`
-      ).toString("base64")
-
-      await fetch(`https://api.yookassa.ru/v3/payments/${object.id}/capture`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Idempotence-Key": `capture_${object.id}`,
-          "Authorization": `Basic ${auth}`,
-        },
-      })
+    if (!["payment.succeeded", "payment.canceled", "payment.waiting_for_capture"].includes(event)) {
+      return NextResponse.json({ ok: true, ignored: true })
     }
 
-    if (event === "payment.succeeded") {
-      const userId = metadata.user_id
-      const amount = object.amount ? Math.round(parseFloat(object.amount.value) * 100) : 0
-
-      if (!userId || amount <= 0) {
-        return NextResponse.json({ error: "Invalid metadata" }, { status: 400 })
-      }
-
-      if (paymentType === "wallet_topup") {
-        // === ПОПОЛНЕНИЕ КОШЕЛЬКА ===
-        const { data: wallet } = await supabase
-          .from("user_wallets")
-          .select("balance, is_blocked")
-          .eq("user_id", userId)
-          .single()
-
-        const newBalance = (wallet?.balance || 0) + amount
-
-        // Обновляем баланс
-        const updateData: Record<string, unknown> = {
-          balance: newBalance,
-          updated_at: new Date().toISOString(),
-        }
-
-        // Если был заблокирован — разблокируем
-        if (wallet?.is_blocked) {
-          updateData.is_blocked = false
-          updateData.blocked_at = null
-          updateData.block_reason = null
-          updateData.read_only_since = null
-        }
-
-        await supabase.from("user_wallets").update(updateData).eq("user_id", userId)
-
-        // Создаём транзакцию
-        await supabase.from("wallet_transactions").insert({
-          user_id: userId,
-          type: "topup",
-          amount: amount,
-          currency: "RUB",
-          balance_after: newBalance,
-          description: `Пополнение кошелька на ${(amount / 100).toLocaleString("ru-RU")} ₽`,
-          metadata: {
-            payment_id: object.id,
-            payment_method: object.payment_method?.type || "card",
-          },
-        })
-
-        console.log(`[Webhook] Wallet topup: ${userId} +${amount} коп. (${(amount / 100).toFixed(2)} ₽)`)
-
-      } else if (paymentType === "subscription") {
-        // === ОПЛАТА ПОДПИСКИ ===
-        const planId = metadata.plan_id
-
-        // Проверяем, есть ли уже подписка
-        const { data: existing } = await supabase
-          .from("subscriptions")
-          .select("*")
-          .eq("user_id", userId)
-          .single()
-
-        const now = new Date()
-        const expiresAt = new Date(now)
-        expiresAt.setMonth(expiresAt.getMonth() + 1)
-
-        if (existing) {
-          await supabase
-            .from("subscriptions")
-            .update({
-              plan_id: planId,
-              status: "active",
-              current_period_start: now.toISOString(),
-              current_period_end: expiresAt.toISOString(),
-              updated_at: now.toISOString(),
-            })
-            .eq("user_id", userId)
-        } else {
-          await supabase
-            .from("subscriptions")
-            .insert({
-              user_id: userId,
-              plan_id: planId,
-              status: "active",
-              current_period_start: now.toISOString(),
-              current_period_end: expiresAt.toISOString(),
-            })
-        }
-
-        // Обновляем тариф в кошельке
-        await supabase
-          .from("user_wallets")
-          .update({
-            subscription_tier: planId,
-            subscription_next_billing_date: expiresAt.toISOString(),
-            updated_at: now.toISOString(),
-          })
-          .eq("user_id", userId)
-
-        // Создаём транзакцию
-        await supabase.from("wallet_transactions").insert({
-          user_id: userId,
-          type: "subscription_deduction",
-          amount: amount,
-          currency: "RUB",
-          balance_after: 0,
-          description: `Оплата подписки ${planId} — ${(amount / 100).toLocaleString("ru-RU")} ₽`,
-          metadata: {
-            payment_id: object.id,
-            plan_id: planId,
-          },
-        })
-
-        console.log(`[Webhook] Subscription activated: ${userId} — ${planId}`)
-      }
-
-      // Отправляем уведомление об успешном платеже
-      // В production: email + telegram
+    const shopId = process.env.YOOKASSA_SHOP_ID
+    const secretKey = process.env.YOOKASSA_SECRET_KEY
+    if (!shopId || !secretKey) {
+      console.error("[YooKassa webhook] Credentials are not configured")
+      return NextResponse.json({ error: "Webhook is not configured" }, { status: 503 })
     }
 
-    if (event === "payment.canceled") {
-      console.log(`[Webhook] Payment canceled: ${object.id}`)
+    // YooKassa notifications are not trusted as payment proof.
+    // Fetch canonical payment state directly from YooKassa over authenticated TLS.
+    const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
+    const providerResponse = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
+      headers: { Authorization: `Basic ${auth}` },
+      cache: "no-store",
+    })
+    if (!providerResponse.ok) {
+      console.error("[YooKassa webhook] Could not verify payment:", paymentId, providerResponse.status)
+      return NextResponse.json({ error: "Payment verification failed" }, { status: 502 })
     }
 
-    return NextResponse.json({ ok: true })
+    const payment = await providerResponse.json()
+    if (payment.id !== paymentId) return NextResponse.json({ error: "Payment ID mismatch" }, { status: 400 })
+
+    const service = createServiceClient()
+    const { data: stored, error: lookupError } = await service
+      .from("payments")
+      .select("user_id, amount, currency, status, plan_id, metadata")
+      .eq("yookassa_id", paymentId)
+      .maybeSingle()
+
+    if (lookupError) {
+      console.error("[YooKassa webhook] Payment lookup failed:", lookupError)
+      return NextResponse.json({ error: "Payment lookup failed" }, { status: 500 })
+    }
+    if (!stored) {
+      console.error("[YooKassa webhook] Unknown payment notification:", paymentId)
+      return NextResponse.json({ error: "Unknown payment" }, { status: 404 })
+    }
+
+    if (payment.status === "canceled") {
+      await service.from("payments").update({ status: "failed" }).eq("yookassa_id", paymentId).eq("status", "pending")
+      return NextResponse.json({ ok: true })
+    }
+
+    if (payment.status !== "succeeded" || payment.paid !== true) {
+      return NextResponse.json({ ok: true, pending: true })
+    }
+
+    const providerAmount = Math.round(Number(payment.amount?.value) * 100)
+    const providerCurrency = payment.amount?.currency
+    const metadata = payment.metadata || {}
+    const paymentType = stored.metadata?.payment_type
+
+    if (
+      !Number.isSafeInteger(providerAmount) ||
+      providerAmount !== stored.amount ||
+      providerCurrency !== stored.currency ||
+      metadata.user_id !== stored.user_id ||
+      metadata.type !== paymentType ||
+      (paymentType === "subscription" && metadata.plan_id !== stored.plan_id)
+    ) {
+      console.error("[YooKassa webhook] Payment data mismatch:", paymentId)
+      return NextResponse.json({ error: "Payment data mismatch" }, { status: 409 })
+    }
+
+    const { data: processed, error: processError } = await service.rpc("process_yookassa_payment", {
+      p_payment_id: paymentId,
+      p_user_id: stored.user_id,
+      p_amount: stored.amount,
+      p_currency: stored.currency,
+      p_payment_type: paymentType,
+      p_plan_id: stored.plan_id,
+      p_payment_method: payment.payment_method?.type || null,
+    })
+
+    if (processError) {
+      console.error("[YooKassa webhook] Atomic processing failed:", processError)
+      return NextResponse.json({ error: "Payment processing failed" }, { status: 500 })
+    }
+
+    return NextResponse.json({ ok: true, processed: processed === true })
   } catch (error) {
-    console.error("Webhook error:", error)
-    return NextResponse.json({ error: "Internal error" }, { status: 500 })
+    console.error("[YooKassa webhook] Error:", error)
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 })
   }
 }
