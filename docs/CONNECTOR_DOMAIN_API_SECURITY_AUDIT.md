@@ -223,4 +223,4 @@
 - Production-код и миграции не изменялись.
 - Внешняя инфраструктура и staging DB не подключались.
 
-Следующий инженерный артефакт: **CONNECTOR_CANONICAL_DOMAIN_MODEL.md** с ERD, aggregate ownership, legacy mapping, lifecycle state machines и API/event schemas. После него — отдельный security/architecture decision review и план первого интегрированного hybrid vertical slice с Local Agent и Computer Use.
+Canonical Domain Model и ADR-002 зафиксировали согласованную модель Personal Account, shared Workspace и первого hybrid vertical slice с Computer Use. Следующий инженерный артефакт: **CONNECTOR_HYBRID_VERTICAL_SLICE_IMPLEMENTATION_BLUEPRINT.md** — точные контракты, sequence, trust boundaries, candidate code touchpoints, CI gates, тестовая матрица и безопасный порядок реализации. Production-код и SQL migrations остаются неизменными до завершения этого плана и его технической приёмки.
