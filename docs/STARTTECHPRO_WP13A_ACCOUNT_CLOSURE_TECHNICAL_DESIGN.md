@@ -329,3 +329,14 @@ The database functions derive the actor from `auth.uid()`. No caller-supplied Pr
 - No Auth session revocation, no final `closed` transition, no deletion/anonymization/purge, no legal retention schedule, no project transfer, no settlement automation and no admin-review UI.
 - No live Supabase deployment or external provider configuration change.
 - The FK barrier is only present in the repository migration until separately deployed and verified.
+
+## 15. WP-13A acceptance
+
+**Status: implementation and CI acceptance complete.**
+
+- Tested code HEAD: `5db93a0a8fbfff39aba6bacade64e64da60bb953`.
+- CI run: [50395730167](https://github.com/Kostya513/starttechpro/actions/runs/50395730167) — success.
+- Database job: migrations 001–021, audit/RPC/consent checks, account-closure security and integrity suite, payment/refund lifecycle, wallet/refund concurrency, project-version atomicity and concurrency — all passed.
+- Application job: TypeScript, unit tests, lint and production build — all passed.
+
+The accepted scope is repository implementation plus disposable PostgreSQL/CI verification. It does not include deployment of migration 021 to a live Supabase project, external Auth configuration, session revocation, legal retention decisions, final closure, erasure or purge.
