@@ -1071,3 +1071,39 @@ CI run #498 completed with conclusion \`success\` on exact HEAD \`c413847853e4cd
 | Production build | Passed |
 
 **WP-12 disposition:** accepted and CI-verified. Not deployed to live Supabase.
+
+
+---
+
+## 24. WP-13 account-closure runtime audit and proposed safe boundary
+
+**Audit document:** `docs/STARTTECHPRO_P0_ACCOUNT_CLOSURE_RUNTIME_AUDIT.md`  
+**Audited source HEAD:** `29e050da1323120aa6e1494d25ad6ba3b47eba96`  
+**Audit commit:** `3b564105c5eb13c6c350699b9c134dd2b0e8300c`  
+**Status:** read-only audit complete; WP-13A design awaits architectural approval.
+
+### Findings
+
+- Reconfirmed destructive Auth-user cascades across wallets, wallet ledger, projects, payments, subscriptions, partner economics, investments, licenses and notification delivery state.
+- Project cascades can also remove project versions, investments, analytics events and analytics snapshots.
+- Refund rows retain `ON DELETE RESTRICT` against payments; this can block some deletions but does not define a safe closure process.
+- Wallet `refund_debt` and ledger repayment evidence make account deletion especially unsafe while obligations remain.
+- Consent events have no Auth FK, but their Principal UUID remains linkable/pseudonymous and needs an approved retention basis.
+- Inspected Portal profile/settings, Internal admin users API and Internal users page: these surfaces provide profile/password/sign-out and read-only user listing, not an account-closure workflow. This is a bounded source inspection, not proof about external Supabase dashboard operations, scripts or live configuration.
+- No live database catalog, provider console, external processor or production data was accessed.
+
+### Proposed WP-13A — non-destructive closure foundation
+
+1. Define one shared StartTechPro Identity/Account closure state machine; CONNECTOR must consume it rather than create a parallel identity system.
+2. Introduce authenticated, confirmed, idempotent closure requests and a durable assessment/decision record only after legal and data-owner decisions are approved.
+3. Separate access disablement from identity erasure and data purge.
+4. Block unsafe closure while payment/refund operations, refund debt, subscriptions, commissions, investments, licenses, support cases or active projects remain unresolved.
+5. Preserve Principal references, legacy `user_id` ownership, all financial evidence, project history and consent evidence.
+6. Add regression tests proving closure request/disablement does not delete or mutate financial, project or legal evidence.
+7. Exclude FK changes, Auth deletion, anonymization and purge from WP-13A.
+
+### Explicit blockers for destructive retention work
+
+Legal controller/entity, jurisdiction, retention basis/period by data class, project transfer/export rules, financial obligation policy, legal holds, processor/backup behavior and a verified live PostgreSQL catalog are still unavailable. No retention periods or legal bases are to be invented.
+
+**WP-13 disposition:** repository audit complete; implementation not started. Keep account deletion, automated closure and destructive purge disabled pending approval. WP-13A is ready for architectural review; WP-13B (retention/purge) remains blocked.
