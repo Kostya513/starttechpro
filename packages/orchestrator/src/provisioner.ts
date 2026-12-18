@@ -184,8 +184,8 @@ export async function provisionProject(provision: ProvisionRequest): Promise<Pro
 
   // The current domain and hosting adapters are mocks. Never charge a customer
   // or report a successful deployment while running in production.
-  if (process.env.NODE_ENV === "production") {
-    const error = "Автоматическое развёртывание временно недоступно: реальные интеграции DNS и хостинга ещё не подключены. Списание средств не выполнялось."
+  if (process.env.NODE_ENV === "production" || process.env.ALLOW_MOCK_PROVISIONING !== "true") {
+    const error = "Автоматическое развёртывание недоступно: реальные интеграции DNS и хостинга ещё не подключены. Для локальных тестов mock-провижининг должен быть включён явно. Списание средств не выполнялось."
     logger.error("Provisioner", "production-disabled", error)
     await updateProjectStatus(provision.projectId, "failed")
     return { success: false, branchName, subdomain, envVars, error, failedStep: 0 }
