@@ -167,6 +167,10 @@ export async function deployPreview(commit: EditCommit, userId: string): Promise
   success: boolean
   error?: string
 }> {
+  if (process.env.NODE_ENV === "production") {
+    return { previewUrl: "", expiresAt: "", success: false, error: "Preview deployment is unavailable until a real hosting adapter is configured." }
+  }
+
   const balanceCheck = await checkBalance(userId, OPERATION_COSTS.preview_deploy)
   
   if (!balanceCheck.sufficient) {
@@ -234,6 +238,10 @@ export async function approveAndMerge(commit: EditCommit, userId: string): Promi
   deploymentId: string
   error?: string
 }> {
+  if (process.env.NODE_ENV === "production") {
+    return { success: false, productionUrl: "", deploymentId: "", error: "Production merge is unavailable until a real Git and deployment adapter is configured." }
+  }
+
   const balanceCheck = await checkBalance(userId, OPERATION_COSTS.production_merge)
   
   if (!balanceCheck.sufficient) {
@@ -299,6 +307,10 @@ export async function rollbackToCommit(projectId: string, commitId: string): Pro
   success: boolean
   rolledBackCommit: EditCommit
 }> {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Rollback is unavailable until a real version-control and deployment adapter is configured.")
+  }
+
   logger.info("LiveEditor", "rollback", `Откат проекта ${projectId.slice(0, 8)} к версии ${commitId.slice(0, 12)}`)
 
   const supabase = createServiceClient()
@@ -432,6 +444,10 @@ export async function createABTest(params: {
   success: boolean
   error?: string
 }> {
+  if (process.env.NODE_ENV === "production") {
+    return { testId: "", previewUrls: {}, success: false, error: "A/B testing is unavailable until real traffic routing and analytics adapters are configured." }
+  }
+
   const balanceCheck = await checkBalance(params.userId, OPERATION_COSTS.ab_test_deploy)
   
   if (!balanceCheck.sufficient) {
@@ -491,7 +507,11 @@ export function getABTestRecommendation(testId: string): {
   metrics: Record<string, { variantA: number; variantB: number }>
 } {
   logger.debug("LiveEditor", "abtest-recommendation", `Запрос рекомендации для A/B теста ${testId}`)
-  
+
+  if (process.env.NODE_ENV === "production") {
+    return { winner: null, confidence: 0, metrics: {} }
+  }
+
   return {
     winner: "variant-b",
     confidence: 95.2,
