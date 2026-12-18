@@ -137,6 +137,8 @@ describe("Provisioner", () => {
       expect(deductFromWallet).not.toHaveBeenCalled()
       expect(createServiceClient).not.toHaveBeenCalled()
     })
+  })
+
   describe("deprovisioning safety", () => {
     it("does not claim deletion or archive a project without provider confirmation", async () => {
       const result = await deprovisionProject(mockProvision.projectId)
@@ -144,7 +146,5 @@ describe("Provisioner", () => {
       expect(result).toBe(false)
       expect(createServiceClient).not.toHaveBeenCalled()
     })
-  })
-
   })
 })
