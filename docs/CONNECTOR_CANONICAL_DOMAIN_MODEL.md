@@ -318,28 +318,29 @@ Legacy adapters:
 - Existing Billing RPC adapter.
 - Existing AdminTask/AgentExecution read adapter.
 
-## 10. Vertical slice 1 — cloud-only, read-only + artifact
+## 10. Vertical slice 1 — integrated hybrid execution + Computer Use
 
 ### User journey
-1. User submits a natural-language request in Portal.
-2. API resolves Principal + Personal Account + Workspace scope.
-3. Core creates durable Task and initial event.
-4. Planner produces a versioned plan.
-5. Policy confirms read-only L1 capability.
-6. Research/data tools retrieve only authorized data.
-7. Result Aggregator creates an Artifact.
-8. Verifier checks artifact presence, schema, completeness and provenance.
-9. Task transitions to succeeded.
-10. Portal renders task timeline and artifact download/view.
+1. User submits a natural-language request through an existing StartTechPro surface (initially Portal); this is not a separate CONNECTOR application.
+2. Existing authenticated identity resolves to Principal + Personal Account + authorized Workspace membership.
+3. Shared StartTechPro application contracts create a durable Task and initial event.
+4. AI/Planner produces a versioned plan with explicit execution targets and permission requirements.
+5. Central Policy confirms read-only L1 and any narrowly scoped L2/L3 grants; local execution additionally requires local policy approval.
+6. Cloud-side authorized read tools retrieve only permitted data.
+7. Orchestrator routes a typed command through the Device Gateway to a paired Local Agent on the selected desktop OS.
+8. Local Agent performs a bounded Computer Use operation using accessibility-first inspection and allowlisted UI/file actions; user-visible consent and session indicator apply.
+9. Local Result Verifier checks the actual postcondition (target application/UI state or file path/content/hash); it does not trust the model's claim of success.
+10. Shared Workspace receives the artifact and provenance/evidence; Task timeline and audit trail record cloud and local events.
+11. Task reaches `succeeded` only after all required verifications pass; existing StartTechPro surface presents result and limitations.
 
-### Explicit non-goals
-- No Computer Use / Local Agent.
-- No external side-effect tools.
-- No payment or wallet mutation.
-- No external Yandex service or cloud resource.
-- No arbitrary shell/browser execution.
-- No autonomous publish/delete/send.
-- No production model provider until provider selection and secret policy are approved.
+### Explicit non-goals for the first slice
+- No payment, wallet, subscription or refund mutation.
+- No new external infrastructure or Yandex resource creation.
+- No arbitrary shell, unrestricted terminal or unrestricted browser control.
+- No autonomous publish/send/delete, destructive overwrite or critical external side effect.
+- No cross-device remote access beyond the explicitly paired and authorized device.
+- No claim of universal OS/app control; first desktop OS is selected after a security/accessibility/packaging spike.
+- No production provider credentials or secrets in task/event/artifact payloads; provider enablement follows separate approval.
 
 ### Acceptance criteria
 - A task persists across server restart.
@@ -355,8 +356,8 @@ Legacy adapters:
 
 | Decision | Recommendation | Why | Required approval |
 |---|---|---|---|
-| D-01 Account model | Personal Account per existing user, schema supports Organization Accounts later | Backward-compatible, supports team growth | Yes |
-| D-02 First vertical slice | Cloud-only, read-only research + verified artifact | Lowest-risk proof of durable Core | Yes |
+| D-01 Account model | Personal Account per existing user; Organization Accounts, multiple memberships and shared Workspaces supported by the model | Backward-compatible without blocking collaboration | No — agreed |
+| D-02 First vertical slice | Integrated hybrid Core + minimal Local Agent/Computer Use on one desktop OS, bounded read/prepare actions and verified artifact | Proves the defining cloud-to-local execution path without opening critical side effects | No — agreed |
 | D-03 Queue/worker | Start with in-process worker only for local tests; production adapter selected after operational review | Avoid premature infrastructure lock-in | Yes |
 | D-04 Artifact persistence | Port abstraction first; choose provider only after storage/infrastructure review | No Yandex resources now | Yes |
 | D-05 Desktop OS | Defer until platform spike | Need capability/security evidence | Yes |
@@ -364,7 +365,7 @@ Legacy adapters:
 ## 12. Definition of ready for implementation
 
 Before first runtime code:
-- D-01 and D-02 approved;
+- D-01 and D-02 are agreed; their detailed schemas/contracts still pass technical review;
 - aggregate ownership and legacy mappings signed off;
 - API/event schemas reviewed;
 - threat model and permissions matrix reviewed;
