@@ -104,7 +104,7 @@ export default function OrchestratorPage() {
               </div>
               <div className="flex gap-3 text-xs text-[#FAFAFA]/60">
                 <span>Задач: {agent.tasks}</span>
-                <span>Точность: {agent.accuracy}%</span>
+                <span>Доля завершённых: {agent.accuracy}%</span>
               </div>
               {agent.totalCost > 0 && (
                 <div className="text-xs text-[#FAFAFA]/40 mt-1">
