@@ -16,7 +16,6 @@
     "@starttechpro/ui": "*",
     "@supabase/supabase-js": "^2.45.0",
     "@supabase/ssr": "^0.5.0",
-    "yookassa": "^1.0.0",
     "nodemailer": "^7.0.3"
   },
   "devDependencies": {
