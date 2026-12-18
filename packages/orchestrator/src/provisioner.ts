@@ -17,9 +17,6 @@
  * - Проект переводится в статус "failed" при неисправимой ошибке
  */
 
-import { checkBeforePublish, deductFromWallet } from "./billing"
-import { registerDomain, configureSubdomainDns, attachCustomDomain } from "./domain"
-import { createHostingProject, deployProject, assignDomainToHosting } from "./hosting"
 import { createServiceClient } from "./supabase"
 import { logger } from "./logger"
 
@@ -119,471 +116,57 @@ export function generateEnvVars(provision: ProvisionRequest): Record<string, str
   }
 }
 
-/**
- * Сохранение статуса проекта в БД
- */
-async function updateProjectStatus(
-  projectId: string,
-  status: string,
-  updates: Record<string, unknown> = {}
-): Promise<void> {
-  try {
-    const supabase = createServiceClient()
-    await supabase
-      .from("projects")
-      .update({
-        status,
-        updated_at: new Date().toISOString(),
-        ...updates,
-      })
-      .eq("id", projectId)
-  } catch (error) {
-    logger.error("Provisioner", "db-update", `Ошибка обновления статуса проекта ${projectId.slice(0, 8)}`, {
-      error: String(error),
-    })
-  }
-}
-
-/**
- * Откат шага провижининга
- */
-async function rollbackStep(step: number, provision: ProvisionRequest): Promise<void> {
-  logger.warn("Provisioner", "rollback", `Откат шага ${step} для проекта ${provision.projectId.slice(0, 8)}`)
-
-  switch (step) {
-    case 8: // Откат кастомного домена
-    case 7: // Откат деплоя
-    case 6: // Откат DNS/SSL
-    case 5: // Откат хостинг-проекта
-      logger.info("Provisioner", "rollback-hosting", `Удаление хостинг-проекта`)
-      break
-    case 4: // Откат домена
-      logger.info("Provisioner", "rollback-domain", `Удаление поддомена`)
-      break
-    case 3: // Откат Supabase RLS
-      logger.info("Provisioner", "rollback-supabase", `Очистка Supabase схемы`)
-      break
-    case 2: // Откат env vars
-      logger.info("Provisioner", "rollback-env", `Очистка переменных окружения`)
-      break
-    case 1: // Откат ветки
-      logger.info("Provisioner", "rollback-branch", `Удаление ветки`)
-      break
-    case 0: // Откат списания — возврат средств
-      logger.info("Provisioner", "rollback-refund", `Возврат средств пользователю`)
-      break
-  }
-}
-
 // ============================================
 // Основная функция провижининга
 // ============================================
 
+/**
+ * A simulation is descriptive only. It never calls Billing, persistence,
+ * domain registrars, hosting providers, or deployment adapters.
+ */
+export interface ProvisionSimulationResult {
+  executionMode: "simulation"
+  status: "simulated"
+  infrastructureCreated: false
+  financialOperationsPerformed: false
+  branchName: string
+  subdomain: string
+  envVars: Record<string, string>
+}
+
+export function simulateProvisionProject(provision: ProvisionRequest): ProvisionSimulationResult {
+  return {
+    executionMode: "simulation",
+    status: "simulated",
+    infrastructureCreated: false,
+    financialOperationsPerformed: false,
+    branchName: generateBranchName(provision.userId, provision.projectName, provision.projectId),
+    subdomain: generateSubdomain(provision.projectName, provision.projectId),
+    envVars: generateEnvVars(provision),
+  }
+}
+
+/**
+ * Live provisioning is deliberately fail-closed until real provider adapters,
+ * an approved charge policy, and an explicit live execution contract exist.
+ *
+ * This package-level guard is independent of API routes and environment flags.
+ */
 export async function provisionProject(provision: ProvisionRequest): Promise<ProvisionResult> {
-  const branchName = generateBranchName(provision.userId, provision.projectName, provision.projectId)
-  const subdomain = generateSubdomain(provision.projectName, provision.projectId)
-  const envVars = generateEnvVars(provision)
-  const tenantId = `tenant_${provision.userId.slice(0, 8)}_${provision.projectId.slice(0, 8)}`
+  const simulation = simulateProvisionProject(provision)
+  const error = "Автоматическое развёртывание недоступно: реальные интеграции провайдеров не подключены. Mock-провижининг отключён. Списание средств, изменения БД и внешние действия не выполнялись."
 
-  // The current domain and hosting adapters are mocks. Never charge a customer
-  // or report a successful deployment while running in production.
-  if (process.env.NODE_ENV === "production" || process.env.ALLOW_MOCK_PROVISIONING !== "true") {
-    const error = "Автоматическое развёртывание недоступно: реальные интеграции DNS и хостинга ещё не подключены. Для локальных тестов mock-провижининг должен быть включён явно. Списание средств не выполнялось."
-    logger.error("Provisioner", "production-disabled", error)
-    await updateProjectStatus(provision.projectId, "failed")
-    return { success: false, branchName, subdomain, envVars, error, failedStep: 0 }
-  }
-
-  const steps: ProvisionStep[] = [
-    { step: 0, name: "Проверка и списание баланса", status: "pending", startedAt: "" },
-    { step: 1, name: "Создание ветки в монорепозитории", status: "pending", startedAt: "" },
-    { step: 2, name: "Генерация .env и secrets", status: "pending", startedAt: "" },
-    { step: 3, name: "Настройка Supabase RLS", status: "pending", startedAt: "" },
-    { step: 4, name: "Регистрация поддомена", status: "pending", startedAt: "" },
-    { step: 5, name: "Создание хостинг-проекта", status: "pending", startedAt: "" },
-    { step: 6, name: "Настройка DNS и SSL", status: "pending", startedAt: "" },
-    { step: 7, name: "Деплой проекта", status: "pending", startedAt: "" },
-    { step: 8, name: "Привязка кастомного домена", status: "pending", startedAt: "" },
-  ]
-
-  const markStep = (stepIndex: number, status: ProvisionStep["status"], error?: string) => {
-    const step = steps[stepIndex]
-    step.status = status
-    if (status === "running") step.startedAt = new Date().toISOString()
-    if (status === "completed" || status === "failed") step.completedAt = new Date().toISOString()
-    if (error) step.error = error
-  }
-
-  logger.info("Provisioner", "start", `Начало провижининга проекта «${provision.projectName}»`, {
-    userId: provision.userId.slice(0, 8),
+  logger.warn("Provisioner", "live-provisioning-disabled", error, {
     projectId: provision.projectId.slice(0, 8),
-    projectType: provision.projectType,
-    planId: provision.planId,
   })
 
-  try {
-    // ============================================
-    // Шаг 0: Проверка баланса и списание
-    // ============================================
-    markStep(0, "running")
-    logger.info("Provisioner", "step-0", "Проверка баланса пользователя")
-
-    const balanceCheck = await checkBeforePublish(provision.userId, provision.projectType)
-
-    if (!balanceCheck.canPublish) {
-      markStep(0, "failed", balanceCheck.message)
-      logger.warn("Provisioner", "balance-failed", `Баланс недостаточен: ${balanceCheck.message}`, {
-        userId: provision.userId.slice(0, 8),
-        balance: balanceCheck.balance,
-        required: balanceCheck.estimatedCost,
-      })
-      await updateProjectStatus(provision.projectId, "failed")
-      return {
-        success: false,
-        branchName,
-        subdomain,
-        envVars,
-        error: balanceCheck.message,
-        failedStep: 0,
-        balanceCheck,
-      }
-    }
-
-    const deduction = await deductFromWallet({
-      userId: provision.userId,
-      type: "infrastructure_purchase",
-      amount: balanceCheck.estimatedCost,
-      currency: "RUB",
-      description: `Публикация проекта «${provision.projectName}»: домен + хостинг`,
-      metadata: {
-        projectId: provision.projectId,
-        projectName: provision.projectName,
-        projectType: provision.projectType,
-        domainCost: balanceCheck.estimatedCost,
-        idempotencyKey: `project-provisioning:${provision.projectId}`,
-      },
-    })
-
-    if (!deduction.success) {
-      markStep(0, "failed", deduction.error)
-      logger.error("Provisioner", "deduction-failed", `Ошибка списания средств: ${deduction.error}`, {
-        userId: provision.userId.slice(0, 8),
-      })
-      await updateProjectStatus(provision.projectId, "failed")
-      return {
-        success: false,
-        branchName,
-        subdomain,
-        envVars,
-        error: deduction.error || "Ошибка списания средств",
-        failedStep: 0,
-        balanceCheck,
-      }
-    }
-
-    markStep(0, "completed")
-    logger.info("Provisioner", "step-0-done", `Списание ${balanceCheck.estimatedCost} коп. выполнено`)
-
-    // ============================================
-    // Шаг 1: Создание ветки в монорепозитории
-    // ============================================
-    markStep(1, "running")
-    logger.info("Provisioner", "step-1", `Создание ветки: ${branchName}`)
-
-    try {
-      // В production: POST /repos/{owner}/{repo}/git/refs
-      markStep(1, "completed")
-    } catch (error) {
-      markStep(1, "failed", String(error))
-      await rollbackStep(0, provision)
-      await updateProjectStatus(provision.projectId, "failed")
-      return { success: false, branchName, subdomain, envVars, error: `Ошибка создания ветки: ${error}`, failedStep: 1, balanceCheck }
-    }
-
-    // ============================================
-    // Шаг 2: Генерация .env и сохранение в secrets
-    // ============================================
-    markStep(2, "running")
-    logger.info("Provisioner", "step-2", `Сгенерированы env vars для tenant: ${tenantId}`, {
-      varsCount: Object.keys(envVars).length,
-    })
-
-    try {
-      // В production: сохранение в Vercel/Cloudflare secrets
-      markStep(2, "completed")
-    } catch (error) {
-      markStep(2, "failed", String(error))
-      await rollbackStep(1, provision)
-      await rollbackStep(0, provision)
-      await updateProjectStatus(provision.projectId, "failed")
-      return { success: false, branchName, subdomain, envVars, error: `Ошибка сохранения env: ${error}`, failedStep: 2, balanceCheck }
-    }
-
-    // ============================================
-    // Шаг 3: Настройка Supabase RLS для tenant
-    // ============================================
-    markStep(3, "running")
-    logger.info("Provisioner", "step-3", `Настройка Supabase RLS для схемы: ${envVars.SUPABASE_TENANT_SCHEMA}`)
-
-    try {
-      // В production: CREATE SCHEMA IF NOT EXISTS tenant_{id}; ALTER DEFAULT PRIVILEGES...
-      markStep(3, "completed")
-    } catch (error) {
-      markStep(3, "failed", String(error))
-      await rollbackStep(2, provision)
-      await rollbackStep(1, provision)
-      await rollbackStep(0, provision)
-      await updateProjectStatus(provision.projectId, "failed")
-      return { success: false, branchName, subdomain, envVars, error: `Ошибка настройки RLS: ${error}`, failedStep: 3, balanceCheck }
-    }
-
-    // ============================================
-    // Шаг 4: Регистрация поддомена (Domain Service)
-    // ============================================
-    markStep(4, "running")
-    logger.info("Provisioner", "step-4", `Регистрация поддомена: ${subdomain}`)
-
-    let domainResult: Awaited<ReturnType<typeof configureSubdomainDns>> | null = null
-
-    try {
-      domainResult = await configureSubdomainDns(
-        subdomain.replace(".starttechpro.ru", ""),
-        `proxy.starttechpro.ru`
-      )
-
-      if (!domainResult.success) {
-        throw new Error(domainResult.error || "Ошибка регистрации домена")
-      }
-
-      markStep(4, "completed")
-    } catch (error) {
-      markStep(4, "failed", String(error))
-      await rollbackStep(3, provision)
-      await rollbackStep(2, provision)
-      await rollbackStep(1, provision)
-      await rollbackStep(0, provision)
-      await updateProjectStatus(provision.projectId, "failed")
-      return {
-        success: false,
-        branchName,
-        subdomain,
-        envVars,
-        error: `Ошибка регистрации домена: ${error}`,
-        failedStep: 4,
-        balanceCheck,
-      }
-    }
-
-    // ============================================
-    // Шаг 5: Создание проекта в Vercel/Cloudflare
-    // ============================================
-    markStep(5, "running")
-    logger.info("Provisioner", "step-5", "Создание хостинг-проекта")
-
-    const hostingResult = await createHostingProject(
-      provision.projectName,
-      tenantId,
-      "nextjs"
-    )
-
-    if (!hostingResult.success) {
-      markStep(5, "failed", hostingResult.error)
-      logger.error("Provisioner", "hosting-failed", `Ошибка создания хостинг-проекта: ${hostingResult.error}`)
-
-      // Откатываем шаги 4→0
-      for (let s = 4; s >= 0; s--) {
-        await rollbackStep(s, provision)
-      }
-      await updateProjectStatus(provision.projectId, "failed")
-
-      return {
-        success: false,
-        branchName,
-        subdomain,
-        envVars,
-        error: hostingResult.error || "Ошибка создания хостинг-проекта",
-        failedStep: 5,
-        balanceCheck,
-        domainResult: domainResult ? {
-          domain: subdomain,
-          dnsRecords: domainResult.records,
-          sslStatus: "pending",
-        } : undefined,
-      }
-    }
-
-    markStep(5, "completed")
-
-    // ============================================
-    // Шаг 6: Настройка DNS и SSL
-    // ============================================
-    markStep(6, "running")
-    logger.info("Provisioner", "step-6", "Настройка DNS и SSL")
-
-    try {
-      await assignDomainToHosting(hostingResult.projectId, subdomain)
-      markStep(6, "completed")
-    } catch (error) {
-      markStep(6, "failed", String(error))
-      for (let s = 5; s >= 0; s--) {
-        await rollbackStep(s, provision)
-      }
-      await updateProjectStatus(provision.projectId, "failed")
-      return {
-        success: false,
-        branchName,
-        subdomain,
-        envVars,
-        error: `Ошибка настройки DNS: ${error}`,
-        failedStep: 6,
-        balanceCheck,
-        domainResult: domainResult ? {
-          domain: subdomain,
-          dnsRecords: domainResult.records,
-          sslStatus: "pending",
-        } : undefined,
-        hostingResult: {
-          projectId: hostingResult.projectId,
-          projectUrl: hostingResult.productionUrl,
-          previewUrl: hostingResult.previewUrl,
-        },
-      }
-    }
-
-    // ============================================
-    // Шаг 7: Деплой проекта
-    // ============================================
-    markStep(7, "running")
-    logger.info("Provisioner", "step-7", "Деплой проекта")
-
-    const deploymentResult = await deployProject(
-      hostingResult.projectId,
-      branchName,
-      envVars,
-      tenantId
-    )
-
-    if (!deploymentResult.success) {
-      markStep(7, "failed", deploymentResult.error)
-      for (let s = 6; s >= 0; s--) {
-        await rollbackStep(s, provision)
-      }
-      await updateProjectStatus(provision.projectId, "failed")
-      return {
-        success: false,
-        branchName,
-        subdomain,
-        envVars,
-        error: deploymentResult.error || "Ошибка деплоя",
-        failedStep: 7,
-        balanceCheck,
-        domainResult: domainResult ? {
-          domain: subdomain,
-          dnsRecords: domainResult.records,
-          sslStatus: "active",
-        } : undefined,
-        hostingResult: {
-          projectId: hostingResult.projectId,
-          projectUrl: hostingResult.productionUrl,
-          previewUrl: hostingResult.previewUrl,
-        },
-      }
-    }
-
-    markStep(7, "completed")
-
-    // ============================================
-    // Шаг 8: Привязка кастомного домена (если указан)
-    // ============================================
-    if (provision.customDomain) {
-      markStep(8, "running")
-      logger.info("Provisioner", "step-8", `Привязка кастомного домена: ${provision.customDomain}`)
-
-      try {
-        const customDomainResult = await attachCustomDomain(
-          provision.customDomain,
-          subdomain
-        )
-
-        if (customDomainResult.success) {
-          await assignDomainToHosting(hostingResult.projectId, provision.customDomain)
-          markStep(8, "completed")
-        } else {
-          markStep(8, "failed", customDomainResult.error)
-          logger.warn("Provisioner", "custom-domain-warning", `Не удалось привязать кастомный домен: ${customDomainResult.error}`)
-          // Не откатываем весь проект — кастомный домен опционален
-        }
-      } catch (error) {
-        markStep(8, "failed", String(error))
-        logger.warn("Provisioner", "custom-domain-error", `Ошибка привязки кастомного домена: ${error}`)
-      }
-    } else {
-      markStep(8, "completed") // Пропускаем, если не указан
-    }
-
-    // ============================================
-    // Успех — обновляем статус проекта
-    // ============================================
-    await updateProjectStatus(provision.projectId, "active", {
-      subdomain,
-      custom_domain: provision.customDomain || null,
-      vercel_project_id: hostingResult.projectId,
-      deployment_url: deploymentResult.deploymentUrl,
-      branch_name: branchName,
-    })
-
-    logger.info("Provisioner", "complete", `Провижининг проекта «${provision.projectName}» завершён`, {
-      subdomain,
-      vercelProjectId: hostingResult.projectId,
-      deploymentUrl: deploymentResult.deploymentUrl,
-      stepsCompleted: steps.filter((s) => s.status === "completed").length,
-    })
-
-    return {
-      success: true,
-      branchName,
-      subdomain,
-      vercelProjectId: hostingResult.projectId,
-      envVars,
-      balanceCheck,
-      domainResult: domainResult ? {
-        domain: subdomain,
-        dnsRecords: domainResult.records,
-        sslStatus: "active",
-      } : undefined,
-      hostingResult: {
-        projectId: hostingResult.projectId,
-        projectUrl: hostingResult.productionUrl,
-        previewUrl: hostingResult.previewUrl,
-      },
-      deploymentResult: {
-        deploymentId: deploymentResult.deploymentId,
-        deploymentUrl: deploymentResult.deploymentUrl,
-        status: deploymentResult.status,
-      },
-    }
-  } catch (error) {
-    logger.error("Provisioner", "error", `Необработанная ошибка провижининга: ${String(error)}`, {
-      userId: provision.userId.slice(0, 8),
-      projectId: provision.projectId.slice(0, 8),
-    })
-
-    // Полный откат всех выполненных шагов
-    for (let s = steps.length - 1; s >= 0; s--) {
-      if (steps[s].status === "completed") {
-        await rollbackStep(s, provision)
-      }
-    }
-
-    await updateProjectStatus(provision.projectId, "failed")
-
-    return {
-      success: false,
-      branchName,
-      subdomain,
-      envVars,
-      error: String(error),
-    }
+  return {
+    success: false,
+    branchName: simulation.branchName,
+    subdomain: simulation.subdomain,
+    envVars: simulation.envVars,
+    error,
+    failedStep: 0,
   }
 }
 
