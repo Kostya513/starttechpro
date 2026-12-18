@@ -304,10 +304,7 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT lifecycle.state INTO v_lifecycle_state
-    FROM public.principal_lifecycle AS lifecycle
-   WHERE lifecycle.principal_id = v_owner
-   FOR SHARE;
+  v_lifecycle_state := public.lock_principal_lifecycle_state(v_owner);
 
   IF v_lifecycle_state IS DISTINCT FROM 'active' THEN
     RAISE EXCEPTION 'Project owner Principal is not active'
