@@ -151,7 +151,7 @@ BEGIN
       FROM public.projects
      WHERE user_id = auth.uid()
      LIMIT 1;
-  EXCEPTION WHEN insufficient_privilege THEN
+  EXCEPTION WHEN insufficient_privilege OR SQLSTATE '55000' THEN
     v_failed := true;
   END;
   IF NOT v_failed THEN
