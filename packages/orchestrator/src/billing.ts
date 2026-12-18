@@ -356,7 +356,11 @@ export async function processSubscriptionRenewal(userId: string): Promise<{
       amount: price,
       currency: "RUB",
       description: `Подписка ${wallet.subscriptionTier === "starter" ? "Starter" : wallet.subscriptionTier === "pro" ? "Pro" : "Enterprise"} — ${(price / 100).toLocaleString("ru-RU")} ₽`,
-      metadata: { tier: wallet.subscriptionTier, nextBillingDate: nextBilling.toISOString() },
+      metadata: {
+        tier: wallet.subscriptionTier,
+        nextBillingDate: nextBilling.toISOString(),
+        idempotencyKey: `subscription-renewal:${userId}:${wallet.nextBillingDate || "initial"}`,
+      },
     })
 
     if (result.success) {
@@ -407,7 +411,11 @@ export function calculateAITokenCost(model: string, tokens: number): number {
   return Math.round((tokens / 1000) * markupRate * 100)
 }
 
-export async function processDailyAICosts(userId: string, usage: Array<{ model: string; tokens: number }>): Promise<{
+export async function processDailyAICosts(
+  userId: string,
+  usage: Array<{ model: string; tokens: number }>,
+  usageDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+): Promise<{
   success: boolean
   totalCost: number
   details: Array<{ model: string; tokens: number; cost: number }>
@@ -430,7 +438,7 @@ export async function processDailyAICosts(userId: string, usage: Array<{ model: 
     amount: totalCost,
     currency: "RUB",
     description: `AI-токены: ${details.map((d) => `${d.model} (${d.tokens} токенов)`).join(", ")}`,
-    metadata: { usage: details },
+    metadata: { usage: details, idempotencyKey: `ai-usage:${userId}:${usageDate}` },
   })
 
   return {
