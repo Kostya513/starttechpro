@@ -1286,7 +1286,7 @@ WP-14A is accepted as repository implementation and disposable PostgreSQL CI ver
 - Investment/dividend/payout flows remain gated by separate commercial, legal and operational decisions.
 - Worker/cron availability is not assumed; automated processing cannot be enabled until verified.
 
-**WP-15A disposition:** architecture and technical plan documented. Next action is WP-15B detailed SQL design and security review before implementation approval. No production code, migration, provider configuration or live financial record has been changed.
+**WP-15A disposition:** architecture and technical plan documented. WP-15B was subsequently implemented and accepted; see its acceptance record below. No live Supabase deployment, provider activation or production financial record modification occurred.
 
 ### WP-15B — implementation and security foundation (ACCEPTED)
 
@@ -1307,4 +1307,33 @@ CI applied migrations 001–023 and passed FOL security/idempotency and concurre
 Migration 023 is not deployed to live Supabase. No production user, financial record, provider or production setting was modified.
 
 **Next WP:** WP-15C — deterministic, versioned calculation engine and evidence validation. WP-15C remains a pure calculation/evidence layer; it must not activate unapproved tariffs or perform wallet/payment operations.
+
+### WP-15C — deterministic calculation engine design (READY FOR APPROVAL)
+
+**Detailed design:** `docs/STARTTECHPRO_WP15C_DETERMINISTIC_CALCULATION_ENGINE_DESIGN.md`  
+**Audited working HEAD:** `26eb5674269525011b4146c4af728d773d138aef`  
+**Status:** audit complete; implementation not started.
+
+Audit confirms:
+- Legacy AI billing uses floating-point arithmetic, a mutable source-code rate map and a default rate for unknown models.
+- Legacy storefront AI pricing falls back to GPT-4o for unknown models.
+- White Label royalty accepts caller-supplied revenue, reads mutable license terms and immediately debits; it is not a trusted FOL source.
+- WP-15B persists snapshots and validates line totals, but the formula must be executed by a trusted, typed server-side engine before the obligation RPC is called.
+
+Proposed package: `packages/financial-engine` (`@starttechpro/financial-engine`), isolated from database, provider, wallet, UI and network dependencies.
+
+Proposed v1:
+1. Strict normalized evidence validators with a closed source/event/schema registry.
+2. Exact-one approved policy resolver by source domain, obligation type, currency and effective interval.
+3. Closed versioned calculators: `unit_rate.v1`, `percentage_of_basis.v1`, `fixed_amount.v1`.
+4. Decimal-string inputs and BigInt/rational arithmetic; no JavaScript floating-point money calculations.
+5. Explicit rounding modes, overflow checks, canonical JSON and SHA-256 policy/calculation digests.
+6. Typed fail-closed results for unknown evidence, metric, unit, policy, calculator, engine version or currency.
+7. Golden vectors, boundary/adversarial tests and deterministic replay tests.
+
+V1 is restricted to RUB with two decimal places and quantity precision up to eight fractional digits. Only per-line rounding is supported. No tariffs are seeded or approved.
+
+WP-15C excludes AI Usage/White Label adapters, legacy billing rewrites, obligation persistence integration, Finance RPCs, wallet/payment operations, workers, production activation and live migrations. If a database-level policy approval or digest integrity change proves necessary, submit a separately scoped additive SQL proposal before implementation.
+
+**Next action:** owner approval of the WP-15C design, then implementation in the existing working branch.
 
