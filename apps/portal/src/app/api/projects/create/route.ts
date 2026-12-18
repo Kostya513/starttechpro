@@ -25,7 +25,8 @@ export async function POST(request: Request) {
 
     const body = await request.json()
     const { projectName, projectType, description, customDomain } = body
-    const allowedTypes = ["website", "platform", "ai-agent", "telegram-bot", "mobile", "other"]
+    type ProjectType = "website" | "platform" | "ai-agent" | "telegram-bot" | "mobile" | "other"
+    const allowedTypes: ProjectType[] = ["website", "platform", "ai-agent", "telegram-bot", "mobile", "other"]
 
     if (typeof projectName !== "string" || !projectName.trim() || projectName.trim().length > 120 ||
         typeof projectType !== "string" || !allowedTypes.includes(projectType)) {
@@ -40,13 +41,14 @@ export async function POST(request: Request) {
     }
 
     // ID and lifecycle fields are generated/controlled by the database and server.
+    const validatedProjectType = projectType as ProjectType
     const serviceClient = createServiceClient()
     const { data: createdProject, error: insertError } = await serviceClient
       .from("projects")
       .insert({
         user_id: user.id,
         name: projectName.trim(),
-        type: projectType,
+        type: validatedProjectType,
         description: typeof description === "string" ? description.trim() : "",
       })
       .select("id")
@@ -61,7 +63,7 @@ export async function POST(request: Request) {
       userId: user.id,
       projectId: createdProject.id,
       projectName: projectName.trim(),
-      projectType,
+      projectType: validatedProjectType,
       planId: "starter",
       customDomain: typeof customDomain === "string" ? customDomain.trim().toLowerCase() : undefined,
     })
