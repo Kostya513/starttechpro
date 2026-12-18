@@ -56,6 +56,7 @@ DECLARE
   v_retry public.project_versions%ROWTYPE;
   v_second public.project_versions%ROWTYPE;
   v_other public.project_versions%ROWTYPE;
+  v_direct_version_number integer;
   v_key uuid := '32000000-0000-4000-8000-000000000001';
 BEGIN
   SELECT * INTO v_first FROM public.create_project_version(
@@ -117,14 +118,27 @@ BEGIN
     RAISE EXCEPTION 'missing project must fail';
   EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
+
+  -- Legacy/direct inserts also pass through the serialization trigger.
+  INSERT INTO public.project_versions (
+    project_id, version_number, title, description, author, status, files, rag_context
+  ) VALUES (
+    '31000000-0000-4000-8000-000000000001', 999, 'Direct insert', 'trigger test',
+    'user', 'draft', '[]'::jsonb, '{}'::jsonb
+  )
+  RETURNING version_number INTO v_direct_version_number;
+
+  IF v_direct_version_number <> 3 THEN
+    RAISE EXCEPTION 'direct insert trigger did not assign the next version: %', v_direct_version_number;
+  END IF;
 END;
-$$;
+$;
 RESET ROLE;
 
 DO $$
 BEGIN
   IF (SELECT count(*) FROM public.project_versions
-       WHERE project_id = '31000000-0000-4000-8000-000000000001') <> 2 THEN
+       WHERE project_id = '31000000-0000-4000-8000-000000000001') <> 3 THEN
     RAISE EXCEPTION 'unexpected project A version count';
   END IF;
   IF (SELECT count(*) FROM public.project_version_creation_receipts
