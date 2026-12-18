@@ -116,6 +116,105 @@ REVOKE ALL ON FUNCTION public.lock_principal_lifecycle_state(uuid)
 GRANT EXECUTE ON FUNCTION public.lock_principal_lifecycle_state(uuid)
   TO service_role;
 
+-- User-initiated service-role intents must also be checked in the database.
+-- Provider-originated updates to an existing payment remain permitted.
+
+CREATE OR REPLACE FUNCTION public.guard_payment_principal_lifecycle()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_state text;
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.user_id IS DISTINCT FROM OLD.user_id THEN
+      RAISE EXCEPTION 'Payment Principal ownership cannot be changed'
+        USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  v_state := public.lock_principal_lifecycle_state(NEW.user_id);
+  IF v_state IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'Payment intent cannot be created for a non-active Principal'
+      USING ERRCODE = '55000';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.guard_payment_principal_lifecycle()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS payment_principal_lifecycle_guard ON public.payments;
+CREATE TRIGGER payment_principal_lifecycle_guard
+BEFORE INSERT OR UPDATE ON public.payments
+FOR EACH ROW EXECUTE FUNCTION public.guard_payment_principal_lifecycle();
+
+CREATE OR REPLACE FUNCTION public.guard_partner_code_principal_lifecycle()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_state text;
+BEGIN
+  v_state := public.lock_principal_lifecycle_state(NEW.partner_id);
+  IF v_state IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'Partner code cannot be created for a non-active Principal'
+      USING ERRCODE = '55000';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.guard_partner_code_principal_lifecycle()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS partner_code_principal_lifecycle_guard ON public.partner_codes;
+CREATE TRIGGER partner_code_principal_lifecycle_guard
+BEFORE INSERT ON public.partner_codes
+FOR EACH ROW EXECUTE FUNCTION public.guard_partner_code_principal_lifecycle();
+
+CREATE OR REPLACE FUNCTION public.guard_partner_referral_principal_lifecycle()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_partner_state text;
+  v_referred_state text;
+BEGIN
+  -- Stable lock order prevents opposite-direction referral claims from deadlocking.
+  IF NEW.partner_id < NEW.referred_user_id THEN
+    v_partner_state := public.lock_principal_lifecycle_state(NEW.partner_id);
+    v_referred_state := public.lock_principal_lifecycle_state(NEW.referred_user_id);
+  ELSE
+    v_referred_state := public.lock_principal_lifecycle_state(NEW.referred_user_id);
+    v_partner_state := public.lock_principal_lifecycle_state(NEW.partner_id);
+  END IF;
+
+  IF v_partner_state IS DISTINCT FROM 'active'
+     OR v_referred_state IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'Referral cannot be created for a non-active Principal'
+      USING ERRCODE = '55000';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.guard_partner_referral_principal_lifecycle()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS partner_referral_principal_lifecycle_guard ON public.partner_referrals;
+CREATE TRIGGER partner_referral_principal_lifecycle_guard
+BEFORE INSERT ON public.partner_referrals
+FOR EACH ROW EXECUTE FUNCTION public.guard_partner_referral_principal_lifecycle();
+
 -- Recreate the atomic create RPC with a lifecycle row lock. Existing idempotent
 -- replays remain readable, but a new version cannot race a closure request.
 CREATE OR REPLACE FUNCTION public.create_project_version(
