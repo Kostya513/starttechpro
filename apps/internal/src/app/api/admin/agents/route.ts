@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { createServiceClient } from "@/lib/supabase"
+import { createServiceClient } from "@/lib/supabase-admin"
 import { requireAdmin } from "@/lib/admin-auth"
 
 type AgentExecutionRow = {
