@@ -67,6 +67,13 @@ VALUES ('07000000-0000-4000-8000-000000000001', 'topup', 12500, 12500, 'WP-13A p
 INSERT INTO public.projects (user_id, name, type, description)
 VALUES ('07000000-0000-4000-8000-000000000001', 'WP-13A preservation project', 'website', 'must remain unchanged');
 
+-- Seed a version before closure so privileged UPDATE/DELETE paths can be tested.
+INSERT INTO public.project_versions (project_id, version_number, title, author, status)
+SELECT id, 0, 'Pre-closure baseline', 'user', 'draft'
+  FROM public.projects
+ WHERE user_id = '07000000-0000-4000-8000-000000000001'
+ LIMIT 1;
+
 -- A missing confirmation or key is rejected by the database boundary.
 SET LOCAL "request.jwt.claim.sub" = '07000000-0000-4000-8000-000000000001';
 SET LOCAL ROLE authenticated;
@@ -212,7 +219,126 @@ BEGIN
     RAISE EXCEPTION 'Closure request/idempotency evidence is not unique';
   END IF;
 END;
-$$;
+$;
+
+-- Privileged service-role paths must enforce lifecycle state independently of RLS.
+DO $
+DECLARE
+  v_failed boolean := false;
+  v_success boolean;
+  v_balance integer;
+  v_count integer;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.create_project_version(
+      (SELECT id FROM public.projects
+        WHERE user_id = '07000000-0000-4000-8000-000000000001'
+        ORDER BY created_at ASC LIMIT 1),
+      '07300000-0000-4000-8000-000000000001',
+      NULL, 'main', 'Blocked privileged version', 'must fail',
+      'user', NULL, 'draft', '[]'::jsonb, '{}'::jsonb
+    );
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Privileged atomic version creation bypassed Principal lifecycle';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    INSERT INTO public.project_versions (project_id, version_number, title, author, status)
+    SELECT id, 999, 'Blocked privileged insert', 'user', 'draft'
+      FROM public.projects
+     WHERE user_id = '07000000-0000-4000-8000-000000000001'
+     ORDER BY created_at ASC LIMIT 1;
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Privileged direct version insert bypassed Principal lifecycle';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    UPDATE public.project_versions
+       SET title = 'Tampered while closing'
+     WHERE title = 'Pre-closure baseline';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Privileged version update bypassed Principal lifecycle';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    DELETE FROM public.project_versions
+     WHERE title = 'Pre-closure baseline';
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Privileged version delete bypassed Principal lifecycle';
+  END IF;
+
+  SELECT success INTO v_success
+    FROM public.deduct_wallet_atomic(
+      '07000000-0000-4000-8000-000000000001', 100, 'RUB',
+      'infrastructure_purchase'::public.transaction_type,
+      'Blocked new user debit',
+      jsonb_build_object('idempotency_key', 'wp14a-blocked-debit-001')
+    );
+  IF v_success IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'New privileged user debit was not blocked during closure';
+  END IF;
+
+  SELECT success, new_balance INTO v_success, v_balance
+    FROM public.deduct_wallet_obligation_atomic(
+      '07000000-0000-4000-8000-000000000001', 500, 'RUB',
+      'royalty_deduction'::public.transaction_type,
+      'Accrued White Label royalty',
+      jsonb_build_object('idempotency_key', 'wp14a-royalty-invoice-001')
+    );
+  IF v_success IS DISTINCT FROM true OR v_balance <> 12000 THEN
+    RAISE EXCEPTION 'Idempotent accrued royalty obligation did not settle: success %, balance %',
+      v_success, v_balance;
+  END IF;
+
+  -- A retry must return the original transaction and must not debit twice.
+  SELECT success, new_balance INTO v_success, v_balance
+    FROM public.deduct_wallet_obligation_atomic(
+      '07000000-0000-4000-8000-000000000001', 500, 'RUB',
+      'royalty_deduction'::public.transaction_type,
+      'Accrued White Label royalty',
+      jsonb_build_object('idempotency_key', 'wp14a-royalty-invoice-001')
+    );
+  IF v_success IS DISTINCT FROM true OR v_balance <> 12000 THEN
+    RAISE EXCEPTION 'Royalty obligation replay was not idempotent';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    PERFORM * FROM public.deduct_wallet_obligation_atomic(
+      '07000000-0000-4000-8000-000000000001', 100, 'RUB',
+      'subscription_deduction'::public.transaction_type,
+      'Unsupported obligation',
+      jsonb_build_object('idempotency_key', 'wp14a-invalid-obligation-001')
+    );
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Obligation RPC accepted a non-royalty debit type';
+  END IF;
+
+  SELECT count(*) INTO v_count FROM public.project_versions
+   WHERE title = 'Pre-closure baseline';
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'Privileged version operations changed preserved version history';
+  END IF;
+END;
+$;
 
 -- A different Principal cannot withdraw another user's request.
 SET LOCAL "request.jwt.claim.sub" = '07000000-0000-4000-8000-000000000002';
@@ -278,9 +404,9 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM public.user_wallets
-                  WHERE user_id = '07000000-0000-4000-8000-000000000001' AND balance = 12500)
+                  WHERE user_id = '07000000-0000-4000-8000-000000000001' AND balance = 12000)
      OR (SELECT count(*) FROM public.wallet_transactions
-          WHERE user_id = '07000000-0000-4000-8000-000000000001') <> 1
+          WHERE user_id = '07000000-0000-4000-8000-000000000001') <> 2
      OR (SELECT count(*) FROM public.projects
           WHERE user_id = '07000000-0000-4000-8000-000000000001') <> 2
      OR (SELECT count(*) FROM public.consent_events
@@ -302,6 +428,21 @@ BEGIN
 
   IF NOT has_table_privilege('service_role', 'public.principal_lifecycle', 'SELECT') THEN
     RAISE EXCEPTION 'Trusted server role cannot inspect lifecycle state';
+  END IF;
+
+  IF has_function_privilege('service_role',
+       'public.deduct_wallet_atomic_internal(uuid,integer,text,public.transaction_type,text,jsonb,boolean)',
+       'EXECUTE')
+     OR has_function_privilege('anon',
+       'public.deduct_wallet_obligation_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
+       'EXECUTE')
+     OR has_function_privilege('authenticated',
+       'public.deduct_wallet_obligation_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
+       'EXECUTE')
+     OR NOT has_function_privilege('service_role',
+       'public.deduct_wallet_obligation_atomic(uuid,integer,text,public.transaction_type,text,jsonb)',
+       'EXECUTE') THEN
+    RAISE EXCEPTION 'Wallet debit wrappers expose an unsafe privilege boundary';
   END IF;
 
   IF has_function_privilege('anon', 'public.request_account_closure(uuid,boolean)', 'EXECUTE')
