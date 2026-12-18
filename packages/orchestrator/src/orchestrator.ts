@@ -159,6 +159,9 @@ export class AgentOrchestrator {
    * В продакшене здесь будет вызов LangChain/LangGraph
    */
   private async callAgent(name: string, input: string): Promise<string> {
+    if (process.env.NODE_ENV === "production") {
+      throw new Error("Production LLM provider is not configured. Simulated agent output is disabled.")
+    }
     // Имитация задержки AI-вызова
     await new Promise((resolve) => setTimeout(resolve, 500))
     
