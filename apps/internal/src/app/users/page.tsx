@@ -1,72 +1,107 @@
 "use client"
 
+import { useEffect, useMemo, useState } from "react"
+
+interface AdminUser {
+  id: string
+  name: string
+  email: string
+  plan: string
+  projects: number
+  blocked: boolean
+  registeredAt: string
+  updatedAt: string
+}
+
 export default function UsersPage() {
-  const users = [
-    { name: "Иван Петров", email: "ivan@example.com", plan: "Pro", projects: 3, status: "Активен", registered: "01.03.2025" },
-    { name: "ООО ТехноПрогресс", email: "info@techpro.ru", plan: "Enterprise", projects: 5, status: "Активен", registered: "15.01.2025" },
-    { name: "Анна Смирнова", email: "anna@example.com", plan: "Starter", projects: 1, status: "Активен", registered: "10.04.2025" },
-    { name: "Сергей Козлов", email: "sergey@example.com", plan: "Pro", projects: 2, status: "Просрочка", registered: "20.02.2025" },
-    { name: "Мария Иванова", email: "maria@example.com", plan: "Starter", projects: 1, status: "Активен", registered: "05.05.2025" },
-    { name: "ООО Инновация", email: "info@innovation.ru", plan: "Enterprise", projects: 4, status: "Активен", registered: "01.12.2024" },
-    { name: "Дмитрий Новиков", email: "dmitry@example.com", plan: "Pro", projects: 2, status: "Заблокирован", registered: "15.03.2025" },
-  ]
+  const [users, setUsers] = useState<AdminUser[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [query, setQuery] = useState("")
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const response = await fetch("/api/admin/users", { cache: "no-store" })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const data = await response.json()
+        setUsers(data.users || [])
+      } catch (err) {
+        setError(String(err))
+      } finally {
+        setLoading(false)
+      }
+    }
+    void load()
+  }, [])
+
+  const filtered = useMemo(() => {
+    const normalized = query.trim().toLowerCase()
+    if (!normalized) return users
+    return users.filter((user) =>
+      user.name.toLowerCase().includes(normalized) ||
+      user.email.toLowerCase().includes(normalized) ||
+      user.id.toLowerCase().includes(normalized)
+    )
+  }, [users, query])
+
+  if (loading) return <div className="p-6 text-sm text-white/50">Загрузка пользователей...</div>
+  if (error) return <div className="p-6 text-sm text-red-300">Не удалось загрузить пользователей: {error}</div>
 
   return (
-    <div className="p-6">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-2xl font-bold text-[#FAFAFA]">Пользователи</h1>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            placeholder="Поиск..."
-            className="glass rounded-lg px-3 py-1.5 text-xs text-[#FAFAFA] placeholder:text-[#FAFAFA]/30 focus:outline-none focus:ring-1 focus:ring-[#7E2FE0]/50"
-          />
-          <button className="gradient-neon rounded-lg px-4 py-1.5 text-xs font-bold text-white neon-border transition-all hover:opacity-90">
-            + Пригласить
-          </button>
+    <main className="p-6">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Пользователи</h1>
+          <p className="mt-1 text-xs text-white/40">Показаны реальные профили из базы данных (не более 500 записей).</p>
         </div>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Поиск по имени, email или ID"
+          className="glass rounded-lg px-3 py-2 text-xs text-white placeholder:text-white/30 focus:outline-none"
+        />
       </div>
 
-      <div className="glass rounded-xl neon-border overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-[#7E2FE0]/20">
-                <th className="text-left text-xs text-[#FAFAFA]/50 font-medium px-4 py-3">Имя</th>
-                <th className="text-left text-xs text-[#FAFAFA]/50 font-medium px-4 py-3">Email</th>
-                <th className="text-left text-xs text-[#FAFAFA]/50 font-medium px-4 py-3">Тариф</th>
-                <th className="text-left text-xs text-[#FAFAFA]/50 font-medium px-4 py-3">Проекты</th>
-                <th className="text-left text-xs text-[#FAFAFA]/50 font-medium px-4 py-3">Статус</th>
-                <th className="text-left text-xs text-[#FAFAFA]/50 font-medium px-4 py-3">Регистрация</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user, i) => (
-                <tr key={i} className="border-b border-[#7E2FE0]/10 last:border-0 hover:bg-white/[0.02] transition-colors">
-                  <td className="px-4 py-3 text-sm text-[#FAFAFA]">{user.name}</td>
-                  <td className="px-4 py-3 text-xs text-[#FAFAFA]/60">{user.email}</td>
-                  <td className="px-4 py-3">
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full ${
-                      user.plan === "Enterprise" ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
-                      user.plan === "Pro" ? "bg-[#7E2FE0]/20 text-[#7E2FE0]" :
-                      "bg-[#3498db]/20 text-[#3498db]"
-                    }`}>{user.plan}</span>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[#FAFAFA]/60">{user.projects}</td>
-                  <td className="px-4 py-3">
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full ${
-                      user.status === "Активен" ? "bg-[#40E0D0]/20 text-[#40E0D0]" :
-                      user.status === "Просрочка" ? "bg-[#D4AF37]/20 text-[#D4AF37]" :
-                      "bg-red-500/20 text-red-400"
-                    }`}>{user.status}</span>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-[#FAFAFA]/40">{user.registered}</td>
+      <div className="mb-4 text-xs text-white/50">Найдено: {filtered.length}</div>
+      {filtered.length === 0 ? (
+        <div className="glass rounded-xl p-8 text-center text-sm text-white/40">Пользователи не найдены.</div>
+      ) : (
+        <div className="glass overflow-hidden rounded-xl neon-border">
+          <div className="overflow-x-auto">
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-violet-500/20">
+                  <th className="px-4 py-3 text-left text-xs text-white/50">Пользователь</th>
+                  <th className="px-4 py-3 text-left text-xs text-white/50">Email</th>
+                  <th className="px-4 py-3 text-left text-xs text-white/50">Тариф</th>
+                  <th className="px-4 py-3 text-right text-xs text-white/50">Проекты</th>
+                  <th className="px-4 py-3 text-left text-xs text-white/50">Статус</th>
+                  <th className="px-4 py-3 text-left text-xs text-white/50">Регистрация</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((user) => (
+                  <tr key={user.id} className="border-b border-violet-500/10 last:border-0">
+                    <td className="px-4 py-3">
+                      <div className="text-sm text-white">{user.name}</div>
+                      <div className="mt-1 font-mono text-[10px] text-white/30">{user.id.slice(0, 12)}…</div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-white/60">{user.email}</td>
+                    <td className="px-4 py-3 text-xs text-white/60">{user.plan}</td>
+                    <td className="px-4 py-3 text-right text-xs text-white/60">{user.projects}</td>
+                    <td className="px-4 py-3 text-xs">
+                      {user.blocked ? <span className="text-red-300">Ограничен</span> : <span className="text-emerald-300">Без блокировки кошелька</span>}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-white/40">{new Date(user.registeredAt).toLocaleDateString("ru-RU")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </main>
   )
 }
