@@ -29,10 +29,10 @@ jobs:
       YOOKASSA_SECRET_KEY: ci-placeholder
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -73,7 +73,7 @@ jobs:
           --health-retries 5
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install PostgreSQL client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
@@ -96,3 +96,12 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d starttechpro_test -v ON_ERROR_STOP=1 -f supabase/tests/payment_refund_lifecycle.sql
+
+      - name: Verify concurrent wallet and refund idempotency
+        env:
+          PGPASSWORD: postgres
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGDATABASE: starttechpro_test
+        run: bash supabase/tests/payment_concurrency.sh
