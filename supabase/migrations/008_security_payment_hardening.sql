@@ -74,6 +74,7 @@ DECLARE
   v_balance integer;
   v_now timestamptz := now();
   v_period_end timestamptz;
+  v_transaction_id uuid;
   v_referral record;
   v_commission integer;
   v_partner_wallet public.user_wallets%ROWTYPE;
@@ -95,7 +96,8 @@ BEGIN
   IF v_payment.user_id <> p_user_id
      OR v_payment.amount <> p_amount
      OR v_payment.currency <> p_currency
-     OR COALESCE(v_payment.metadata ->> 'payment_type', '') <> p_payment_type THEN
+     OR COALESCE(v_payment.metadata ->> 'payment_type', '') <> p_payment_type
+     OR COALESCE(v_payment.plan_id, '') <> COALESCE(p_plan_id, '') THEN
     RAISE EXCEPTION 'Payment data mismatch';
   END IF;
 
@@ -150,8 +152,16 @@ BEGIN
     UPDATE public.user_wallets
     SET subscription_tier = p_plan_id::subscription_tier,
         subscription_next_billing_date = v_period_end,
+        is_blocked = CASE WHEN block_reason = 'Нулевой баланс' THEN false ELSE is_blocked END,
+        blocked_at = CASE WHEN block_reason = 'Нулевой баланс' THEN NULL ELSE blocked_at END,
+        block_reason = CASE WHEN block_reason = 'Нулевой баланс' THEN NULL ELSE block_reason END,
+        read_only_since = CASE WHEN NOT is_blocked OR block_reason = 'Нулевой баланс' THEN NULL ELSE read_only_since END,
         updated_at = v_now
     WHERE user_id = p_user_id;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Wallet not found';
+    END IF;
 
     SELECT balance INTO v_balance FROM public.user_wallets WHERE user_id = p_user_id;
     INSERT INTO public.wallet_transactions (
@@ -160,6 +170,12 @@ BEGIN
       p_user_id, 'subscription_deduction', p_amount, p_currency, COALESCE(v_balance, 0),
       'Оплата подписки ' || p_plan_id,
       jsonb_build_object('payment_id', p_payment_id, 'plan_id', p_plan_id)
+    ) RETURNING id INTO v_transaction_id;
+
+    INSERT INTO public.subscription_history (
+      user_id, tier, amount, period_start, period_end, status, transaction_id
+    ) VALUES (
+      p_user_id, p_plan_id::subscription_tier, p_amount, v_now, v_period_end, 'active', v_transaction_id
     );
 
     -- Partner reward is settled in the same transaction as the subscription payment.
