@@ -63,17 +63,13 @@ describe("Billing Principal lifecycle policy", () => {
     }))
   })
 
-  it("uses the narrow idempotent obligation RPC for accrued White Label royalty", async () => {
+  it("blocks an unverified White Label debit while closure is pending", async () => {
     const service = makeService("closure_requested")
     vi.mocked(createServiceClient).mockReturnValue(service as never)
 
-    const result = await processWhiteLabelRoyalty("principal-1", 1000, "royalty-invoice-2026-12")
+    const result = await processWhiteLabelRoyalty("principal-1", 1000)
 
-    expect(result.success).toBe(true)
-    expect(service.rpc).toHaveBeenCalledWith("deduct_wallet_obligation_atomic", expect.objectContaining({
-      p_user_id: "principal-1",
-      p_type: "royalty_deduction",
-      p_metadata: expect.objectContaining({ idempotencyKey: "royalty-invoice-2026-12" }),
-    }))
+    expect(result.success).toBe(false)
+    expect(service.rpc).not.toHaveBeenCalled()
   })
 })
