@@ -239,7 +239,7 @@ CREATE OR REPLACE FUNCTION public.guard_consent_intent_item_insert()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, pg_temp
-AS $
+AS $$
 DECLARE
   v_status text;
 BEGIN
