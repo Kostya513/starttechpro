@@ -16,6 +16,13 @@ export async function POST(request: Request) {
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
 
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json({
+        error: "Самостоятельное развёртывание пока недоступно. Опишите задачу команде StartTechPro для индивидуальной оценки.",
+        contactUrl: "/contacts",
+      }, { status: 503 })
+    }
+
     const body = await request.json()
     const { projectName, projectType, description, customDomain } = body
     const allowedTypes = ["website", "platform", "ai-agent", "telegram-bot", "mobile", "other"]
