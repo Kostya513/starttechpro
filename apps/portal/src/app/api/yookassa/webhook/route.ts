@@ -1,3 +1,4 @@
+import { createHash } from "crypto"
 import { NextResponse } from "next/server"
 import { createServiceClient } from "@/lib/supabase-server"
 import { isValidPaymentIdempotencyKey, parseYooKassaAmount } from "@/lib/yookassa-money"
@@ -83,8 +84,54 @@ async function handleRefundNotification(refundId: string, auth: string) {
   }
 
   if (!intent) {
-    console.error("[YooKassa webhook] Unknown refund notification:", refundId)
-    return NextResponse.json({ error: "Unknown refund" }, { status: 404 })
+    // Refunds can also be initiated manually in the YooKassa merchant cabinet.
+    // Create a local audit intent for such provider-originated refunds so the
+    // financial ledger is reconciled through the same atomic settlement path.
+    const { data: originalPayment, error: originalPaymentError } = await service
+      .from("payments")
+      .select("id,user_id,amount,currency,status,provider_status,refunded_amount,yookassa_id,metadata")
+      .eq("yookassa_id", refund.payment_id)
+      .maybeSingle()
+
+    if (originalPaymentError) {
+      console.error("[YooKassa webhook] External refund payment lookup failed:", originalPaymentError)
+      return NextResponse.json({ error: "Original payment lookup failed" }, { status: 500 })
+    }
+    if (!originalPayment || providerAmount === null || refund.amount?.currency !== originalPayment.currency) {
+      console.error("[YooKassa webhook] Unknown external refund notification:", refundId)
+      return NextResponse.json({ error: "Unknown refund" }, { status: 404 })
+    }
+
+    const externalKey = "external-refund-" + refundId
+    const externalProviderKey = createHash("sha256").update("external-refund:" + refundId).digest("hex")
+    const { data: externalIntent, error: externalIntentError } = await service.rpc("create_yookassa_refund_intent", {
+      p_payment_id: originalPayment.id,
+      p_amount: providerAmount,
+      p_idempotency_key: externalKey,
+      p_provider_idempotence_key: externalProviderKey,
+      p_reason: "Внешний возврат из кабинета YooKassa",
+    })
+
+    if (externalIntentError || !externalIntent) {
+      console.error("[YooKassa webhook] Could not register external refund:", externalIntentError)
+      return NextResponse.json({ error: "External refund registration failed" }, { status: 500 })
+    }
+
+    intent = externalIntent as RefundIntentRecord
+    const { error: externalAttachError } = await service
+      .from("payment_refunds")
+      .update({
+        yookassa_refund_id: refundId,
+        provider_status: refund.status,
+        metadata: { ...(intent.metadata || {}), source: "external_provider" },
+      })
+      .eq("id", intent.id)
+
+    if (externalAttachError) {
+      console.error("[YooKassa webhook] Could not attach external refund:", refundId, externalAttachError)
+      return NextResponse.json({ error: "External refund persistence failed" }, { status: 500 })
+    }
+    intent.yookassa_refund_id = refundId
   }
 
   const { data: payment, error: paymentError } = await service
@@ -104,7 +151,7 @@ async function handleRefundNotification(refundId: string, auth: string) {
     providerAmount === null ||
     providerAmount !== intent.amount ||
     refund.amount?.currency !== intent.currency ||
-    refund.metadata?.refund_intent_id !== intent.id ||
+    (intent.metadata?.source !== "external_provider" && refund.metadata?.refund_intent_id !== intent.id) ||
     (intent.yookassa_refund_id && intent.yookassa_refund_id !== refundId)
   ) {
     console.error("[YooKassa webhook] Refund data mismatch:", refundId)
@@ -172,12 +219,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Webhook is not configured" }, { status: 503 })
     }
 
+    const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
+
     if (REFUND_EVENTS.includes(event)) {
       return handleRefundNotification(paymentId, auth)
     }
 
     // Notifications are only hints. Verify the canonical provider object over authenticated TLS.
-    const auth = Buffer.from(`${shopId}:${secretKey}`).toString("base64")
     const providerResponse = await fetch(`https://api.yookassa.ru/v3/payments/${encodeURIComponent(paymentId)}`, {
       headers: { Authorization: `Basic ${auth}` },
       cache: "no-store",

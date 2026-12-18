@@ -332,7 +332,7 @@ BEGIN
      OR v_payment.yookassa_id IS DISTINCT FROM p_provider_payment_id
      OR v_payment.currency <> p_currency
      OR v_payment.status NOT IN ('completed', 'refunded')
-     OR v_payment.provider_status <> 'succeeded'
+     OR v_payment.provider_status IS DISTINCT FROM 'succeeded'
      OR v_payment.refunded_amount + p_amount > v_payment.amount THEN
     RAISE EXCEPTION 'Original payment is not eligible for this refund settlement';
   END IF;
