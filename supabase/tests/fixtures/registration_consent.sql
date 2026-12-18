@@ -40,7 +40,10 @@ INSERT INTO public.consent_intents (
    'ci-partner@example.test', 'ru', 'registration', now() + interval '10 minutes'),
   ('06100000-0000-4000-8000-000000000002',
    digest('ci-payment-payer-consent-token-v1', 'sha256'),
-   'ci-payer@example.test', 'ru', 'registration', now() + interval '10 minutes');
+   'ci-payer@example.test', 'ru', 'registration', now() + interval '10 minutes'),
+  ('06100000-0000-4000-8000-000000000003',
+   digest('ci-payment-concurrency-consent-token-v1', 'sha256'),
+   'ci-concurrency@example.test', 'ru', 'registration', now() + interval '10 minutes');
 
 INSERT INTO public.consent_intent_items (
   intent_id, purpose, decision, required_snapshot, policy_version_snapshot,
@@ -63,5 +66,6 @@ JOIN public.legal_documents d
  AND d.locale = 'ru'
 WHERE i.id IN (
   '06100000-0000-4000-8000-000000000001',
-  '06100000-0000-4000-8000-000000000002'
+  '06100000-0000-4000-8000-000000000002',
+  '06100000-0000-4000-8000-000000000003'
 );
