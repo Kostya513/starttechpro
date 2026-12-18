@@ -1,58 +1,57 @@
 import { NextResponse } from "next/server"
-import { createServerSupabase } from "@/lib/supabase"
+import { createServerSupabase, createServiceClient } from "@/lib/supabase"
+
+const MAX_LIMIT = 100
+const MAX_OFFSET = 100000
 
 export async function GET(request: Request) {
   try {
     const supabase = await createServerSupabase()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
-
-    if (authError || !user) {
-      return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
-    }
+    if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
 
     const { searchParams } = new URL(request.url)
-    const limit = parseInt(searchParams.get("limit") || "50")
-    const offset = parseInt(searchParams.get("offset") || "0")
-    const type = searchParams.get("type")
-
-    const { createClient } = require("@supabase/supabase-js")
-    const serviceClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
-
-    let query = serviceClient
-      .from("wallet_transactions")
-      .select("*", { count: "exact" })
-      .eq("user_id", user.id)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + limit - 1)
-
-    if (type) {
-      query = query.eq("type", type)
+    const rawLimit = Number(searchParams.get("limit") ?? 50)
+    const rawOffset = Number(searchParams.get("offset") ?? 0)
+    if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > MAX_LIMIT ||
+        !Number.isInteger(rawOffset) || rawOffset < 0 || rawOffset > MAX_OFFSET) {
+      return NextResponse.json({ error: "Некорректные параметры пагинации" }, { status: 400 })
     }
 
-    const { data: transactions, error, count } = await query
+    const type = searchParams.get("type")
+    const allowedTypes = new Set([
+      "topup", "subscription_deduction", "infrastructure_purchase", "ai_usage",
+      "payout", "refund", "partner_commission", "royalty_deduction", "investment_dividend",
+    ])
+    if (type && !allowedTypes.has(type)) {
+      return NextResponse.json({ error: "Недопустимый тип транзакции" }, { status: 400 })
+    }
 
+    const serviceClient = createServiceClient()
+    let query = serviceClient
+      .from("wallet_transactions")
+      .select("id, type, amount, currency, balance_after, description, metadata, created_at", { count: "exact" })
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .range(rawOffset, rawOffset + rawLimit - 1)
+
+    if (type) query = query.eq("type", type)
+
+    const { data: transactions, error, count } = await query
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 })
+      console.error("[Wallet Transactions API] Query error:", error)
+      return NextResponse.json({ error: "Не удалось загрузить историю операций" }, { status: 500 })
     }
 
     return NextResponse.json({
-      transactions: transactions.map((t: Record<string, unknown>) => ({
-        id: t.id,
-        type: t.type,
-        amount: t.amount,
-        currency: t.currency,
-        balanceAfter: t.balance_after,
-        description: t.description,
-        metadata: t.metadata,
-        createdAt: t.created_at,
+      transactions: (transactions || []).map((t) => ({
+        id: t.id, type: t.type, amount: t.amount, currency: t.currency,
+        balanceAfter: t.balance_after, description: t.description,
+        metadata: t.metadata, createdAt: t.created_at,
       })),
-      total: count,
-      limit,
-      offset,
+      total: count ?? 0,
+      limit: rawLimit,
+      offset: rawOffset,
     })
   } catch (error) {
     console.error("[Wallet Transactions API] Error:", error)
