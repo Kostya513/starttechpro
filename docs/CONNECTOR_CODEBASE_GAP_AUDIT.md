@@ -97,7 +97,7 @@ Portal и Internal используют `@supabase/ssr`, Supabase Auth и отд
 
 Текущий workflow `.github/workflows/ci.yml` запускается на push в `ecosystem-v1` и PR, направленных в `ecosystem-v1`. Ветка `connector/architecture-foundation` не входит в push trigger. Успешный CI run 380 относится к базовому commit `f389ea58...`, а не к текущему CONNECTOR commit.
 
-**Решение:** до первой реализации настроить CI trigger для CONNECTOR integration branch/PR, не меняя release target и не сливая ветку. Каждый vertical slice должен иметь отдельные unit, contract, integration и E2E gates.
+**Решение:** CI trigger для `connector/architecture-foundation` и PR этой ветки добавлен в `.github/workflows/ci.yml`; первый run должен быть проверен до runtime implementation. Release target не меняется, ветка не сливается. Каждый vertical slice должен иметь отдельные unit, contract, integration и E2E gates.
 
 ## 5. Интеграционные инварианты
 
