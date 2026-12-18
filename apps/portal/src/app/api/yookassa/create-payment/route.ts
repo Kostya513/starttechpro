@@ -1,5 +1,6 @@
 import { createHash } from "crypto"
 import { NextResponse } from "next/server"
+import { logSafeError } from "@/lib/safe-log"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 import { PLANS, type PlanId } from "@/lib/plans"
 import { formatYooKassaAmount, isValidPaymentIdempotencyKey, parseYooKassaAmount } from "@/lib/yookassa-money"
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
 
     if (insertError) {
       if (insertError.code !== "23505") {
-        console.error("[Create payment] Intent persistence error:", insertError)
+        logSafeError("[Create payment] Intent persistence error", undefined)
         return NextResponse.json({ error: "Не удалось зарегистрировать платёжное намерение" }, { status: 503 })
       }
 
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
         .maybeSingle()
 
       if (existingError || !existingIntent) {
-        console.error("[Create payment] Idempotent intent lookup failed:", existingError)
+        logSafeError("[Create payment] Idempotent intent lookup failed", undefined)
         return NextResponse.json({ error: "Не удалось восстановить платёжное намерение" }, { status: 503 })
       }
       intent = existingIntent as PaymentIntent
@@ -150,7 +151,7 @@ export async function POST(request: Request) {
         cache: "no-store",
       })
       if (!existingResponse.ok) {
-        console.error("[Payment retry] Could not retrieve linked provider payment:", intent.yookassa_id, existingResponse.status)
+        logSafeError("[Payment retry] Could not retrieve linked provider payment", undefined, existingResponse.status)
         return NextResponse.json({ error: "Не удалось проверить существующий платёж. Повторите позже с тем же Idempotency-Key." }, { status: 502 })
       }
 
@@ -163,7 +164,7 @@ export async function POST(request: Request) {
         existingPayment.metadata?.type !== "subscription" ||
         existingPayment.metadata?.payment_intent_key !== idempotencyKey || existingPayment.metadata?.plan_id !== planId
       ) {
-        console.error("[Payment retry] Linked provider payment does not match local intent:", intent.id)
+        logSafeError("[Payment retry] Linked provider payment does not match local intent", undefined)
         return NextResponse.json({ error: "Существующий платёж не совпадает с платёжным намерением; требуется сверка поддержки" }, { status: 409 })
       }
 
@@ -183,7 +184,7 @@ export async function POST(request: Request) {
         .eq("status", "pending")
 
       if (stateError) {
-        console.error("[Payment retry] Could not persist canonical provider state:", intent.id, stateError)
+        logSafeError("[Payment retry] Could not persist canonical provider state", undefined)
         return NextResponse.json({ error: "Не удалось сохранить состояние существующего платежа" }, { status: 503 })
       }
 
@@ -244,19 +245,18 @@ export async function POST(request: Request) {
     })
 
     if (!response.ok) {
-      const details = await response.text()
-      console.error("[Create payment] YooKassa error:", response.status, details)
+      logSafeError("[Create payment] YooKassa error", undefined, response.status)
       return NextResponse.json({ error: "Ошибка создания платежа. Повторите запрос с тем же Idempotency-Key." }, { status: 502 })
     }
 
     const payment = await response.json()
     if (typeof payment.id !== "string" || typeof payment.status !== "string") {
-      console.error("[Create payment] Invalid YooKassa response:", payment)
+      logSafeError("[Create payment] Invalid YooKassa response", undefined)
       return NextResponse.json({ error: "Провайдер вернул некорректный ответ; платёж будет восстановлен повторным запросом с тем же ключом" }, { status: 502 })
     }
 
     if (intent.yookassa_id && intent.yookassa_id !== payment.id) {
-      console.error("[Create payment] Provider idempotency mismatch:", intent.id, payment.id)
+      logSafeError("[Create payment] Provider idempotency mismatch", undefined)
       return NextResponse.json({ error: "Конфликт идентификатора платежа; требуется сверка поддержки" }, { status: 409 })
     }
 
@@ -276,7 +276,7 @@ export async function POST(request: Request) {
       .maybeSingle()
 
     if (saveError) {
-      console.error("[Create payment] Provider payment exists but local linkage failed:", payment.id, saveError)
+      logSafeError("[Create payment] Provider payment exists but local linkage failed", undefined)
       return NextResponse.json({ error: "Платёж создан у провайдера, но его связь с намерением не сохранена. Повторите запрос с тем же Idempotency-Key." }, { status: 503 })
     }
 
@@ -289,12 +289,12 @@ export async function POST(request: Request) {
         .maybeSingle()
 
       if (currentIntentError || !currentIntent) {
-        console.error("[Create payment] Could not reload payment after concurrent webhook update:", payment.id, currentIntentError)
+        logSafeError("[Create payment] Could not reload payment after concurrent webhook update", undefined)
         return NextResponse.json({ error: "Не удалось подтвердить состояние созданного платежа. Повторите запрос с тем же Idempotency-Key." }, { status: 503 })
       }
 
       if (currentIntent.yookassa_id !== payment.id) {
-        console.error("[Create payment] Local payment was linked to a different provider payment:", intent.id, currentIntent.yookassa_id, payment.id)
+        logSafeError("[Create payment] Local payment was linked to a different provider payment", undefined)
         return NextResponse.json({ error: "Конфликт идентификатора платежа; требуется сверка поддержки" }, { status: 409 })
       }
       resolved = currentIntent
@@ -313,7 +313,7 @@ export async function POST(request: Request) {
       ...(resolved.provider_status === "succeeded" && resolved.status !== "completed" ? { settlementPending: true } : {}),
     })
   } catch (error) {
-    console.error("[Create payment] Error:", error)
+    logSafeError("[Create payment] Error", undefined)
     return NextResponse.json({ error: "Внутренняя ошибка сервера. При повторе используйте тот же Idempotency-Key." }, { status: 500 })
   }
 }
