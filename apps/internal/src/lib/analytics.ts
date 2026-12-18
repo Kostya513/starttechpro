@@ -1,3 +1,4 @@
+import "server-only"
 /**
  * Analytics Service — реальная аналитика из БД
  *
@@ -131,6 +132,14 @@ export async function getPlatformMetrics(): Promise<AnalyticsMetrics> {
       .eq("event_type", "error")
       .gte("created_at", dateRange.start)
 
+    const { data: completedPayments } = await supabase
+      .from("payments")
+      .select("amount")
+      .eq("status", "completed")
+      .gte("created_at", dateRange.start)
+
+    const actualRevenue = (completedPayments || []).reduce((sum, payment) => sum + (payment.amount || 0), 0)
+
     return {
       totalUsers: totalUsers || 0,
       activeUsers: activeUsers || 0,
@@ -139,7 +148,7 @@ export async function getPlatformMetrics(): Promise<AnalyticsMetrics> {
       activeProjects: activeProjects || 0,
       mrr,
       subscriptions: subscriptions || 0,
-      revenue: mrr,
+      revenue: actualRevenue,
       pageViews: pageViews || 0,
       conversions: conversions || 0,
       conversionRate: pageViews && pageViews > 0 ? ((conversions || 0) / pageViews) * 100 : 0,
@@ -170,6 +179,7 @@ export async function getDailyMetrics(days: number = 30): Promise<DailyMetric[]>
       .from("analytics_snapshots")
       .select("*")
       .gte("date", dateRange.start.split("T")[0])
+      .lte("date", dateRange.end.split("T")[0])
       .order("date", { ascending: true })
 
     if (snapshots && snapshots.length > 0) {
@@ -186,6 +196,8 @@ export async function getDailyMetrics(days: number = 30): Promise<DailyMetric[]>
       .from("analytics_events")
       .select("event_type, created_at")
       .gte("created_at", dateRange.start)
+      .lte("created_at", dateRange.end)
+      .limit(10000)
 
     const dailyMap = new Map<string, { pageViews: number; conversions: number }>()
 
@@ -225,6 +237,8 @@ export async function getTopPages(days: number = 30): Promise<TopPage[]> {
       .select("metadata")
       .eq("event_type", "page_view")
       .gte("created_at", dateRange.start)
+      .lte("created_at", dateRange.end)
+      .limit(10000)
 
     const pageMap = new Map<string, number>()
 
@@ -260,6 +274,8 @@ export async function getTrafficSources(days: number = 30): Promise<TrafficSourc
       .select("metadata")
       .eq("event_type", "page_view")
       .gte("created_at", dateRange.start)
+      .lte("created_at", dateRange.end)
+      .limit(10000)
 
     const sourceMap = new Map<string, number>()
     let total = 0
