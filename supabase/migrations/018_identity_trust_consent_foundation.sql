@@ -124,6 +124,8 @@ CREATE TABLE public.consent_events (
     'privacy_notice_acknowledgement',
     'newsletter_opt_in'
   )),
+  policy_version text NOT NULL,
+  required boolean NOT NULL,
   event_type text NOT NULL CHECK (event_type IN (
     'accepted', 'acknowledged', 'declined', 'not_selected', 'withdrawn'
   )),
@@ -435,7 +437,7 @@ BEGIN
 
   INSERT INTO public.consent_events (
     principal_id, scope_type, scope_id, intent_id, legal_document_id,
-    purpose, event_type, document_key, document_version, document_locale,
+    purpose, policy_version, required, event_type, document_key, document_version, document_locale,
     document_sha256, occurred_at, recorded_at, source, request_id
   )
   SELECT
@@ -445,6 +447,8 @@ BEGIN
     v_intent.id,
     i.legal_document_id,
     i.purpose,
+    i.policy_version_snapshot,
+    i.required_snapshot,
     i.decision,
     i.document_key_snapshot,
     i.document_version_snapshot,
