@@ -4,6 +4,7 @@ import { logSafeError } from "@/lib/safe-log"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
 import { PLANS, type PlanId } from "@/lib/plans"
 import { formatYooKassaAmount, isValidPaymentIdempotencyKey, parseYooKassaAmount } from "@/lib/yookassa-money"
+import { checkPrincipalLifecycle } from "@/lib/principal-lifecycle"
 
 type PaymentIntent = {
   id: string
@@ -37,6 +38,10 @@ export async function POST(request: Request) {
     const supabase = await createServerSupabase()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
+
+    const service = createServiceClient()
+    const lifecycle = await checkPrincipalLifecycle(service, user.id)
+    if (!lifecycle.allowed) return NextResponse.json({ error: "Операции аккаунта ограничены", code: lifecycle.code }, { status: lifecycle.status })
 
     const body = await request.json() as Record<string, unknown>
     const planId = body.planId as PlanId
@@ -73,7 +78,6 @@ export async function POST(request: Request) {
     const providerIdempotenceKey = createHash("sha256")
       .update(`starttechpro:${user.id}:subscription:${idempotencyKey}`)
       .digest("hex")
-    const service = createServiceClient()
 
     let intent: PaymentIntent | null = null
     const { data: insertedIntent, error: insertError } = await service
