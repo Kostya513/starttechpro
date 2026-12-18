@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { randomBytes } from "crypto"
 import { createServerSupabase, createServiceClient } from "@/lib/supabase-server"
+import { checkPrincipalLifecycle } from "@/lib/principal-lifecycle"
 
 export async function GET() {
   try {
@@ -27,6 +28,8 @@ export async function GET() {
 
     let partnerCode = initialPartnerCode
     if (!partnerCode) {
+      const lifecycle = await checkPrincipalLifecycle(serviceClient, user.id)
+      if (!lifecycle.allowed) return NextResponse.json({ error: "Операции аккаунта ограничены", code: lifecycle.code }, { status: lifecycle.status })
       const candidate = `stp_${randomBytes(8).toString("hex")}`
       const { error: insertError } = await serviceClient.from("partner_codes").insert({
         partner_id: user.id,
