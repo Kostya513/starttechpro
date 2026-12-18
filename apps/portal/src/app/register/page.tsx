@@ -1,14 +1,14 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
-import { useState } from "react"
+import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
 import { createClient } from "@/lib/supabase"
 
 export default function RegisterPage() {
   const router = useRouter()
   const supabase = createClient()
-  const searchParams = useSearchParams()
+  const [refCode, setRefCode] = useState<string | null>(null)
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -18,7 +18,9 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
-  const refCode = searchParams.get("ref")
+  useEffect(() => {
+    setRefCode(new URLSearchParams(window.location.search).get("ref"))
+  }, [])
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault()
