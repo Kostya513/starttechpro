@@ -894,3 +894,35 @@ The first rerun exposed three malformed string literals in the refund/webhook ca
 - Tests use mocks and CI's disposable PostgreSQL environment. No live YooKassa, SendPulse, Telegram, Supabase or production service was contacted.
 
 **WP-10 disposition:** repository implementation is **accepted and CI-verified** on `bc7344101c6117860d736d2a4c47ad7626c2bf05`. This acceptance is limited to source code and CI validation; it does not establish provider configuration, live deployment, external transmission behavior or production log-sink configuration.
+
+
+---
+
+## 20. WP-11 audit and proposed remediation — analytics and version RPC trust boundaries
+
+**Audit:** `docs/STARTTECHPRO_P0_RPC_TRUST_BOUNDARY_AUDIT.md`  
+**Audit baseline:** WP-10 verified source HEAD `bc7344101c6117860d736d2a4c47ad7626c2bf05`  
+**Status:** audit complete; implementation plan prepared; awaiting approval.
+
+### Confirmed findings
+
+- `public.track_event(...)` from migration 005 is `SECURITY DEFINER`, has no pinned `search_path`, uses an unqualified analytics table and has no explicit client/public EXECUTE revoke in migrations 005–018. Its parameters include caller-supplied Principal/project attribution and unrestricted metadata.
+- No application RPC call to `track_event` was found. The existing Internal TypeScript `trackEvent` helper writes directly to `analytics_events` using the server-side service client; it is not the SQL RPC.
+- `public.get_next_version_number(uuid)` from migration 004 is also `SECURITY DEFINER`, has no pinned `search_path`, uses an unqualified table and has no explicit client/public EXECUTE revoke in migrations 004–018.
+- The observed caller is the Live Editor orchestrator using its server-only service client. The helper is used by `createCommit` and `rollbackToCommit`.
+- Version allocation currently computes `MAX(version_number) + 1` separately from the subsequent insert. The unique constraint prevents duplicate persisted numbers but a concurrent caller may fail. The TypeScript helper also ignores the RPC error field and falls back to `Date.now()` when no value is returned.
+
+### Proposed WP-11 implementation
+
+1. Add migration `019_rpc_trust_boundary_hardening.sql`.
+2. Recreate both functions as `SECURITY INVOKER`, pin `search_path = pg_catalog, pg_temp`, and schema-qualify table/type references.
+3. Revoke execution from `PUBLIC`, `anon` and `authenticated`; grant only to `service_role`.
+4. Preserve both SQL function signatures and the existing direct analytics write path; do not introduce a new RPC caller.
+5. Make Live Editor version allocation fail closed on RPC error, null or invalid result instead of substituting a timestamp.
+6. Add SQL privilege/definition/execution tests and focused Live Editor regression tests; run them in CI.
+
+### Scope boundary
+
+The `MAX + 1` allocation and later insert remain a separate transaction and are not made atomic by this ACL hardening. A subsequent work package must design an atomic create-version command with concurrency and idempotency tests. No account/workspace ownership redesign, analytics event schema redesign, live Supabase deployment or external provider operation is included.
+
+**WP-11 disposition:** audit complete; proposed implementation plan is ready for review. No source code or migration has been changed for WP-11. Implementation awaits approval.
