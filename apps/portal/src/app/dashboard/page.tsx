@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { createClient } from "@/lib/supabase"
 import type { User } from "@supabase/supabase-js"
 
@@ -20,11 +20,12 @@ interface Project {
 
 export default function DashboardPage() {
   const router = useRouter()
-  const supabase = createClient()
+  const supabase = useMemo(() => createClient(), [])
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
+  const [loadError, setLoadError] = useState("")
 
   useEffect(() => {
     const getUser = async () => {
@@ -38,23 +39,21 @@ export default function DashboardPage() {
       // Загружаем баланс
       try {
         const balanceResponse = await fetch("/api/wallet/balance")
-        if (balanceResponse.ok) {
-          const data = await balanceResponse.json()
-          setWalletBalance(data.balance)
-        }
+        if (!balanceResponse.ok) throw new Error("wallet")
+        const data = await balanceResponse.json()
+        setWalletBalance(data.balance)
       } catch {
-        // Игнорируем
+        setLoadError("Не удалось загрузить баланс. Обратитесь в поддержку, если данные не появились.")
       }
 
       // Загружаем проекты
       try {
         const projectsResponse = await fetch("/api/projects/list")
-        if (projectsResponse.ok) {
-          const data = await projectsResponse.json()
-          setProjects(data.projects || [])
-        }
+        if (!projectsResponse.ok) throw new Error("projects")
+        const data = await projectsResponse.json()
+        setProjects(data.projects || [])
       } catch {
-        // Игнорируем
+        setLoadError("Не удалось загрузить список проектов.")
       }
 
       setLoading(false)
@@ -79,21 +78,21 @@ export default function DashboardPage() {
   const userName = user?.user_metadata?.full_name || user?.email?.split("@")[0] || "Пользователь"
   const initials = userName.charAt(0).toUpperCase()
 
-  const activeProjects = projects.filter((p) => p.status === "active")
-  const provisioningProjects = projects.filter((p) => p.status === "provisioning")
-  const archivedProjects = projects.filter((p) => p.status === "archived" || p.status === "suspended")
+  const needsReviewProjects = projects.filter((p) => ["provisioning", "failed"].includes(p.status))
+  const archivedProjects = projects.filter((p) => ["archived", "suspended"].includes(p.status))
 
   const statusLabels: Record<string, string> = {
-    active: "Активен",
-    provisioning: "Развёртывание",
+    active: "Запись создана; размещение не подтверждено",
+    provisioning: "Ожидает проверки",
     suspended: "Приостановлен",
     archived: "Архив",
-    failed: "Ошибка",
+    failed: "Требует внимания",
+    draft: "Черновик",
   }
 
   const statusColors: Record<string, string> = {
-    active: "text-[#40E0D0]",
-    provisioning: "text-[#3498db]",
+    active: "text-white/60",
+    provisioning: "text-amber-300",
     suspended: "text-yellow-400",
     archived: "text-[#FAFAFA]/40",
     failed: "text-red-400",
@@ -168,9 +167,9 @@ export default function DashboardPage() {
         {/* Виджеты статуса */}
         <div className="grid gap-6 md:grid-cols-4 mb-10">
           {[
-            { label: "Активные проекты", value: String(activeProjects.length), color: "text-[#D4AF37]" },
-            { label: "Развёртывание", value: String(provisioningProjects.length), color: "text-[#3498db]" },
-            { label: "Завершено", value: String(archivedProjects.length), color: "text-[#40E0D0]" },
+            { label: "Проектные записи", value: String(projects.length), color: "text-[#D4AF37]" },
+            { label: "Требуют проверки", value: String(needsReviewProjects.length), color: "text-amber-300" },
+            { label: "В архиве / приостановлены", value: String(archivedProjects.length), color: "text-white/60" },
             { label: "Баланс", value: walletBalance !== null ? `${(walletBalance / 100).toLocaleString("ru-RU")} ₽` : "—", color: "text-[#D4AF37]" },
           ].map((stat) => (
             <div key={stat.label} className="glass rounded-xl p-6 neon-border text-center">
@@ -179,6 +178,10 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
+
+        {loadError && (
+          <div className="mb-6 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">{loadError}</div>
+        )}
 
         {/* Проекты */}
         <h2 className="text-2xl font-bold text-[#FAFAFA] mb-6">Мои проекты</h2>
@@ -207,18 +210,15 @@ export default function DashboardPage() {
                       </span>
                     </div>
                     <div className="flex items-center gap-3 text-sm text-[#FAFAFA]/70">
-                      {project.subdomain && <span>🔗 {project.subdomain}</span>}
                       <span>📅 {new Date(project.createdAt).toLocaleDateString("ru-RU")}</span>
                     </div>
+                    <p className="mt-3 text-xs leading-relaxed text-white/40">
+                      Статус записи не подтверждает фактическое размещение. Автоматический редактор и deployment пока не подключены.
+                    </p>
                   </div>
                   <div className="text-right">
-                    <Link
-                      href={project.status === "active" ? "/dashboard/live-editor" : "#"}
-                      className={`gradient-neon rounded-lg px-4 py-1.5 text-xs font-bold text-white neon-border transition-all inline-block mt-1 ${
-                        project.status !== "active" ? "opacity-50 pointer-events-none" : "hover:opacity-90"
-                      }`}
-                    >
-                      {project.status === "active" ? "Открыть" : project.status === "provisioning" ? "Развёртывается..." : "Архив"}
+                    <Link href="/dashboard/support" className="inline-flex rounded-full border border-white/15 px-4 py-2 text-xs text-white/70 hover:text-white">
+                      Уточнить статус
                     </Link>
                   </div>
                 </div>
