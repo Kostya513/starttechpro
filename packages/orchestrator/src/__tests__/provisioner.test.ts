@@ -1,3 +1,5 @@
+import { describe, expect, it } from "vitest"
+
 /**
  * Тесты для Provisioner
  *
@@ -7,8 +9,8 @@
  * - generateEnvVars: генерация переменных окружения
  */
 
-import { generateBranchName, generateSubdomain, generateEnvVars } from "./provisioner"
-import type { ProvisionRequest } from "./provisioner"
+import { generateBranchName, generateSubdomain, generateEnvVars } from "../provisioner"
+import type { ProvisionRequest } from "../provisioner"
 
 describe("Provisioner", () => {
   const mockProvision: ProvisionRequest = {
