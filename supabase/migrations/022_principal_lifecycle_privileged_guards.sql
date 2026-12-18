@@ -215,6 +215,59 @@ CREATE TRIGGER partner_referral_principal_lifecycle_guard
 BEFORE INSERT ON public.partner_referrals
 FOR EACH ROW EXECUTE FUNCTION public.guard_partner_referral_principal_lifecycle();
 
+-- A closed/inactive referrer must not prevent a new account from registering.
+-- Referral attribution is optional metadata; if the partner closes concurrently,
+-- skip the referral edge while preserving the new user's registration.
+CREATE OR REPLACE FUNCTION public.handle_new_user_referral()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+  v_code text;
+  v_partner_id uuid;
+  v_rate numeric(5,2);
+BEGIN
+  v_code := NULLIF(btrim(NEW.raw_user_meta_data ->> 'referral_code'), '');
+  IF v_code IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT code.partner_id, code.commission_rate
+    INTO v_partner_id, v_rate
+    FROM public.partner_codes AS code
+   WHERE code.referral_code = v_code
+     AND code.is_active = true;
+
+  IF v_partner_id IS NULL OR v_partner_id = NEW.id THEN
+    RETURN NEW;
+  END IF;
+
+  IF public.lock_principal_lifecycle_state(v_partner_id) IS DISTINCT FROM 'active' THEN
+    RETURN NEW;
+  END IF;
+
+  BEGIN
+    INSERT INTO public.partner_referrals (
+      partner_id, referred_user_id, commission_rate, referral_code,
+      lifetime_earnings, status
+    ) VALUES (
+      v_partner_id, NEW.id, v_rate, v_code, 0, 'active'
+    )
+    ON CONFLICT (partner_id, referred_user_id) DO NOTHING;
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    -- The partner may have entered closure after the initial lifecycle read.
+    NULL;
+  END;
+
+  RETURN NEW;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.handle_new_user_referral()
+  FROM PUBLIC, anon, authenticated, service_role;
+
 -- Recreate the atomic create RPC with a lifecycle row lock. Existing idempotent
 -- replays remain readable, but a new version cannot race a closure request.
 CREATE OR REPLACE FUNCTION public.create_project_version(
