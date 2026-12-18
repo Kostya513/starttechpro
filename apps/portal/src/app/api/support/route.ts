@@ -19,19 +19,18 @@ export async function POST(request: Request) {
     const body = await request.json()
     const { subject, message, category } = body
 
-    if (!subject || !message) {
-      return NextResponse.json({ error: "Тема и сообщение обязательны" }, { status: 400 })
+    if (typeof subject !== "string" || !subject.trim() || subject.trim().length > 160 ||
+        typeof message !== "string" || !message.trim() || message.trim().length > 10000) {
+      return NextResponse.json({ error: "Тема обязательна (до 160 символов), сообщение — до 10 000 символов" }, { status: 400 })
     }
 
     const { data, error } = await supabase
       .from("support_tickets")
       .insert({
         user_id: user.id,
-        subject,
-        message,
-        category: category || "general",
-        status: "open",
-        priority: "medium",
+        subject: subject.trim(),
+        message: message.trim(),
+        category: typeof category === "string" ? category.slice(0, 64) : "general",
       })
       .select()
       .single()
