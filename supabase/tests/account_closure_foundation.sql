@@ -64,6 +64,11 @@ $$;
 UPDATE public.user_wallets SET balance = 12500 WHERE user_id = '07000000-0000-4000-8000-000000000001';
 INSERT INTO public.wallet_transactions (user_id, type, amount, balance_after, description)
 VALUES ('07000000-0000-4000-8000-000000000001', 'topup', 12500, 12500, 'WP-13A preservation fixture');
+INSERT INTO public.payments (user_id, yookassa_id, amount, currency, status, metadata)
+VALUES (
+  '07000000-0000-4000-8000-000000000001',
+  'wp14a-existing-payment-intent', 1000, 'RUB', 'pending', '{}'::jsonb
+);
 INSERT INTO public.projects (user_id, name, type, description)
 VALUES ('07000000-0000-4000-8000-000000000001', 'WP-13A preservation project', 'website', 'must remain unchanged');
 
@@ -303,6 +308,56 @@ BEGIN
     RAISE EXCEPTION 'Unverified White Label royalty debit was allowed during closure';
   END IF;
 
+  -- Privileged payment-intent creation and partner onboarding must be gated
+  -- in the database, while updates that settle an existing payment remain valid.
+  v_failed := false;
+  BEGIN
+    INSERT INTO public.payments (user_id, yookassa_id, amount, currency, status, metadata)
+    VALUES (
+      '07000000-0000-4000-8000-000000000001',
+      'wp14a-blocked-new-payment-intent', 1000, 'RUB', 'pending', '{}'::jsonb
+    );
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'New privileged payment intent bypassed Principal lifecycle';
+  END IF;
+
+  UPDATE public.payments
+     SET provider_status = 'succeeded'
+   WHERE yookassa_id = 'wp14a-existing-payment-intent';
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Provider settlement update for an existing payment was blocked';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    INSERT INTO public.partner_codes (partner_id, referral_code, commission_rate, is_active)
+    VALUES ('07000000-0000-4000-8000-000000000001', 'wp14a-closed-partner-code', 20, true);
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Partner-code creation bypassed Principal lifecycle';
+  END IF;
+
+  v_failed := false;
+  BEGIN
+    INSERT INTO public.partner_referrals (
+      partner_id, referred_user_id, commission_rate, referral_code, lifetime_earnings, status
+    ) VALUES (
+      '07000000-0000-4000-8000-000000000002',
+      '07000000-0000-4000-8000-000000000001',
+      20, 'wp14a-closed-referral', 0, 'active'
+    );
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    v_failed := true;
+  END;
+  IF NOT v_failed THEN
+    RAISE EXCEPTION 'Partner referral creation bypassed Principal lifecycle';
+  END IF;
+
   SELECT count(*) INTO v_count FROM public.project_versions
    WHERE title = 'Pre-closure baseline';
   IF v_count <> 1 THEN
@@ -380,6 +435,15 @@ BEGIN
           WHERE user_id = '07000000-0000-4000-8000-000000000001') <> 1
      OR (SELECT count(*) FROM public.projects
           WHERE user_id = '07000000-0000-4000-8000-000000000001') <> 2
+     OR NOT EXISTS (SELECT 1 FROM public.payments
+                     WHERE yookassa_id = 'wp14a-existing-payment-intent'
+                       AND provider_status = 'succeeded')
+     OR EXISTS (SELECT 1 FROM public.payments
+                 WHERE yookassa_id = 'wp14a-blocked-new-payment-intent')
+     OR EXISTS (SELECT 1 FROM public.partner_codes
+                 WHERE partner_id = '07000000-0000-4000-8000-000000000001')
+     OR EXISTS (SELECT 1 FROM public.partner_referrals
+                 WHERE referred_user_id = '07000000-0000-4000-8000-000000000001')
      OR (SELECT count(*) FROM public.consent_events
           WHERE principal_id = '07000000-0000-4000-8000-000000000001') <> 3 THEN
     RAISE EXCEPTION 'Closure lifecycle changed financial, project or consent evidence';
