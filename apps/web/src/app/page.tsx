@@ -17,7 +17,7 @@ const releasedProjects = [
     subtitle: "Концепция Construction OS",
     description: "Концепция цифровой среды для строительных проектов: данные, процессы, участники и документация на протяжении жизненного цикла объекта.",
     category: "PropTech / Industrial",
-    status: "Концепции и направления",
+    status: "Концепция",
     gradient: "from-[#D4AF37] to-[#7E2FE0]",
     link: "/projects/buildverse",
   },
@@ -27,7 +27,7 @@ const releasedProjects = [
     subtitle: "Концепция B2B-инфраструктуры AI-заказов",
     description: "Концепция стандартизированного процесса заказа, оценки и приёмки кастомных AI-решений между бизнесом и исполнителями.",
     category: "AI Infrastructure / B2B",
-    status: "Релиз v1.0",
+    status: "Концепция",
     gradient: "from-[#BA55D3] to-[#3498db]",
     link: "/projects/prompt-studio",
   },
@@ -39,8 +39,7 @@ const devProjects = [
     title: "SynergyMind",
     subtitle: "Нейро-платформа для коллективных решений",
     description: "SynergyMind — это симфония коллективного разума, где технологии делают команды непобедимыми. Альтернатива традиционным соцсетям с AI-фасилитацией и синтезом идей в реальном времени.",
-    status: "Разработка",
-    progress: 65,
+    status: "Концепция",
     link: "/projects/synergymind",
   },
   {
@@ -48,8 +47,7 @@ const devProjects = [
     title: "ConnectSphere",
     subtitle: "Сервис инклюзивных коммуникаций",
     description: "ConnectSphere сближает людей через доступные, барьер-free инструменты. Фокус на интеграции аудиторий, разных языков, способностей и культур.",
-    status: "Разработка",
-    progress: 75,
+    status: "Концепция",
     link: "/projects/connectsphere",
   },
   {
@@ -57,8 +55,7 @@ const devProjects = [
     title: "GrowEasy",
     subtitle: "AI-ассистент для малого бизнеса",
     description: "GrowEasy возвышает малый бизнес до новых высот. AI-ассистент, который упрощает рост: от маркетинга и лидов до операций.",
-    status: "Исследование",
-    progress: 30,
+    status: "Концепция",
     link: "/projects/groweasy",
   },
   {
@@ -67,7 +64,6 @@ const devProjects = [
     subtitle: "Многоязычная образовательная платформа",
     description: "LearnSphere объединяет миллионы через образование. Многоязычная платформа с AI-переводом, персонализированными путями обучения и глобальным доступом.",
     status: "Концепция",
-    progress: 15,
     link: "/projects/learnsphere",
   },
   {
@@ -75,8 +71,7 @@ const devProjects = [
     title: "GreenPulse",
     subtitle: "Эко-сервис для устойчивого бизнеса",
     description: "GreenPulse защищает планету и бизнес. Помогает компаниям внедрять зелёные практики, отслеживать ESG-метрики, снижать углеродный след.",
-    status: "Планирование",
-    progress: 10,
+    status: "Концепция",
     link: "/projects/greenpulse",
   },
 ]
@@ -154,7 +149,7 @@ export default function Home() {
           <div className="mb-16 text-center">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/[0.05] border border-violet-500/30 px-4 py-2 font-manrope font-medium text-white text-sm">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[#40E0D0]" />
-              Релиз v1.0
+              Концепции
             </div>
             <h2 className="mb-4 text-4xl font-bold md:text-5xl text-white font-manrope">
               Продуктовые{" "}
@@ -195,7 +190,7 @@ export default function Home() {
           <div className="mb-16 text-center">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/[0.05] border border-violet-500/30 px-4 py-2 font-manrope font-medium text-white text-sm">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[#D4AF37]" />
-              В разработке
+              Исследование и концепции
             </div>
             <h2 className="mb-4 text-4xl font-bold md:text-5xl text-white font-manrope">
               Проекты в{" "}
