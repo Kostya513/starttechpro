@@ -4,6 +4,10 @@ import { createServerSupabase, createServiceClient } from "@/lib/supabase"
 
 export async function GET() {
   try {
+    if (process.env.NODE_ENV === "production" && process.env.ENABLE_SELF_SERVICE_BILLING !== "true") {
+      return NextResponse.json({ error: "Партнёрская программа пока не принимает новых участников." }, { status: 503 })
+    }
+
     const authClient = await createServerSupabase()
     const { data: { user }, error: authError } = await authClient.auth.getUser()
     if (authError || !user) return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
