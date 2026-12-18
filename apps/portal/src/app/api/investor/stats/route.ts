@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { createServerSupabase } from "@/lib/supabase"
+import { createServerSupabase, createServiceClient } from "@/lib/supabase"
 
 /**
  * API инвестора платформы
@@ -19,12 +19,7 @@ export async function GET() {
       return NextResponse.json({ error: "Не авторизован" }, { status: 401 })
     }
 
-    const { createClient } = require("@supabase/supabase-js")
-    const serviceClient = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!,
-      { auth: { autoRefreshToken: false, persistSession: false } }
-    )
+    const serviceClient = createServiceClient()
 
     // Профиль инвестора платформы
     const { data: investor } = await serviceClient
