@@ -198,15 +198,16 @@
 
 **Gate:** regression tests подтверждают неизменность текущих сценариев.
 
-### C5 — Vertical slice
-Начать с cloud-only безопасной задачи: принять запрос → создать durable task → построить plan → запросить read-only data → создать artifact → проверить artifact → показать timeline и результат. Без Computer Use, внешних сервисов и списаний.
+### C5 — First integrated hybrid vertical slice
+Первый рабочий сценарий StartTechPro должен пройти через общую экосистему: принять запрос в существующей поверхности → создать durable task → построить plan → выполнить разрешённое чтение → передать ограниченную typed command на paired Local Agent → выполнить безопасное Computer Use действие в одной выбранной desktop OS → создать/сохранить artifact → независимо проверить фактическое состояние, путь, содержимое и hash → показать общий timeline/evidence. Computer Use включён в первый рабочий срез, а не отложен за его пределы.
 
-**Gate:** полный E2E, restart recovery, audit trace и ownership tests.
+Ограничения: без финансовых операций, новых внешних сервисов, произвольного shell, destructive actions и критических внешних эффектов.
+
+**Gate:** полный hybrid E2E, restart recovery, device revoke, local+central policy enforcement, audit trace, artifact verification и ownership tests.
 
 ## 9. Вопросы, которые нельзя решать предположениями
 
-- Какой canonical Account/tenant является владельцем ресурсов: личный account каждого пользователя или организация/workspace?
-- Нужен ли shared workspace и multi-membership в первой версии или сначала personal workspace с совместимостью для будущего?
+- D-01 согласовано: Personal Account каждому существующему пользователю; модель сразу поддерживает Organization Accounts, multi-membership и shared Workspaces. Детали физической реализации остаются предметом schema/RLS review.
 - Где хранить artifacts: сначала существующее object storage окружение, локальный disk только в dev, либо позже выбранный Yandex storage adapter? Внешние сервисы сейчас не подключать.
 - Какой desktop OS target выбрать для первого Local Agent — только после сравнительного spike.
 
@@ -222,4 +223,4 @@
 - Production-код и миграции не изменялись.
 - Внешняя инфраструктура и staging DB не подключались.
 
-Следующий инженерный артефакт: **CONNECTOR_CANONICAL_DOMAIN_MODEL.md** с ERD, aggregate ownership, legacy mapping, lifecycle state machines и API/event schemas. После него — отдельный security/architecture decision review и план первого cloud-only vertical slice.
+Следующий инженерный артефакт: **CONNECTOR_CANONICAL_DOMAIN_MODEL.md** с ERD, aggregate ownership, legacy mapping, lifecycle state machines и API/event schemas. После него — отдельный security/architecture decision review и план первого интегрированного hybrid vertical slice с Local Agent и Computer Use.
