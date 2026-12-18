@@ -1,0 +1,481 @@
+# StartTechPro — P0 Remediation Engineering Plan
+
+**Версия:** 1.0  
+**Дата:** 18 декабря 2026 г.  
+**Статус:** утверждённая техническая декомпозиция; реализация ещё не начата  
+**Ветка:** `connector/architecture-foundation`  
+**Baseline audited:** `connector/architecture-foundation` после документационной итерации 7  
+**Область текущей итерации:** только инженерный план и критерии приёмки. Production-код, SQL, внешние ресурсы и deployments не изменялись.
+
+## 1. Цель и правила исполнения
+
+Этот документ переводит P0/P1 findings из:
+- `docs/STARTTECHPRO_SQL_RLS_FINANCIAL_LIFECYCLE_AUDIT.md`;
+- `docs/STARTTECHPRO_ECOSYSTEM_GAP_AND_COMPATIBILITY_MATRIX.md`;
+- `docs/STARTTECHPRO_ARCHITECTURE_TRACEABILITY_AND_TECHNICAL_DECOMPOSITION.md`
+
+в конкретные work packages с точками изменения, зависимостями, тестами и условиями закрытия.
+
+**Главное правило:** сначала закрываем возможность опасного поведения, а не просто добавляем проверку в UI/API. Существующие финансовые записи, ledger semantics, idempotency, payment/refund lifecycle, Principal IDs и legacy ownership сохраняются.
+
+### Запрещённые действия в рамках P0 remediation
+
+До отдельной приёмки запрещено:
+- включать production provisioning или автоматическое удаление внешней инфраструктуры;
+- включать self-service billing, wallet top-ups или subscription sales;
+- запускать миграцию на внешнюю Supabase/staging/production БД;
+- создавать Яндекс-ресурсы, подключать новые провайдеры или менять инфраструктуру;
+- удалять/переименовывать legacy `user_id`, финансовые таблицы или исторические записи;
+- удалять/анонимизировать существующих пользователей и финансовые данные;
+- публиковать текущие legal drafts как действующие договорные документы;
+- считать mock, UI, лог-запись или успешный HTTP response доказательством реального внешнего эффекта.
+
+## 2. Severity and release gates
+
+| ID | Finding | Priority | Gate |
+|---|---|---:|---|
+| P0-01 | Mock provisioning reaches real Billing debit | P0 | Must close before any mock provisioning invocation is permitted |
+| P0-02 | SECURITY DEFINER audit RPC may allow forged audit records | P0 | Must close before audit logs are relied on for security/compliance |
+| P0-03 | Consent evidence is derived from client-controlled auth metadata | P0 | Registration and legal acceptance remain disabled until approved evidence flow exists |
+| P0-04 | User deletion can cascade into business/financial evidence | P0 | No account deletion/closure automation or Account migration until retention model is approved and tested |
+| P0-05 | Deprovisioning can report archive success without deleting external resources | P0 | Automated deprovisioning/destructive cleanup remains disabled |
+| P0-06 | Legal offer/consent drafts conflict with current commercial positioning and contain placeholders | P0 release gate | No contract/payment/registration acceptance flow until legal approval |
+| P1-01 | Analytics SECURITY DEFINER RPC can accept caller-selected attribution | P1, security gate | Close before trusting analytics for user attribution or billing decisions |
+| P1-02 | Version-number helper lacks pinned search_path/grants and safe allocation semantics | P1 | Close before concurrent/version-sensitive writes are relied on |
+| P1-03 | Contact form UI/API feature flags can diverge | P1 | Close before enabling public contact intake |
+| P1-04 | Admin task API validation and admin user aggregation limits | P1 | Close before broad operational rollout |
+
+Priority labels describe engineering/release risk, not a confirmed exploit. For SQL RPC findings, actual exploitability must be confirmed against effective function ACLs, default privileges, exposed schemas and deployed role configuration.
+
+## 3. Baseline evidence — exact code locations
+
+### 3.1. Mock provisioning and financial debit
+
+| File | Observed code | Risk |
+|---|---|---|
+| `packages/orchestrator/src/provisioner.ts` | `provisionProject()` checks `NODE_ENV` and `ALLOW_MOCK_PROVISIONING`, then calls `checkBeforePublish()` and `deductFromWallet()` | Package-level mock execution can debit real wallet |
+| `packages/orchestrator/src/provisioner.ts` | `rollbackStep()` logs rollback actions, including refund, without executing compensation | Logs can be mistaken for compensation |
+| `packages/orchestrator/src/domain.ts` | Mock domain adapter selected under explicit env flag | Mock mode is package configuration, not an isolated no-money execution contract |
+| `apps/portal/src/app/api/orchestrator/provision/route.ts` | Auth, ownership and production/mock gate before package call | Route guard does not protect other callers of package |
+| `packages/orchestrator/src/billing.ts` | `deductFromWallet()` invokes atomic wallet RPC | This is a real financial mutation path |
+| `packages/orchestrator/src/__tests__/provisioner.test.ts` | Tests only naming/env helper functions | No package-level no-charge or compensation tests |
+
+### 3.2. SECURITY DEFINER functions
+
+| Migration | Function | Observed definition | Required action |
+|---|---|---|---|
+| `006_admin_tables.sql` | `log_audit_event(...)` | SECURITY DEFINER; accepts user, action, resource and details from parameters; no pinned search_path or explicit ACL in this migration | Restrict execution; trusted actor resolution; pin search_path; prevent forged actor/resource |
+| `005_analytics.sql` | `track_event(...)` | SECURITY DEFINER; accepts project_id/user_id/event metadata from parameters; no pinned search_path or explicit ACL in this migration | Restrict/replace with attribution-safe API; pin search_path |
+| `004_project_versions.sql` | `get_next_version_number(uuid)` | SECURITY DEFINER; unqualified table reference; MAX(version_number)+1; no explicit ACL in this migration | Remove definer if unnecessary; pin search_path; explicit ACL; safe allocation transaction |
+
+Migration `008_security_payment_hardening.sql` demonstrates the desired pattern for critical payment functions: pinned `search_path`, explicit REVOKE from PUBLIC/anon/authenticated and explicit GRANT to service_role. That hardening must not be applied mechanically to unrelated functions without checking all callers.
+
+### 3.3. Consent and legal state
+
+| File | Observed code | Risk |
+|---|---|---|
+| `apps/portal/src/app/register/page.tsx` | Browser calls `supabase.auth.signUp()` with accepted flags and `consent_version` in `options.data` | Metadata is client-controlled |
+| `supabase/migrations/008_security_payment_hardening.sql` | `handle_new_user_profile()` reads those metadata values and writes server timestamps/version columns | DB timestamp does not independently prove a legally valid acceptance event |
+| `supabase/migrations/002_legal_compliance.sql` | Profile consent timestamps and auth.users trigger | Initial trigger stores profile, not a complete evidence ledger |
+| `legal/offer.md` | DRAFT with operator placeholders; describes subscription/wallet and automated provisioning model | Conflicts with current project-based managed-delivery public positioning |
+| `legal/consent.md` | DRAFT with operator and processor details requiring confirmation | Not approved as operative consent document |
+
+### 3.4. Retention and deletion
+
+Earlier SQL/RLS audit identified auth-user foreign-key cascades affecting business and financial records, including wallets, payments/subscriptions and project-related records. Before any deletion policy is changed, the exact FK graph must be regenerated from the complete migrations and verified against the target DB catalog. The disposable CI schema is not evidence of deployed production data or retention obligations.
+
+### 3.5. Deprovisioning
+
+`packages/orchestrator/src/provisioner.ts`:
+- `deprovisionProject()` loads the project;
+- logs intended Vercel/domain/branch deletion;
+- updates the project status to `archived`;
+- returns `true` without provider deletion confirmation.
+
+`rollbackStep()` similarly logs intended cleanup/refund actions. Neither log entry proves compensation.
+
+### 3.6. Contact intake flag mismatch
+
+- `apps/web/src/app/contacts/page.tsx` uses `NEXT_PUBLIC_ENABLE_CONTACT_FORM`;
+- `apps/web/src/app/api/contacts/route.ts` uses `ENABLE_CONTACT_INTAKE`.
+
+These two values can drift. The API is still the authoritative operation boundary, but UI/API state must be driven by one server-owned capability configuration.
+
+## 4. Work package plan
+
+## WP-00 — Baseline and regression safety
+
+**Priority:** P0  
+**Scope:** tests and reproducible baseline only  
+**Files:**
+- `package.json`;
+- `packages/orchestrator/package.json`;
+- `supabase/tests/bootstrap.sql`;
+- `.github/workflows/ci.yml`;
+- new focused tests under package and SQL test directories.
+
+**Tasks:**
+1. Record exact branch HEAD and CI status before each remediation batch.
+2. Run current CI on the exact baseline commit; do not rely on earlier CI runs as evidence for later commits.
+3. Inventory every caller of the three SECURITY DEFINER functions before changing signatures/ACLs.
+4. Inventory all direct imports/callers of `provisionProject`, `deprovisionProject`, `deductFromWallet` and `checkBeforePublish`.
+5. Verify disposable PostgreSQL bootstrap role setup and which Supabase roles/default privileges it models.
+6. Keep existing financial lifecycle/concurrency tests unchanged as regression tests.
+
+**Acceptance:**
+- baseline results are tied to commit SHA;
+- all callers of affected functions are listed;
+- test harness can distinguish anon, authenticated and service_role;
+- no test uses live merchant/provider credentials.
+
+## WP-01 — Make mock provisioning incapable of charging
+
+**Priority:** P0  
+**Files:**
+- `packages/orchestrator/src/provisioner.ts`;
+- `packages/orchestrator/src/billing.ts` (only if a narrow port is needed; do not rewrite Billing);
+- `packages/orchestrator/src/domain.ts`;
+- `packages/orchestrator/src/hosting.ts`;
+- `apps/portal/src/app/api/orchestrator/provision/route.ts`;
+- `packages/orchestrator/src/__tests__/provisioner.test.ts`;
+- new focused tests under `packages/orchestrator/src/__tests__/`.
+
+**Design constraints:**
+1. Separate simulation from live provisioning as different execution contracts, not only an environment variable.
+2. Simulation must not import, receive or resolve a Billing mutation capability.
+3. Live provisioning must require explicit real provider adapters and a separately approved Billing/charge policy.
+4. No client-controlled request field can switch simulation into live mode or vice versa.
+5. A mock adapter cannot claim a provider resource was created.
+6. Do not change existing wallet RPCs, transaction types, pricing or ledger semantics in this package.
+
+**Preferred design direction:**
+- a pure `simulateProvisionProject` path with no DB, Billing or external provider side effects;
+- a separate live orchestration entry point that receives typed provider and Billing ports explicitly;
+- a discriminated execution mode whose simulation branch has no Billing port in its type;
+- keep current API route fail-closed until real provider integration is separately accepted.
+
+**Required tests:**
+- direct call to simulation path with wallet fixtures proves zero calls to `deductFromWallet`, wallet RPC, payment provider and DB mutation;
+- mock domain/hosting success cannot produce a real deployment-success state;
+- `NODE_ENV=production` rejects mock execution even when env flag is true;
+- unknown/missing provider adapter fails closed;
+- duplicate request does not double-charge in live-mode contract tests;
+- existing wallet/payment/refund tests remain green.
+
+**Acceptance:**
+- no possible simulation code path can reach Billing mutation;
+- the test calls the package entry point directly, bypassing API route;
+- production remains fail-closed;
+- no real charge occurs in tests.
+
+## WP-02 — Harden audit RPC and establish trusted audit writer
+
+**Priority:** P0  
+**Files:**
+- new additive migration `supabase/migrations/017_audit_rpc_hardening.sql` (proposed filename; create only after caller inventory);
+- `supabase/migrations/006_admin_tables.sql` as historical reference only; do not rewrite an already-applied migration;
+- all discovered audit call sites;
+- new SQL security tests under `supabase/tests/`.
+
+**Tasks:**
+1. Inventory every caller of `log_audit_event` in web, portal, internal, packages and SQL.
+2. Check actual function ACLs using `pg_proc.proacl`, effective default privileges and exposed schemas in an authorized staging catalog when available.
+3. For the new migration, pin a safe search_path and fully qualify referenced objects.
+4. Revoke EXECUTE from PUBLIC, anon and authenticated explicitly.
+5. Grant only the minimum role needed by the trusted server writer; likely service_role, subject to caller inventory.
+6. Do not accept arbitrary actor identity from an untrusted browser. Derive user actor from verified server auth context; service operations may carry a validated actor context from trusted server code.
+7. Make audit records append-only to application roles; no update/delete path for ordinary users.
+8. Do not silently discard existing audit history.
+
+**Required tests:**
+- anon cannot execute;
+- authenticated cannot execute unless a separately reviewed safe function is intentionally exposed;
+- service_role can write;
+- authenticated cannot forge another user, action, resource, IP or user-agent;
+- ordinary roles cannot update/delete audit rows;
+- `search_path` cannot be shadowed by an attacker-created object;
+- server call sites preserve the actual actor and correlation context.
+
+**Acceptance:**
+- only trusted callers can write audit rows;
+- caller identity cannot be forged through RPC parameters;
+- exact ACL and search_path assertions run in CI;
+- no production claims until live grants/exposed schema are verified.
+
+## WP-03 — Harden analytics attribution RPC
+
+**Priority:** P1 security gate  
+**Files:**
+- new additive migration `supabase/migrations/018_analytics_rpc_hardening.sql` (proposed sequence; coordinate with WP-02);
+- `supabase/migrations/005_analytics.sql` as historical reference;
+- all analytics call sites;
+- new SQL tests.
+
+**Tasks:**
+1. Inventory all callers of `track_event`.
+2. Decide whether analytics writes are server-only or whether authenticated client telemetry is required.
+3. For server-only mode, revoke PUBLIC/anon/authenticated and grant service_role only.
+4. If client telemetry is required, introduce a separate safe function that derives `user_id` from `auth.uid()`, verifies project ownership, constrains event type/name/metadata size and does not accept arbitrary IP/user-agent attribution.
+5. Pin search_path and qualify objects.
+6. Apply data minimization and retention to metadata/session identifiers.
+
+**Required tests:**
+- user A cannot submit analytics as user B;
+- user A cannot attach events to user B's project;
+- event metadata size/type validation;
+- anon cannot execute privileged writer;
+- service writer attribution is explicit and audited.
+
+**Acceptance:** no caller can inject another user's/project's analytics identity.
+
+## WP-04 — Safe project-version allocation
+
+**Priority:** P1  
+**Files:**
+- new additive migration `supabase/migrations/019_project_version_rpc_hardening.sql` (proposed sequence);
+- `supabase/migrations/004_project_versions.sql` as historical reference;
+- all version creation call sites;
+- new concurrency SQL tests.
+
+**Tasks:**
+1. Inventory all call sites of `get_next_version_number`.
+2. Determine whether callers calculate a number and insert in separate transactions.
+3. Remove SECURITY DEFINER if caller permissions allow; otherwise pin search_path and grant only minimum role.
+4. Fully qualify `public.project_versions`.
+5. Replace MAX+1 read-then-insert with an atomic allocation/insert transaction that serializes on the project row or uses another proven per-project allocator.
+6. Retain `UNIQUE(project_id, version_number)` as the final invariant.
+7. Return a conflict/retry outcome on duplicate/concurrent creation; never silently overwrite another version.
+
+**Required tests:**
+- concurrent version creation for the same project yields unique monotonic version numbers;
+- different projects can allocate independently;
+- cross-user project access is denied;
+- function ACL/search_path tests;
+- transaction rollback does not consume or duplicate a version unexpectedly.
+
+**Acceptance:** no race can create duplicate versions or bypass project authorization.
+
+## WP-05 — Trusted consent evidence and legal release gate
+
+**Priority:** P0  
+**Files:**
+- `apps/portal/src/app/register/page.tsx`;
+- new server-side consent endpoint/service under `apps/portal/src/app/api/` and `apps/portal/src/lib/`;
+- additive migration after legal/data design approval;
+- `supabase/migrations/008_security_payment_hardening.sql` as historical reference;
+- `legal/offer.md`, `legal/consent.md`, privacy and public legal surfaces;
+- registration and consent tests.
+
+**Tasks:**
+1. Keep `NEXT_PUBLIC_ENABLE_PUBLIC_REGISTRATION` disabled until operator, jurisdiction, offer, privacy notice, processors, retention and acceptance semantics are legally approved.
+2. Stop treating browser-supplied `raw_user_meta_data` booleans/version strings as sufficient evidence.
+3. Define a versioned document registry with immutable document version, content hash, effective date and publication status.
+4. Define separate consent/acceptance purposes: offer acceptance, privacy/legal basis, optional newsletter. Do not bundle optional newsletter with mandatory acceptance.
+5. Capture a server-generated event with server time, document version/hash, purpose, authenticated/pre-registration context, request correlation and appropriate technical evidence. Do not accept client-supplied timestamps or arbitrary document versions.
+6. For pre-registration, design a short-lived, single-use consent intent bound to the registration attempt; define replay, expiry, duplicate email and abandoned-registration behavior.
+7. Link the accepted evidence to Principal after successful signup without losing the original pre-registration event.
+8. Make consent evidence immutable to ordinary authenticated users.
+9. Decide legal retention and withdrawal behavior with counsel; consent withdrawal must not automatically erase legally required financial records.
+10. Do not infer that a server-side timestamp alone proves legal sufficiency. Counsel must approve the evidence model and document text.
+
+**Required tests:**
+- changing browser metadata cannot manufacture an acceptance event;
+- wrong/expired/replayed intent is rejected;
+- document version/hash mismatch is rejected;
+- newsletter remains optional and independent;
+- no registration if required current legal documents are unavailable/unapproved;
+- ordinary user cannot edit or delete evidence;
+- signup failure/confirmation flow does not leave a misleading accepted account;
+- event is linked to correct Principal only once.
+
+**Acceptance:**
+- registration remains disabled until legal approval;
+- accepted evidence is server-recorded and immutable;
+- document content hash and exact version are retrievable;
+- no unapproved legal document can be accepted.
+
+## WP-06 — Account closure, deletion and financial retention
+
+**Priority:** P0 before account closure or Account migration  
+**Files:**
+- new retention design document and data inventory;
+- new additive SQL migration only after legal and data-owner approval;
+- FK definitions across `001_financial_architecture.sql`, `003_payments_subscriptions.sql`, `004_project_versions.sql`, `006_admin_tables.sql`, `007_support_tickets.sql`, `009_partner_referral_attribution.sql` and subsequent migrations;
+- tests for deletion/retention and Account mapping.
+
+**Tasks:**
+1. Generate a complete FK graph from migrations and, later, authorized live catalog.
+2. Classify every table: financial evidence, legal evidence, customer content, operational history, analytics, credentials/secrets, transient data.
+3. Define retention basis and period for each class with legal counsel.
+4. Separate account closure, authentication disablement, identity anonymization and legally required record retention.
+5. Remove blanket destructive cascades only through additive, tested migration after impact analysis.
+6. Preserve payment/refund/ledger references and audit evidence; where lawful, pseudonymize Principal-linked fields rather than deleting financial facts.
+7. Define behavior for open refunds, debts, subscriptions, partner commissions, support cases and active projects.
+8. Ensure no Account/Workspace migration changes legacy `user_id` ownership semantics.
+
+**Required tests:**
+- deleting/disabling auth identity does not erase required financial/refund/audit evidence;
+- retention expiry is deterministic and auditable;
+- active financial operations block unsafe closure;
+- anonymization preserves ledger balance and reconciliation;
+- restore/recovery can reconstruct required evidence.
+
+**Acceptance:** no deletion path can silently destroy financial or legally required records. No production data operation before legal and live-schema approval.
+
+## WP-07 — Provisioning compensation and deprovision reconciliation
+
+**Priority:** P0 before any automated deprovisioning; otherwise remains hard-disabled  
+**Files:**
+- `packages/orchestrator/src/provisioner.ts`;
+- `packages/orchestrator/src/domain.ts`;
+- `packages/orchestrator/src/hosting.ts`;
+- provider adapter contracts;
+- `apps/portal/src/app/api/orchestrator/provision/route.ts`;
+- package saga/compensation tests.
+
+**Tasks:**
+1. Distinguish project archive (logical lifecycle) from external resource deletion.
+2. Introduce explicit provider capability and operation receipts for branch, domain, hosting and deployment actions.
+3. Record each successful external side effect durably before proceeding to the next irreversible step.
+4. Implement idempotent compensating actions for providers that support them.
+5. If compensation is unsupported or outcome uncertain, transition to `reconciliation_required`/manual review; never report rollback success.
+6. Do not refund automatically unless a verified compensation/refund policy is approved and linked to Billing's refund lifecycle.
+7. Do not mark resources deleted or project fully deprovisioned until provider confirmation is persisted.
+8. Keep automatic deprovisioning disabled until real provider sandbox tests pass.
+
+**Required tests:**
+- provider timeout before side effect;
+- provider timeout after side effect but before response;
+- duplicate compensation request;
+- partial cleanup;
+- provider says resource missing;
+- provider rejects deletion;
+- worker crash and retry;
+- project cannot be marked deprovisioned while any resource is unresolved.
+
+**Acceptance:** system reports the actual known state, not intended cleanup; unresolved outcomes are visible and recoverable.
+
+## WP-08 — Contact intake feature-gate consistency
+
+**Priority:** P1  
+**Files:**
+- `apps/web/src/app/contacts/page.tsx`;
+- `apps/web/src/app/api/contacts/route.ts`;
+- shared server-only capability/config module;
+- page/API integration tests.
+
+**Tasks:**
+1. Replace independent UI/API flags with one server-owned capability decision.
+2. Render the form state from server-resolved availability; keep API enforcement authoritative.
+3. Do not rely on a public environment variable as authorization.
+4. Keep rate limiting, honeypot and validation behavior intact.
+5. Derive the active privacy document version from the server's approved document registry rather than trusting an arbitrary client string.
+6. Return a stable disabled response and user-facing disabled state.
+
+**Required tests:**
+- enabled/disabled behavior matches between rendered page and API;
+- API remains closed if UI is bypassed;
+- environment/config absence fails closed;
+- rate limiting and honeypot regressions remain green;
+- request cannot select a stale/unapproved privacy version.
+
+**Acceptance:** no UI/API flag drift; no request can bypass server policy.
+
+## WP-09 — Internal operations API hardening
+
+**Priority:** P1  
+**Files:**
+- `apps/internal/src/app/api/admin/tasks/route.ts`;
+- `apps/internal/src/app/api/admin/users/route.ts`;
+- shared validators and tests.
+
+**Tasks:**
+1. Validate title/description, task status/priority, due date, assignee and project IDs.
+2. Verify referenced assignee/project exists and is eligible; do not accept arbitrary foreign IDs.
+3. Add bounded pagination and explicit total/hasMore/truncated response semantics to users aggregation.
+4. Do not imply a bounded sample is a complete user count.
+5. Preserve requireAdmin and service-role isolation.
+
+**Acceptance:** invalid references are rejected; list endpoints disclose truncation/pagination accurately; non-admin cannot access.
+
+## 5. Execution order and dependencies
+
+| Order | Work package | Depends on | Why this order |
+|---:|---|---|---|
+| 0 | WP-00 baseline | None | Establish exact evidence and all call sites |
+| 1 | WP-01 mock/Billing isolation | WP-00 | Immediate financial safety |
+| 2 | WP-02 audit writer hardening | WP-00 | Prevent forged security evidence |
+| 3 | WP-05 consent/legal gate design | WP-00 | Registration remains closed until valid evidence |
+| 4 | WP-06 retention/deletion design | WP-00 + legal input | Prevent irreversible data loss |
+| 5 | WP-07 provisioning compensation | WP-01 + provider inventory | Prevent false success and unsafe cleanup |
+| 6 | WP-03 analytics attribution | WP-00 | Protect analytics trust |
+| 7 | WP-04 version allocation | WP-00 | Protect concurrent project history |
+| 8 | WP-08 contact flag consistency | WP-00 + legal doc registry | Enable safe public intake |
+| 9 | WP-09 admin API hardening | WP-00 | Operational correctness |
+
+WP-01 and WP-02 are the first implementation candidates. WP-05 and WP-06 require legal/domain decisions before schema or product behavior is changed. WP-07 remains fail-closed until real provider adapters and compensation semantics exist.
+
+## 6. Required test matrix
+
+| Test family | Required cases | Test location |
+|---|---|---|
+| Provisioning no-charge | Direct package simulation; zero Billing/DB/provider mutations | `packages/orchestrator/src/__tests__/` |
+| Billing regression | Wallet debit/credit, idempotency, refund lifecycle and concurrency unchanged | Existing package/SQL tests |
+| SQL function ACL | anon/authenticated/service_role EXECUTE matrix | `supabase/tests/` |
+| SQL search_path | Shadow object cannot hijack SECURITY DEFINER function | `supabase/tests/` |
+| Audit integrity | No actor spoofing; append-only behavior | `supabase/tests/` |
+| Analytics integrity | No cross-user/project attribution | `supabase/tests/` |
+| Consent integrity | replay, expiry, hash mismatch, optional newsletter, immutable evidence | portal API + SQL tests |
+| Retention | auth deletion, anonymization, refunds, ledger and audit retention | `supabase/tests/` |
+| Provisioning saga | uncertain outcomes, compensation, retry, reconciliation | orchestrator tests |
+| Contact intake | UI/API parity, feature closed, rate limit, honeypot, privacy version | web tests |
+| Admin API | invalid references, pagination, truncation and authorization | internal API tests |
+
+## 7. CI and external verification gates
+
+Current CI is a repository validation environment using PostgreSQL 16 and placeholder Supabase/YooKassa environment values. It is not a connected Supabase or YooKassa sandbox.
+
+For every implementation commit:
+1. CI must run on the exact commit SHA.
+2. Typecheck, unit tests, lint and production build must pass.
+3. All migrations must apply to a fresh disposable PostgreSQL database.
+4. SQL privilege/RLS tests must run under distinct roles, not only postgres superuser.
+5. Existing financial lifecycle and concurrency tests must pass unchanged.
+6. New tests must fail against the vulnerable behavior and pass after the fix.
+7. External integration checks must be marked pending until an authorized staging/sandbox environment is explicitly connected and tested.
+
+No credentials are to be pasted into chat. No external resources are created by this plan.
+
+## 8. Definition of done
+
+P0 remediation is not complete until:
+- mock execution cannot invoke any real Billing mutation;
+- audit RPC can only be written through trusted server context;
+- legal consent evidence is independently server-recorded and immutable, with counsel-approved documents;
+- account closure cannot erase required financial/legal evidence;
+- deprovisioning cannot report success without provider receipts;
+- legal drafts are not treated as active terms;
+- regression, ACL, RLS, concurrency and failure-path tests pass;
+- exact commit CI is green;
+- any external verification gap remains explicitly visible.
+
+P1 work may be scheduled in the same remediation stream but must not be mislabeled P0-complete until its own tests and acceptance criteria pass.
+
+## 9. Explicitly unresolved decisions
+
+1. Legal operator, jurisdictions, applicable law, retention periods and processor list.
+2. Whether analytics writes are server-only or need a constrained authenticated client endpoint.
+3. Exact callers and intended semantics of `get_next_version_number`.
+4. Which provider adapters are ever authorized for live provisioning and which compensation APIs they support.
+5. Whether Account closure means disable, anonymize, delete selected data or a staged combination.
+6. The final capability configuration API used by public server-rendered pages and route handlers.
+
+These decisions are not guessed by this plan. Where a decision is unresolved, the related feature remains disabled or fail-closed.
+
+## 10. Final engineering position
+
+The first remediation change must eliminate the mock-to-Billing call path. The second must close the audit writer's trust boundary. Both can be tested without connecting external services or changing existing customer data.
+
+Consent, deletion/retention and deprovisioning require more than code changes: they need approved legal/data semantics and explicit external evidence. Until those decisions are resolved, their flows stay disabled.
+
+This plan preserves StartTechPro as one integrated ecosystem. It does not split CONNECTOR into a separate product, does not replace the financial domain, and does not authorize infrastructure migration or production rollout.
