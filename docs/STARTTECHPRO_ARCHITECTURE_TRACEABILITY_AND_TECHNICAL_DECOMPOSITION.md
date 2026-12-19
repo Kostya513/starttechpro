@@ -629,7 +629,7 @@ The most important immediate engineering action is not to build more AI UI. It i
 
 The current GitHub repository state was rechecked on 2026-12-19:
 
-- `ecosystem-v1` remains the default/source branch and is protected from all work in this stream.
+- `ecosystem-v1` remains the default/source branch and has not been modified by this work stream. A GitHub API check on 2026-12-19 reported `protected: false`; therefore, formal GitHub branch-protection rules are not confirmed and must not be described as enabled. The working procedure still prohibits changes, merges or repurposing of this branch.
 - `connector/architecture-foundation` is the only working branch for this implementation stream.
 - Exactly two branches are present: `ecosystem-v1` and `connector/architecture-foundation`.
 - Draft PR #1 and Draft PR #2 are both closed; both targeted `ecosystem-v1`. There is no open PR for this work.
