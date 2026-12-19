@@ -12,6 +12,10 @@ export interface ExactLine {
 }
 
 function assertExactKeys(value: Record<string, string>, expected: string[]): void {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.values(value).some((item) => typeof item !== "string")) {
+    throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Policy parameters must be a string-valued object");
+  }
   const actual = Object.keys(value).sort();
   const wanted = [...expected].sort();
   if (actual.length !== wanted.length || actual.some((key, index) => key !== wanted[index])) {
@@ -31,9 +35,9 @@ export function calculatePolicyLine(policy: FinancialPricingPolicy, payload: Rec
     case "unit_rate.v1": {
       assertExactKeys(p, ["unit", "rateMinorPerUnit"]);
       if (typeof payload.quantity !== "string" || typeof payload.unit !== "string" ||
-          typeof p.unit !== "string" || payload.unit !== p.unit ||
+          p.unit !== "unit" || payload.unit !== p.unit ||
           typeof p.rateMinorPerUnit !== "string") {
-        throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Unit-rate policy or evidence fields are invalid");
+        throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Unit-rate policy contains an unsupported unit or invalid evidence fields");
       }
       const quantity = parseQuantity(payload.quantity);
       const rate = parseUnsignedInteger(p.rateMinorPerUnit, "rateMinorPerUnit");
