@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { identifier,timestamp,createTask,createTaskWithEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,evaluateTaskOutcome,classifyIdempotencyRequest,DomainError } from "../index.js";
+import { identifier,timestamp,createTask,createTaskWithEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,evaluateTaskOutcome,classifyIdempotencyRequest,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
