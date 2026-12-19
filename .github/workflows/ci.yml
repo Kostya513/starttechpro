@@ -50,12 +50,6 @@ jobs:
       - name: Financial engine regression tests
         run: npm run --workspace @starttechpro/financial-engine test
 
-      - name: Financial engine type validation
-        run: npm run --workspace @starttechpro/financial-engine typecheck
-
-      - name: Financial engine regression tests
-        run: npm run --workspace @starttechpro/financial-engine test
-
       - name: TypeScript validation
         run: npm run typecheck
 
