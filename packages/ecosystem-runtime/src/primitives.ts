@@ -22,7 +22,7 @@ export function identifier<T extends string>(value: string, name: T): Brand<stri
   return value as Brand<string, T>;
 }
 export function timestamp(value: string): Timestamp {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0,19) !== value.slice(0,19)) throw new TypeError("Invalid canonical UTC timestamp");
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0,19) !== value.slice(0,19)) throw new TypeError("Invalid canonical UTC timestamp");
   return value as Timestamp;
 }
 export function nonNegativeInteger<T extends number>(value: number, name: string): Brand<number, string> {
