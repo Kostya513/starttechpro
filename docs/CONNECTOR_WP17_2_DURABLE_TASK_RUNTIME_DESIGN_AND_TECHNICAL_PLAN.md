@@ -9,7 +9,7 @@
 **Scope:** durable Task/Plan/Step/Attempt/Event persistence, transactional state changes, idempotency, worker leases, recovery and outbox design  
 **Explicitly not authorized:** SQL migration, application/API implementation, worker deployment, queue/provider selection, live database changes or production activation
 
-## 1. Objective and decision required
+## 1. Objective and accepted design baseline
 
 Convert the pure domain contracts in `@starttechpro/ecosystem-runtime` into a durable, crash-safe execution runtime design without creating a second identity, account, workspace, task or financial system.
 
@@ -23,14 +23,14 @@ The user approved the WP-17.2 design and technical plan. The seven design areas 
 
 ### Accepted design areas
 
-Approve or amend:
+The accepted design baseline covers:
 1. the transactional aggregate and event persistence model;
 2. idempotency receipt semantics and uniqueness scope;
 3. lease ownership and fencing protocol;
 4. transactional outbox and at-least-once dispatch model;
 5. recovery, retry and cancellation semantics;
 6. security, tenancy and migration gates;
-7. the proposed implementation sequence and acceptance matrix.
+7. the implementation sequence and acceptance matrix.
 
 ## 2. Canonical ownership and non-duplication
 
@@ -446,7 +446,7 @@ Rollback must not destroy accepted Task history. Disable new writes/dispatch fir
 
 Concurrency tests must use independent database sessions/transactions; sequential unit tests alone are insufficient.
 
-## 11. Implementation work breakdown after approval
+## 11. Gated implementation work breakdown
 
 The implementation should be split into separately reviewable gates:
 
@@ -492,7 +492,7 @@ No subpackage is automatically approved by approving this design. Each implement
 
 ## 13. Acceptance criteria for the design package
 
-WP-17.2 design is ready for approval only when:
+WP-17.2 design acceptance criteria — recorded as satisfied at the design level, with implementation prerequisites still outstanding:
 - logical entities and canonical ownership are unambiguous;
 - Account/Workspace physical dependency is explicit and not bypassed;
 - aggregate/event atomicity is implementable and testable;
@@ -505,4 +505,4 @@ WP-17.2 design is ready for approval only when:
 - concurrency/crash tests are specified;
 - implementation is divided into separately accepted gates.
 
-**Decision requested:** approve WP-17.2 design and technical direction, or identify amendments. No implementation or SQL migration begins until explicit approval.
+**Disposition:** WP-17.2 design and technical direction are approved. This does not authorize implementation. Each implementation gate remains separately blocked until its own prerequisites, plan and explicit authorization are satisfied.
