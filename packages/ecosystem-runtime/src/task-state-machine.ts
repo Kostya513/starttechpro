@@ -1,5 +1,5 @@
 import { DomainError } from "./errors.js";
-import { TERMINAL_TASK_STATES, TASK_STATES, type Task, type TaskStatus, assertTaskScopeUnchanged } from "./task.js";
+import { TERMINAL_TASK_STATES, TASK_STATES, type Task, type TaskStatus, assertTaskScopeUnchanged, validateTaskAggregate } from "./task.js";
 import { identifier, timestamp, type PlanVersion, type Revision, type Timestamp } from "./primitives.js";
 import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
 const transitions: Record<TaskStatus, readonly TaskStatus[]> = {
@@ -11,6 +11,7 @@ const transitions: Record<TaskStatus, readonly TaskStatus[]> = {
 };
 export interface TaskTransition { readonly to: TaskStatus; readonly expectedRevision: number; readonly at: Timestamp; readonly reason: string; readonly reconciliationVerified?: boolean; readonly approvalVerified?: boolean; }
 export function transitionTask(task: Task, command: TaskTransition): Task {
+  validateTaskAggregate(task);
   if (!Number.isSafeInteger(command.expectedRevision)||command.expectedRevision<0||task.revision !== command.expectedRevision) throw new DomainError("STALE_REVISION","Task revision does not match");
   if (TERMINAL_TASK_STATES.includes(task.status)) throw new DomainError("TERMINAL_MUTATION","Terminal Task cannot change");
   if (!TASK_STATES.includes(command.to)) throw new DomainError("INVALID_TRANSITION","Unknown Task state");
@@ -34,6 +35,7 @@ export function allowedTaskTransitions(status: TaskStatus): readonly TaskStatus[
  * must commit this aggregate and its event intent atomically.
  */
 export function activateTaskPlan(task:Task, plan:ExecutionPlan, expectedRevision:number, at:Timestamp):Task {
+  validateTaskAggregate(task);
   validateExecutionPlan(plan);
   if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0||task.revision!==expectedRevision)
     throw new DomainError("STALE_REVISION","Task revision does not match for Plan activation");
