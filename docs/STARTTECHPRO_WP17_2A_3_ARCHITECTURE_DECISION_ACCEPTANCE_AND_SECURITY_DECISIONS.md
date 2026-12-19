@@ -125,3 +125,32 @@ If this evidence is unavailable, physical schema design remains blocked. Do not 
 **Physical schema / SQL:** blocked on secondary decision closure and authorized live catalog evidence.  
 **WP-17.2 durable persistence:** remains blocked until shared Account/Workspace ownership is physically established and accepted.
 
+
+
+## 9. WP-17.2A.5 decision acceptance addendum — 2026-12-19
+
+The user explicitly accepted all eight recommendations D-01 through D-08 in the WP-17.2A.5 Shared Ownership Decision Register.
+
+Their status is now **ACCEPTED ARCHITECTURE DECISIONS** and supersedes the earlier "recommendation" / "still required" status recorded in Sections 3 and 8 above. The earlier text is retained as historical context for the decision process.
+
+Accepted outcomes:
+
+1. Account Owner/Admin governance authority does not imply Workspace content access. Workspace content access requires explicit active WorkspaceMembership.
+2. Organization Account Owner has no automatic Workspace content membership; any content access requires explicit WorkspaceMembership.
+3. Principal closure must not cascade-delete or orphan Account, Workspace, Project, Finance or CONNECTOR resources. Critical ownership must be transferred or handled through an explicitly approved exceptional disposition before final closure.
+4. Current-state membership records are supplemented by append-only security/domain events for membership and ownership transitions.
+5. Prefer narrow direct RLS policies for simple predicates; use hardened helper functions only when justified and validated against the deployed catalog.
+6. Billing Manager is limited to the defined billing scope and does not receive general Finance ledger, wallet, refund, payout, transfer, investment or ledger-adjustment authority.
+7. Workspace Admin does not automatically receive destructive-content, secrets, integrations, device-control or high-impact CONNECTOR privileges; these require distinct capabilities and policy/approval gates.
+8. Resources are classified by authoritative domain and explicit scope. Project bindings, task relations, Account roles and UI visibility do not independently grant resource access. Finance and secrets remain outside generic Workspace content access.
+
+These accepted decisions close the D-01—D-08 decision gate. They do **not** authorize SQL/DDL, migrations, backfill, live database mutation, application enforcement, Finance changes or deployment.
+
+## 10. Updated disposition
+
+- WP-17.2A.1 foundational Account / Workspace decisions: **ACCEPTED**.
+- WP-17.2A.5 D-01 through D-08: **ACCEPTED**.
+- Role-to-capability matrix WP-17.2A.4: **must be reconciled as a normative matrix against the accepted decisions**.
+- Account / Workspace / Membership lifecycle vocabulary and transition invariants: **next design artifact; subject to review**.
+- Physical schema / SQL: **BLOCKED** until authorized read-only deployed-catalog evidence is obtained and reconciled.
+- Durable Task Runtime persistence: **BLOCKED** until shared Account / Workspace ownership is physically established and separately accepted.
