@@ -2,10 +2,10 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.5  
-**Status:** DECISION REGISTER — RECOMMENDATIONS ONLY; NOT ACCEPTED  
+**Status:** ACCEPTED AND BINDING DECISION REGISTER — historical recommendation wording superseded  
 **Branch:** `connector/architecture-foundation`  
 **Baseline:** `f8950cb93b6dce7cdc30dc69d95a010fd50dad83`  
-**Scope:** consolidate unresolved governance, lifecycle, authorization and resource-boundary decisions before physical schema design  
+**Scope:** record accepted governance, lifecycle, authorization and resource-boundary decisions before separately gated physical schema design  
 **Excluded:** SQL/DDL, migrations, live database access or mutation, application enforcement, Finance changes, production rollout and changes to `ecosystem-v1`
 
 ## 1. Purpose
