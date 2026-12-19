@@ -58,7 +58,7 @@ export function createTaskPlanActivatedEventIntent(before:Task,after:Task,plan:E
  return validateTaskEventIntent({
   taskId:after.id,type:"task.plan_activated",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
   occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId?{causationId:context.causationId}:{}),
-  payload:{planId:plan.id,planVersion:plan.version,activatedAt:plan.activatedAt as string,revision:after.revision},
+  payload:{planId:plan.id,planVersion:plan.version,activatedAt:plan.activatedAt ?? null,revision:after.revision},
   classification:"internal",aggregateRevision:after.revision
  });
 }
