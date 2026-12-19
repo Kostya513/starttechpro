@@ -1,5 +1,5 @@
 import { DomainError } from "./errors.js";
-import type { PlanStep } from "./execution-plan.js";
+import { validatePlanGraph, type PlanStep } from "./execution-plan.js";
 import type { TaskStatus } from "./task.js";
 
 export interface OutcomeEvidence {
@@ -8,12 +8,47 @@ export interface OutcomeEvidence {
 }
 
 const TERMINAL_STEP_STATUSES = new Set(["succeeded", "failed", "skipped", "cancelled"]);
+const STEP_FIELDS = new Set(["id", "key", "required", "dependsOn", "postconditions", "status"]);
+
+function validateOutcomeSteps(steps: readonly PlanStep[]): void {
+  if (!Array.isArray(steps) || steps.length === 0) {
+    throw new DomainError("INVALID_VALUE", "Task outcome requires at least one Step");
+  }
+  for (const step of steps) {
+    if (!step || typeof step !== "object" || Array.isArray(step) ||
+        Reflect.ownKeys(step).some(key => typeof key !== "string" || !STEP_FIELDS.has(key))) {
+      throw new DomainError("INVALID_VALUE", "Task outcome contains an invalid Step envelope");
+    }
+  }
+  validatePlanGraph(steps);
+}
+
+function validateOutcomeEvidence(evidence: OutcomeEvidence): void {
+  const evidenceFields = new Set(["postconditionsVerified", "reconciliationVerified"]);
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence) ||
+      (Object.getPrototypeOf(evidence) !== Object.prototype && Object.getPrototypeOf(evidence) !== null) ||
+      Reflect.ownKeys(evidence).some(key => typeof key !== "string" || !evidenceFields.has(key))) {
+    throw new DomainError("INVALID_VALUE", "Task outcome evidence has an invalid envelope");
+  }
+  if (evidence.reconciliationVerified !== undefined && typeof evidence.reconciliationVerified !== "boolean") {
+    throw new DomainError("INVALID_VALUE", "Reconciliation evidence must be boolean");
+  }
+  const map = evidence.postconditionsVerified;
+  if (!map || typeof map !== "object" || Array.isArray(map) ||
+      (Object.getPrototypeOf(map) !== Object.prototype && Object.getPrototypeOf(map) !== null)) {
+    throw new DomainError("INVALID_VALUE", "Postcondition evidence must be a plain record");
+  }
+  for (const key of Reflect.ownKeys(map)) {
+    if (typeof key !== "string" || !key.trim() || key.length > 256 || /[\\u0000-\\u001f]/.test(key) ||
+        typeof map[key] !== "boolean") {
+      throw new DomainError("INVALID_VALUE", "Postcondition evidence entries must have bounded keys and boolean values");
+    }
+  }
+}
 
 function postconditionVerified(evidence: OutcomeEvidence, key: string): boolean {
-  const map = evidence?.postconditionsVerified;
-  return !!map && typeof map === "object" &&
-    (Object.getPrototypeOf(map) === Object.prototype || Object.getPrototypeOf(map) === null) &&
-    Object.prototype.hasOwnProperty.call(map, key) && map[key] === true;
+  return Object.prototype.hasOwnProperty.call(evidence.postconditionsVerified, key) &&
+    evidence.postconditionsVerified[key] === true;
 }
 
 function succeededStepsAreVerified(steps: readonly PlanStep[], evidence: OutcomeEvidence): boolean {
@@ -26,9 +61,8 @@ export function evaluateTaskOutcome(
   steps: readonly PlanStep[],
   evidence: OutcomeEvidence
 ): Extract<TaskStatus, "succeeded" | "partially_succeeded" | "failed"> {
-  if (!steps.length || !evidence || typeof evidence !== "object") {
-    throw new DomainError("PREMATURE_SUCCESS", "Task outcome requires Steps and verification evidence");
-  }
+  validateOutcomeSteps(steps);
+  validateOutcomeEvidence(evidence);
 
   // A terminal Task must not leave any Step or Attempt-equivalent work unresolved.
   if (!steps.every(step => TERMINAL_STEP_STATUSES.has(step.status))) {
