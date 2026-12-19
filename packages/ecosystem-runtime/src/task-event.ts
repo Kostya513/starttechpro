@@ -99,6 +99,8 @@ export function createTaskCreatedEventIntent(task:Task,context:TaskEventContext)
 
 export function createTaskTransitionEventIntent(before:Task,after:Task,reason:string,context:TaskEventContext,reconciliationVerified=false,approvalVerified=false):TaskEventIntent {
  assertTaskEventContext(context);
+ validateTaskAggregate(before);
+ validateTaskAggregate(after);
  assertTaskScopeUnchanged(before,after);
  const command:TaskTransition={
   to:after.status,expectedRevision:before.revision,at:context.occurredAt,reason,
@@ -122,7 +124,10 @@ export function createTaskTransitionEventIntent(before:Task,after:Task,reason:st
 
 export function createTaskPlanActivatedEventIntent(before:Task,after:Task,plan:ExecutionPlan,context:TaskEventContext):TaskEventIntent {
  assertTaskEventContext(context);
+ validateTaskAggregate(before);
+ validateTaskAggregate(after);
  const expected=activateTaskPlan(before,plan,before.revision,context.occurredAt);
+ if(typeof plan.activatedAt!=="string") throw new DomainError("INVALID_PLAN","Activated Plan must carry its activation timestamp");
  const actualEntries=Object.entries(after).sort(([a],[b])=>a.localeCompare(b));
  const expectedEntries=Object.entries(expected).sort(([a],[b])=>a.localeCompare(b));
  if(actualEntries.length!==expectedEntries.length||actualEntries.some(([key,value],index)=>key!==expectedEntries[index][0]||value!==expectedEntries[index][1]))
@@ -130,7 +135,7 @@ export function createTaskPlanActivatedEventIntent(before:Task,after:Task,plan:E
  return validateTaskEventIntent({
   taskId:after.id,type:"task.plan_activated",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
   occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId!==undefined?{causationId:context.causationId}:{}),
-  payload:{planId:plan.id,planVersion:plan.version,activatedAt:plan.activatedAt ?? null,revision:after.revision},
+  payload:{planId:plan.id,planVersion:plan.version,activatedAt:plan.activatedAt,revision:after.revision},
   classification:"internal",aggregateRevision:after.revision
  });
 }
