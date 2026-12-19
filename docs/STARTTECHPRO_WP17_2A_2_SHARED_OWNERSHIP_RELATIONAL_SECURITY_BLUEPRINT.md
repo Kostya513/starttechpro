@@ -254,3 +254,16 @@ Next gated activity:
 5. request separate implementation approval.
 
 No live database, application, Finance record, external provider or production environment is modified by this work package.
+
+
+## 10. Supersession and current acceptance status — 2026-12-19
+
+This document remains the logical relational/security blueprint. Its Sections 9 and the earlier open-decision wording are historical snapshots and must be read together with the later accepted decision records:
+
+- Foundational Identity / Account / Workspace decisions in WP-17.2A.1 are accepted.
+- D-01—D-08 in WP-17.2A.5 are accepted and binding.
+- WP-17.2A.6 lifecycle model is accepted as the architecture baseline.
+- WP-17.2A.7 capability and resource authorization model is accepted as the normative design baseline.
+- WP-17.2A.8 records architecture readiness and the remaining deployed-catalog gate.
+
+The accepted lifecycle and authorization models supersede any earlier wording in this blueprint that describes those matters as undecided. This document does not establish physical deployed schema and does not authorize SQL/DDL, migrations, backfill, application enforcement, Finance changes or deployment. Physical design remains blocked until the authorized read-only live catalog is reconciled with checked-in migrations.
