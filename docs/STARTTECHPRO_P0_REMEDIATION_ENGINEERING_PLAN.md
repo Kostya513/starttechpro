@@ -1327,7 +1327,7 @@ A pre-existing time-dependent fixture in the FOL concurrency script was made det
 
 **Not activated:** no tariffs or policies were approved/seeded; no AI Usage or White Label adapters; no legacy billing changes; no obligation writer or Finance RPC integration; no settlement, wallet/payment operation, worker, cron, live migration or production configuration change.
 
-**Next:** WP-15D — trusted policy repository reader, authenticated source-adapter boundary and engine-result-only writer to WP-15B `create_financial_obligation`. AI Usage and White Label remain separate gated work packages.
+WP-15D.1 and WP-15D.2 subsequently completed this integration foundation; see `docs/STARTTECHPRO_WP15D2_IMPLEMENTATION_AND_CI_ACCEPTANCE.md`. AI Usage and White Label remain separate gated work packages.
 
 
 ### WP-15D.1 — trusted FOL integration audit (COMPLETE)
@@ -1351,4 +1351,6 @@ The database policy parameter envelope is `{ calculatorId, roundingMode, values 
 
 **Scope limits remain:** no production source adapter, approved commercial policy, tariff seed, policy approval workflow, AI Usage/White Label/YooKassa billing integration, legacy billing redirection, settlement, wallet/payment operation, worker/cron, public API or production deployment. No migration was needed or added; no live Supabase or production data was changed.
 
-**Next:** WP-16.1 — read-only CONNECTOR Core & Runtime implementation audit and integration gap analysis. Reconcile current code with the approved CONNECTOR architecture, identify reusable components and missing runtime contracts, and define a sequenced implementation plan before building the runtime.
+**WP-16.1 audit:** completed; see `docs/CONNECTOR_WP16_1_CURRENT_STATE_AND_INTEGRATION_AUDIT.md` (audited HEAD `ad8b7acc5f350b0db4a404717cb305ed48ea38c1`). The audit confirms that CONNECTOR is architecturally positioned inside StartTechPro but no durable Core/Task Runtime, Model Router, governed Agent Registry, Policy/Tool Gateway, Local Agent or Computer Use runtime has been implemented. Existing `packages/orchestrator` is a mixed legacy/demo package and must not be promoted wholesale.
+
+**Next:** WP-16.2 — consolidate and technically approve canonical runtime contracts, shared domain ownership, state machines, policy/approval boundaries, device/command contracts, migration strategy, test gates and first hybrid vertical slice. WP-16.2 is design/plan only; no runtime code or migration before its technical plan is reviewed and approved.
