@@ -1,8 +1,14 @@
 import { DomainError } from "./errors.js";
-import type { AttemptId, PlanId, StepId, TaskId, Timestamp } from "./primitives.js";
+import type { ExecutionPlan } from "./execution-plan.js";
+import { identifier, timestamp, type AttemptId, type PlanId, type StepId, type TaskId, type Timestamp } from "./primitives.js";
 export type AttemptStatus = "created"|"leased"|"running"|"succeeded"|"failed"|"timed_out"|"cancelled"|"abandoned";
+const ATTEMPT_STATUSES:readonly AttemptStatus[]=["created","leased","running","succeeded","failed","timed_out","cancelled","abandoned"];
 export interface Attempt { readonly id:AttemptId; readonly taskId:TaskId; readonly planId:PlanId; readonly planVersion:number; readonly stepId:StepId; readonly ordinal:number; readonly status:AttemptStatus; readonly createdAt:Timestamp; readonly updatedAt:Timestamp; readonly failureCode?:string; readonly diagnosticReference?:string; }
-export function recordAttempt(attempt:Attempt, prior:readonly Attempt[]):Attempt {
+export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], plan:ExecutionPlan):Attempt {
+ identifier(attempt.id,"AttemptId"); identifier(attempt.taskId,"TaskId"); identifier(attempt.planId,"PlanId"); identifier(attempt.stepId,"StepId");
+ try { timestamp(attempt.createdAt); timestamp(attempt.updatedAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Attempt timestamp"); }
+ if(!Number.isSafeInteger(attempt.planVersion)||attempt.planVersion<1||!Number.isSafeInteger(attempt.ordinal)||attempt.ordinal<1||!ATTEMPT_STATUSES.includes(attempt.status)||attempt.updatedAt<attempt.createdAt) throw new DomainError("INVALID_VALUE","Invalid Attempt contract");
+ if(attempt.taskId!==plan.taskId||attempt.planId!==plan.id||attempt.planVersion!==plan.version||!plan.steps.some(s=>s.id===attempt.stepId)) throw new DomainError("ATTEMPT_CONFLICT","Attempt must bind to a Step in its exact Task and Plan version");
  if(prior.some(a=>a.id===attempt.id || (a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId&&a.ordinal===attempt.ordinal))) throw new DomainError("ATTEMPT_CONFLICT","Attempt identity or ordinal already exists");
  const max=prior.filter(a=>a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId).reduce((m,a)=>Math.max(m,a.ordinal),0);
  if(attempt.ordinal!==max+1) throw new DomainError("ATTEMPT_CONFLICT","Attempt ordinal must be sequential");
@@ -11,6 +17,7 @@ export function recordAttempt(attempt:Attempt, prior:readonly Attempt[]):Attempt
 const transitions:Record<AttemptStatus,readonly AttemptStatus[]>={created:["leased","cancelled","abandoned"],leased:["running","cancelled","abandoned"],running:["succeeded","failed","timed_out","cancelled","abandoned"],succeeded:[],failed:[],timed_out:[],cancelled:[],abandoned:[]};
 export function transitionAttempt(attempt:Attempt,to:AttemptStatus,at:Timestamp):Attempt {
  if(!transitions[attempt.status].includes(to)) throw new DomainError("INVALID_TRANSITION","Invalid Attempt transition");
+ try { timestamp(at); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Attempt transition timestamp"); }
  if(at<attempt.updatedAt) throw new DomainError("INVALID_TIMESTAMP","Attempt timestamp cannot move backwards");
  return Object.freeze({...attempt,status:to,updatedAt:at});
 }
