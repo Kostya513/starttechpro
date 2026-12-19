@@ -2,6 +2,7 @@ import { FinancialEngineError, POSTGRES_BIGINT_MAX, QUANTITY_SCALE } from "./con
 
 const DECIMAL_PATTERN = /^(0|[1-9]\d*)(?:\.(\d{1,8}))?$/;
 const INTEGER_PATTERN = /^(0|[1-9]\d*)$/;
+const POSTGRES_NUMERIC_24_8_MAX_SCALED = 10n ** 24n - 1n;
 
 export function parseUnsignedInteger(value: string, field = "integer"): bigint {
   if (typeof value !== "string" || !INTEGER_PATTERN.test(value)) {
@@ -20,11 +21,16 @@ export function parseQuantity(value: string): bigint {
   const fraction = BigInt((match[2] ?? "").padEnd(8, "0") || "0");
   const scaled = whole * QUANTITY_SCALE + fraction;
   if (scaled <= 0n) throw new FinancialEngineError("INVALID_DECIMAL", "Quantity must be positive");
+  if (scaled > POSTGRES_NUMERIC_24_8_MAX_SCALED) {
+    throw new FinancialEngineError("NUMERIC_OVERFLOW", "Quantity exceeds PostgreSQL numeric(24,8)");
+  }
   return scaled;
 }
 
 export function formatQuantity(scaled: bigint): string {
-  if (scaled < 0n) throw new FinancialEngineError("INVALID_DECIMAL", "Negative quantity is not supported");
+  if (scaled < 0n || scaled > POSTGRES_NUMERIC_24_8_MAX_SCALED) {
+    throw new FinancialEngineError("INVALID_DECIMAL", "Quantity is outside PostgreSQL numeric(24,8)");
+  }
   const whole = scaled / QUANTITY_SCALE;
   const fraction = (scaled % QUANTITY_SCALE).toString().padStart(8, "0").replace(/0+$/, "");
   return fraction ? whole.toString() + "." + fraction : whole.toString();
