@@ -1,5 +1,5 @@
 import { DomainError } from "./errors.js";
-import { validateExecutionPlan, type ExecutionPlan, type StepStatus } from "./execution-plan.js";
+import { freezeExecutionPlanSnapshot, validateExecutionPlan, type ExecutionPlan, type StepStatus } from "./execution-plan.js";
 import type { StepId } from "./primitives.js";
 const allowed: Record<StepStatus, readonly StepStatus[]> = {
  pending:["ready","cancelled","skipped"],ready:["awaiting_approval","queued","cancelled","skipped"],awaiting_approval:["queued","cancelled"],queued:["running","cancelled"],running:["waiting","verifying","failed","cancelled"],waiting:["queued","running","cancelled","failed"],verifying:["succeeded","failed","cancelled"],succeeded:[],failed:[],skipped:[],cancelled:[]
@@ -16,5 +16,5 @@ export function transitionStep(plan:ExecutionPlan,stepId:StepId,to:StepStatus,ap
   if(!prerequisite||prerequisite.status!=="succeeded") throw new DomainError("STEP_NOT_READY","Step dependencies are not satisfied");
  }
  const steps=plan.steps.map(candidate=>candidate.id===stepId?Object.freeze({...candidate,status:to}):candidate);
- return Object.freeze({...plan,steps:Object.freeze(steps)});
+ return freezeExecutionPlanSnapshot({...plan,steps:Object.freeze(steps)});
 }
