@@ -84,7 +84,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(evaluateTaskOutcome([{...requiredStep,required:false,postconditions:[]}],{postconditionsVerified:{}})).toBe("succeeded");
   expect(evaluateTaskOutcome([requiredStep,{...requiredStep,id:"s2",key:"optional-failed",required:false,status:"failed"}],{postconditionsVerified:{proof:true}})).toBe("succeeded");
   expect(evaluateTaskOutcome([{...requiredStep,status:"failed"}],{postconditionsVerified:{proof:false}})).toBe("failed");
-  const successfulOptional={...requiredStep,id:"s2",required:false,status:"succeeded"};
+  const successfulOptional={...requiredStep,id:"s2",key:"optional-success",required:false,status:"succeeded"};
   const failedRequired={...requiredStep,status:"failed"};
   expect(evaluateTaskOutcome([failedRequired,successfulOptional],{postconditionsVerified:{proof:true},reconciliationVerified:true})).toBe("partially_succeeded");
   expect(()=>evaluateTaskOutcome([failedRequired,successfulOptional],{postconditionsVerified:{proof:false},reconciliationVerified:true})).toThrow();
