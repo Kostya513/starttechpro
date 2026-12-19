@@ -18,7 +18,7 @@ export type PlanVersion = Brand<number, "PlanVersion">;
 export type AttemptOrdinal = Brand<number, "AttemptOrdinal">;
 
 export function identifier<T extends string>(value: string, name: T): Brand<string, T> {
-  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)) throw new TypeError(`Invalid ${name}`);
+  if (typeof value !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)) throw new TypeError(`Invalid ${name}`);
   return value as Brand<string, T>;
 }
 export function timestamp(value: string): Timestamp {
