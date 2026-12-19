@@ -51,6 +51,18 @@ export function validateExecutionPlan(plan:ExecutionPlan):readonly StepId[] {
   throw new DomainError("INVALID_PLAN","Plan topological order does not match its dependency graph");
  return order;
 }
+export function freezeExecutionPlanSnapshot(plan:ExecutionPlan):ExecutionPlan {
+ validateExecutionPlan(plan);
+ const steps=Object.freeze(plan.steps.map(step=>Object.freeze({
+  id:step.id,key:step.key,required:step.required,dependsOn:Object.freeze([...step.dependsOn]),
+  postconditions:Object.freeze([...step.postconditions]),status:step.status
+ })));
+ return Object.freeze({
+  id:plan.id,taskId:plan.taskId,version:plan.version,schemaVersion:plan.schemaVersion,createdAt:plan.createdAt,
+  ...(plan.activatedAt!==undefined?{activatedAt:plan.activatedAt}:{}),steps,
+  topologicalOrder:Object.freeze([...plan.topologicalOrder]),provenanceDigest:plan.provenanceDigest
+ });
+}
 export function createExecutionPlan(input: Omit<ExecutionPlan,"topologicalOrder"|"activatedAt">): ExecutionPlan {
   const allowed = new Set(["id","taskId","version","schemaVersion","createdAt","steps","provenanceDigest"]);
   if (Reflect.ownKeys(input).some(key => typeof key !== "string" || !allowed.has(key))) throw new DomainError("INVALID_PLAN","Plan creation accepts design fields only");
@@ -77,5 +89,5 @@ export function activateExecutionPlan(plan: ExecutionPlan, previousVersion?: num
   if(!at) throw new DomainError("INVALID_VALUE","Activation timestamp required");
   try { timestamp(at); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Plan activation timestamp"); }
   if(at<plan.createdAt) throw new DomainError("INVALID_TIMESTAMP","Plan activation cannot precede creation");
-  return Object.freeze({...plan,activatedAt:at});
+  return freezeExecutionPlanSnapshot({...plan,activatedAt:at});
 }
