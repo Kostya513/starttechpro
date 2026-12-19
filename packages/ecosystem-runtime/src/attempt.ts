@@ -10,6 +10,7 @@ export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], plan:Ex
  if(!Number.isSafeInteger(attempt.planVersion)||attempt.planVersion<1||!Number.isSafeInteger(attempt.ordinal)||attempt.ordinal<1||!ATTEMPT_STATUSES.includes(attempt.status)||attempt.updatedAt<attempt.createdAt) throw new DomainError("INVALID_VALUE","Invalid Attempt contract");
  if(attempt.status!=="created"||attempt.updatedAt!==attempt.createdAt||attempt.failureCode!==undefined||attempt.diagnosticReference!==undefined) throw new DomainError("INVALID_VALUE","A new Attempt must start in the created state without terminal diagnostics");
  if(!plan.activatedAt) throw new DomainError("INVALID_PLAN","Attempts can only be recorded against an activated Plan");
+ if(attempt.createdAt<plan.activatedAt) throw new DomainError("INVALID_TIMESTAMP","Attempt creation cannot precede Plan activation");
  if(attempt.taskId!==plan.taskId||attempt.planId!==plan.id||attempt.planVersion!==plan.version||!plan.steps.some(s=>s.id===attempt.stepId)) throw new DomainError("ATTEMPT_CONFLICT","Attempt must bind to a Step in its exact Task and Plan version");
  if(prior.some(a=>a.id===attempt.id || (a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId&&a.ordinal===attempt.ordinal))) throw new DomainError("ATTEMPT_CONFLICT","Attempt identity or ordinal already exists");
  const max=prior.filter(a=>a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId).reduce((m,a)=>Math.max(m,a.ordinal),0);
