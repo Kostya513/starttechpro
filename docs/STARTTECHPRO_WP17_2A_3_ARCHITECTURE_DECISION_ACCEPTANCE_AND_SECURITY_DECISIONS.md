@@ -194,3 +194,20 @@ This addendum supersedes any earlier status wording in Sections 10 and 12 that d
 - Physical schema, SQL/DDL, migration/backfill and WP-17.2B persistence remain blocked pending catalog reconciliation and their respective separate approvals.
 
 This status reconciliation changes documentation only and grants no implementation, database, deployment, provider, Finance or ecosystem-v1 permissions.
+
+
+## 14. Current status summary — 2026-12-19
+
+This summary is authoritative for the current WP-17.2A design status and supersedes earlier historical disposition snapshots in this document:
+
+- WP-17.2A.1 foundational Identity / Account / Workspace decisions: **ACCEPTED AND BINDING**.
+- WP-17.2A.2 logical relational/security blueprint: **ACCEPTED LOGICAL DESIGN BASELINE**; physical schema remains catalog-gated.
+- WP-17.2A.5 D-01—D-08: **ACCEPTED AND BINDING**.
+- WP-17.2A.6 lifecycle model: **ACCEPTED ARCHITECTURE BASELINE**.
+- WP-17.2A.7 capability/resource authorization model: **ACCEPTED NORMATIVE DESIGN BASELINE**.
+- WP-17.2A.4: **HISTORICAL INPUT**, superseded by WP-17.2A.7.
+- WP-17.2A.8: repository readiness documented; authorized deployed-catalog export and reconciliation remain outstanding.
+- WP-17.2A physical schema, SQL/DDL, migration and backfill: **BLOCKED** pending catalog reconciliation and separate implementation approval.
+- WP-17.2B durable Task Runtime persistence: **BLOCKED** until the shared ownership foundation is physically established, reconciled and separately approved.
+
+No Supabase connection, integration or credential collection is authorized or required. The only catalog-evidence path is a sanitized, read-only export independently collected by an authorized database operator through an already approved administrative process. No live database access or mutation, Finance change, provider activation, Local Agent/Computer Use activation, deployment or change to `ecosystem-v1` is authorized by this status summary.
