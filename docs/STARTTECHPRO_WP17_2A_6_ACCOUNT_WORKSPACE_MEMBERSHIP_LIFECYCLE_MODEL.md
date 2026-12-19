@@ -276,11 +276,13 @@ This is a design artifact only. It does not authorize:
 
 ## 12. Current disposition
 
-- WP-17.2A.1 decisions: **accepted**.
-- WP-17.2A.5 D-01—D-08: **accepted**.
-- Lifecycle state vocabulary and transition model in this document: **design proposal for review**.
-- Physical schema / SQL: **blocked pending authorized deployed-catalog snapshot and reconciliation**.
-- Durable Task Runtime persistence: **blocked until shared ownership foundation is physically established and separately accepted**.
+- WP-17.2A.1 foundational decisions: **ACCEPTED**.
+- WP-17.2A.5 D-01—D-08: **ACCEPTED**.
+- This lifecycle model: **ACCEPTED AS THE WP-17.2A.6 ARCHITECTURE BASELINE**.
+- Physical schema / SQL / migrations / backfill: **BLOCKED** pending authorized deployed-catalog reconciliation and separate implementation approval.
+- Durable Task Runtime persistence: **BLOCKED** until the shared ownership foundation is physically established, reconciled and separately approved.
+
+The accepted logical lifecycle baseline is not reopened by the remaining physical implementation gates.
 
 ## 13. Acceptance and supersession addendum — 2026-12-19
 
