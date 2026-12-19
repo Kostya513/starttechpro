@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2  
-**Status:** PROPOSED FOR ARCHITECTURAL AND TECHNICAL APPROVAL — design only  
+**Status:** APPROVED DESIGN BASELINE — implementation separately gated  
 **Branch:** `connector/architecture-foundation`  
 **Architecture baseline:** accepted WP-16.2 and accepted WP-17.1  
 **Depends on:** shared Identity / Account / Workspace physical ownership decision and verified database catalog  
@@ -17,7 +17,11 @@ WP-17.1 defines deterministic domain invariants only. WP-17.2 must define how th
 
 The intended result is a reviewed implementation blueprint for a later, separately authorized implementation package. This document does not itself authorize persistence code or migration files.
 
-### Approval requested
+### Approval disposition
+
+The user approved the WP-17.2 design and technical plan. The seven design areas below are accepted as the implementation-planning baseline, subject to the explicit prerequisites and exclusions in this document. This approval does **not** authorize SQL migrations, persistence implementation, API changes, workers, queue/provider selection, live database access or production activation.
+
+### Accepted design areas
 
 Approve or amend:
 1. the transactional aggregate and event persistence model;
