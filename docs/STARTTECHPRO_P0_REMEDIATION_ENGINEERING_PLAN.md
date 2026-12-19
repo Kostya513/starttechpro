@@ -1328,3 +1328,25 @@ A pre-existing time-dependent fixture in the FOL concurrency script was made det
 **Not activated:** no tariffs or policies were approved/seeded; no AI Usage or White Label adapters; no legacy billing changes; no obligation writer or Finance RPC integration; no settlement, wallet/payment operation, worker, cron, live migration or production configuration change.
 
 **Next:** WP-15D — trusted policy repository reader, authenticated source-adapter boundary and engine-result-only writer to WP-15B `create_financial_obligation`. AI Usage and White Label remain separate gated work packages.
+
+
+### WP-15D.1 — trusted FOL integration audit (COMPLETE; implementation awaits approval)
+
+**Audit record:** `docs/STARTTECHPRO_WP15D1_TRUSTED_FOL_INTEGRATION_AUDIT.md`  
+**Audited HEAD:** `63e2e2e9fad68d795a569cb5501b2d3b223f9c2a`  
+**Status:** read-only audit complete; WP-15D.2 technical plan proposed.
+
+Key findings:
+- WP-15C has no runtime consumer or obligation writer.
+- FOL policy rows are readable by service_role, but there is no controlled application policy approval workflow; no policy authoring or approval is to be invented in WP-15D.
+- `record_financial_source_event` is service_role-only but accepts caller-supplied verification_method and sets verified_at unconditionally. Only a trusted adapter may call it after independently verifying the source.
+- WP-15B SQL evidence digest and WP-15C TypeScript evidence digest use different canonical projections. They must be separately typed or unified through a versioned shared hash contract and golden vectors.
+- `create_financial_obligation` enforces storage/idempotency invariants but does not recalculate the formula. The trusted server writer must keep engine calculation and RPC write in one internal path.
+- WP-15C calculation lines need an explicit sourceEventId field; parsing it from lineKey is prohibited.
+- Existing AI Usage and White Label billing inputs are caller-supplied and not trusted evidence. Existing YooKassa/subscription/partner commission settlement must not be duplicated in FOL without a separate accounting migration plan.
+
+**Proposed WP-15D.2:** shared `packages/financial-ledger` orchestration ports, server-only Supabase adapter, strict approved-policy reader, trusted source-adapter interface, source-event persistence/read-back and one calculate-and-create operation that forwards only engine-derived values to WP-15B. Add golden digest, mapping, adversarial, idempotency and disposable PostgreSQL integration tests.
+
+**Exclusions:** no commercial policy approval or tariff seeding, no AI Usage/White Label/YooKassa production adapter, no legacy billing redirection, no settlement or money movement, no worker/cron, no production deployment. Any required SQL change must be proposed as a separate additive migration before implementation.
+
+**Next:** obtain explicit approval for WP-15D.2 implementation before changing application code or database schema.
