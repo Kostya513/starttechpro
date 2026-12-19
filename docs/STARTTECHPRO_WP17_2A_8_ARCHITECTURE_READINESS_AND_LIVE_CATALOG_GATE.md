@@ -308,12 +308,18 @@ ORDER BY routine_schema, routine_name, grantee, privilege_type;
 
 ```sql
 SELECT
-  schema_name,
-  grantee,
-  privilege_type,
-  is_grantable
-FROM information_schema.schema_privileges
-ORDER BY schema_name, grantee, privilege_type;
+  ns.nspname AS schema_name,
+  COALESCE(grantee.rolname, 'PUBLIC') AS grantee,
+  privilege.privilege_type,
+  privilege.is_grantable
+FROM pg_namespace ns
+CROSS JOIN LATERAL aclexplode(
+  COALESCE(ns.nspacl, acldefault('n', ns.nspowner))
+) AS privilege
+LEFT JOIN pg_roles grantee ON grantee.oid = privilege.grantee
+WHERE ns.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND ns.nspname NOT LIKE 'pg_toast%'
+ORDER BY ns.nspname, grantee, privilege.privilege_type;
 ```
 
 ```sql
@@ -385,7 +391,7 @@ The migration-history relation name is not assumed. First identify candidate rel
 
 ## 6. Safe handling and evidence format
 
-The sanitized snapshot should be delivered as a controlled artifact or through an approved connector, not pasted as an unbounded chat transcript.
+The sanitized snapshot should be delivered as a controlled file artifact through an already approved administrative file-transfer process, not pasted as an unbounded chat transcript. This does not authorize creation of a ChatGPT connector or any new third-party integration.
 
 Required manifest:
 - target environment label (non-secret, e.g. staging or production-read-only);
@@ -436,3 +442,8 @@ Stop and keep physical design blocked if:
 - No SQL/DDL, migration, backfill, application route, RLS policy, Finance operation, provider, Local Agent or deployment was changed.
 
 **WP-17.2A.8 disposition:** repository-side architecture readiness and catalog acquisition requirements are documented. The architecture decision baseline (WP-17.2A.1 and WP-17.2A.5—.7) is accepted and recorded. The remaining WP-17.2A exit gate is successful reconciliation of an authorized deployed catalog against checked-in migrations. Until then, physical Account/Workspace schema and WP-17.2B persistence remain blocked.
+
+
+## 10. Catalog collection clarification — 2026-12-19
+
+The delivery mechanism is a controlled file artifact supplied through an already approved administrative transfer process. The phrase “approved connector” is not part of the permitted collection path and must not be interpreted as authorization to create a ChatGPT or third-party integration. The schema privilege inventory uses PostgreSQL catalog ACL metadata (`pg_namespace.nspacl` with the schema default ACL) rather than relying on a non-portable information-schema view name. All catalog queries remain operator-run, read-only templates; none are executed by ChatGPT in this work package.
