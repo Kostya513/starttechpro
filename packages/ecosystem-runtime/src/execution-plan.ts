@@ -30,7 +30,7 @@ function assertDenseArray(value:unknown,message:string):asserts value is readonl
 const STEP_FIELDS=new Set(["id","key","required","dependsOn","postconditions","status"]);
 function validateStepRecord(step:unknown):asserts step is PlanStep {
  assertDataRecord(step,STEP_FIELDS,["id","key","required","dependsOn","postconditions","status"],"Invalid Plan Step data record");
- const candidate=step as PlanStep;
+ const candidate=step as unknown as PlanStep;
  assertDenseArray(candidate.dependsOn,"Step dependencies must be a dense data array");
  assertDenseArray(candidate.postconditions,"Step postconditions must be a dense data array");
 }
