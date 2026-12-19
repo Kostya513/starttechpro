@@ -1,12 +1,43 @@
 import { DomainError } from "./errors.js";
 import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
-import type { Task } from "./task.js";
+import { validateTaskAggregate, type Task } from "./task.js";
 import { identifier, timestamp, type AttemptId, type PlanId, type StepId, type TaskId, type Timestamp } from "./primitives.js";
 export type AttemptStatus = "created"|"leased"|"running"|"succeeded"|"failed"|"timed_out"|"cancelled"|"abandoned";
 const ATTEMPT_STATUSES:readonly AttemptStatus[]=["created","leased","running","succeeded","failed","timed_out","cancelled","abandoned"];
 export interface Attempt { readonly id:AttemptId; readonly taskId:TaskId; readonly planId:PlanId; readonly planVersion:number; readonly stepId:StepId; readonly ordinal:number; readonly status:AttemptStatus; readonly createdAt:Timestamp; readonly updatedAt:Timestamp; readonly failureCode?:string; readonly diagnosticReference?:string; }
+
+const ATTEMPT_FIELDS=new Set(["id","taskId","planId","planVersion","stepId","ordinal","status","createdAt","updatedAt","failureCode","diagnosticReference"]);
+function assertAttemptRecord(value:unknown):asserts value is Attempt {
+ if(!value||typeof value!=="object"||Array.isArray(value)) throw new DomainError("INVALID_VALUE","Attempt must be a plain data record");
+ const prototype=Object.getPrototypeOf(value);
+ if(prototype!==Object.prototype&&prototype!==null) throw new DomainError("INVALID_VALUE","Attempt must be a plain data record");
+ const keys=Reflect.ownKeys(value);
+ if(keys.some(key=>typeof key!=="string"||!ATTEMPT_FIELDS.has(key))) throw new DomainError("INVALID_VALUE","Attempt contains unsupported fields");
+ for(const key of ["id","taskId","planId","planVersion","stepId","ordinal","status","createdAt","updatedAt"])
+  if(!Object.prototype.hasOwnProperty.call(value,key)) throw new DomainError("INVALID_VALUE","Attempt is missing a required field");
+ for(const key of keys as string[]){
+  const descriptor=Object.getOwnPropertyDescriptor(value,key);
+  if(!descriptor||!descriptor.enumerable||!("value" in descriptor)) throw new DomainError("INVALID_VALUE","Attempt fields must be enumerable data properties");
+ }
+}
+function assertAttemptArray(value:unknown):asserts value is readonly Attempt[] {
+ if(!Array.isArray(value)||Object.getPrototypeOf(value)!==Array.prototype) throw new DomainError("INVALID_VALUE","Prior Attempts must be a plain array");
+ const keys=Reflect.ownKeys(value);
+ if(keys.length!==value.length+1||!keys.includes("length")) throw new DomainError("INVALID_VALUE","Prior Attempts must be dense and undecorated");
+ for(const key of keys){
+  if(key==="length") continue;
+  if(typeof key!=="string"||!/^(0|[1-9]\\d*)$/.test(key)||Number(key)>=value.length) throw new DomainError("INVALID_VALUE","Prior Attempts must be dense and undecorated");
+  const descriptor=Object.getOwnPropertyDescriptor(value,key);
+  if(!descriptor||!descriptor.enumerable||!("value" in descriptor)) throw new DomainError("INVALID_VALUE","Prior Attempts must contain data entries only");
+ }
+}
+
 export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], task:Task, plan:ExecutionPlan):Attempt {
+ assertAttemptRecord(attempt);
+ assertAttemptArray(prior);
+ validateTaskAggregate(task);
  validateExecutionPlan(plan);
+ validateAttemptEnvelope(attempt);
  identifier(attempt.id,"AttemptId"); identifier(attempt.taskId,"TaskId"); identifier(attempt.planId,"PlanId"); identifier(attempt.stepId,"StepId");
  try { timestamp(attempt.createdAt); timestamp(attempt.updatedAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Attempt timestamp"); }
  if(!Number.isSafeInteger(attempt.planVersion)||attempt.planVersion<1||!Number.isSafeInteger(attempt.ordinal)||attempt.ordinal<1||!ATTEMPT_STATUSES.includes(attempt.status)||attempt.updatedAt<attempt.createdAt) throw new DomainError("INVALID_VALUE","Invalid Attempt contract");
@@ -28,6 +59,7 @@ export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], task:Ta
 }
 const transitions:Record<AttemptStatus,readonly AttemptStatus[]>={created:["leased","cancelled","abandoned"],leased:["running","cancelled","abandoned"],running:["succeeded","failed","timed_out","cancelled","abandoned"],succeeded:[],failed:[],timed_out:[],cancelled:[],abandoned:[]};
 function validateAttemptEnvelope(attempt:Attempt):void {
+ assertAttemptRecord(attempt);
  try {
   identifier(attempt.id,"AttemptId"); identifier(attempt.taskId,"TaskId"); identifier(attempt.planId,"PlanId"); identifier(attempt.stepId,"StepId");
   timestamp(attempt.createdAt); timestamp(attempt.updatedAt);
