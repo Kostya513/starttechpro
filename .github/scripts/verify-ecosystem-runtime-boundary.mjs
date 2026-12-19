@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import ts from "typescript";
 
 const packageRoot = resolve("packages/ecosystem-runtime");
 const sourceRoot = join(packageRoot, "src");
@@ -16,18 +17,34 @@ async function collect(directory) {
   return files;
 }
 
+function collectModuleSpecifiers(source, file) {
+  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const specifiers = [];
+  function visit(node) {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+        node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      specifiers.push(node.moduleSpecifier.text);
+    } else if (ts.isCallExpression(node) &&
+               node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+               node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) {
+      specifiers.push(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return specifiers;
+}
+
 const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8"));
 if (Object.keys(manifest.dependencies ?? {}).length || Object.keys(manifest.optionalDependencies ?? {}).length) {
   violations.push("Runtime dependencies are not permitted.");
 }
 
-const importPattern = /\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|\bimport\s+["']([^"']+)["']/g;
 const forbiddenRuntimeApi = /\b(?:fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|window|document|process|globalThis|setTimeout|setInterval|setImmediate|console)\b|\bDate\.now\s*\(|\bMath\.random\s*\(|\bcrypto\.randomUUID\s*\(/g;
 
 for (const file of await collect(sourceRoot)) {
   const source = await readFile(file, "utf8");
-  for (const match of source.matchAll(importPattern)) {
-    const specifier = match[1] ?? match[2] ?? match[3];
+  for (const specifier of collectModuleSpecifiers(source, file)) {
     if (!specifier.startsWith(".")) {
       violations.push(relative(process.cwd(), file) + ' imports external module "' + specifier + '".');
       continue;
