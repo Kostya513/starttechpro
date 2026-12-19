@@ -54,6 +54,8 @@ describe("exact arithmetic", () => {
     expect(parseQuantity("12")).toBe(1_200_000_000n);
     expect(parseQuantity("0.00000001")).toBe(1n);
     expect(parseQuantity("2.5")).toBe(250_000_000n);
+    expect(parseQuantity("9999999999999999.99999999")).toBe(10n ** 24n - 1n);
+    expect(() => parseQuantity("10000000000000000")).toThrow(expect.objectContaining({ code: "NUMERIC_OVERFLOW" }));
   });
 
   it("rejects float-like, noncanonical and excessive precision inputs", () => {
@@ -177,6 +179,13 @@ describe("deterministic calculation", () => {
     expect(calculateFinancialObligation(request(p, [basisEvent("basis-fixed", "1")]))).toMatchObject({
       status: "calculated", totalAmountMinor: "777",
     });
+  });
+
+  it("rejects unsupported units even when evidence and policy agree", () => {
+    const p = policy({ parameters: { unit: "tokens", rateMinorPerUnit: "25" } });
+    expect(() => calculateFinancialObligation(request(p))).toThrow(
+      expect.objectContaining({ code: "INVALID_POLICY_PARAMETERS" }),
+    );
   });
 
   it("rejects unsupported calculator parameters", () => {
