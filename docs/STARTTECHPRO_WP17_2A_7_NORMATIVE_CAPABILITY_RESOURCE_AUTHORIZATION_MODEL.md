@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.7  
-**Status:** CONSOLIDATED DESIGN PROPOSAL — D-01—D-08 ACCEPTED; DETAILED ROLE MAPPINGS AWAIT ACCEPTANCE  
+**Status:** ACCEPTED NORMATIVE AUTHORIZATION BASELINE — D-01—D-08 and detailed role mappings accepted  
 **Branch:** `connector/architecture-foundation`  
 **Supersedes for current design decisions:** WP-17.2A.4 proposal (retained as historical design input)  
 **Depends on:** WP-17.2A.1, WP-17.2A.3 acceptance addendum, WP-17.2A.5 accepted decision register, WP-17.2A.6 lifecycle model  
