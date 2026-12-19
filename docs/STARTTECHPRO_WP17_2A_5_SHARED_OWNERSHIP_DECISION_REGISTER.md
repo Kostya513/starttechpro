@@ -188,12 +188,15 @@ No credentials or secrets should be pasted into chat. If an approved read-only c
 
 ## 7. Current disposition
 
-- Eight foundational Account / Workspace decisions: **accepted**.
-- D-01 through D-08 in this register: **recommendations only; require explicit acceptance or amendment**.
-- Role-to-capability matrix WP-17.2A.4: **proposal; must be reconciled with accepted D-01 through D-08**.
-- Physical schema / SQL: **blocked** pending decision closure and authorized deployed-catalog evidence.
-- Durable Task Runtime persistence: **blocked** until shared Account / Workspace ownership is physically established and accepted.
+- Foundational Account / Workspace decisions: **ACCEPTED AND BINDING**.
+- D-01 through D-08 in this register: **ACCEPTED AND BINDING**.
+- WP-17.2A.6 lifecycle model: **ACCEPTED AS ARCHITECTURE BASELINE**.
+- WP-17.2A.7 capability/resource authorization model: **ACCEPTED AS NORMATIVE DESIGN BASELINE**.
+- WP-17.2A.4 role matrix: **HISTORICAL INPUT**, superseded as the consolidated authorization baseline by WP-17.2A.7.
+- Physical schema / SQL / backfill: **BLOCKED** pending authorized deployed-catalog reconciliation and separate implementation approval.
+- Durable Task Runtime persistence: **BLOCKED** until the shared ownership foundation is physically established, reconciled and separately approved.
 
+The earlier recommendation language in Sections 4 and 5 records the decision process at drafting time. It does not mean D-01—D-08 remain pending.
 
 ## 8. Acceptance and supersession addendum — 2026-12-19
 
