@@ -25,8 +25,8 @@ export function createTask(scope: TaskScope): Task {
   if(scope.workspaceId!==undefined) validateIdentifier(scope.workspaceId,"WorkspaceId");
   if(scope.projectId!==undefined) validateIdentifier(scope.projectId,"ProjectId");
   try { timestamp(scope.createdAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task creation timestamp"); }
-  if (!/^[a-f0-9]{32,128}$/i.test(scope.requestDigest)) throw new DomainError("INVALID_VALUE","Request digest must be a hex digest");
-  if(scope.requestReference!==undefined&&(!scope.requestReference.trim()||scope.requestReference.length>256||/[\u0000-\u001f]/.test(scope.requestReference))) throw new DomainError("INVALID_VALUE","Invalid bounded request reference");
+  if (typeof scope.requestDigest!=="string"||!/^[a-f0-9]{32,128}$/i.test(scope.requestDigest)) throw new DomainError("INVALID_VALUE","Request digest must be a hex digest");
+  if(scope.requestReference!==undefined&&(typeof scope.requestReference!=="string"||!scope.requestReference.trim()||scope.requestReference.length>256||/[\u0000-\u001f]/.test(scope.requestReference))) throw new DomainError("INVALID_VALUE","Invalid bounded request reference");
   return Object.freeze({
     id:scope.id,principalId:scope.principalId,accountId:scope.accountId,
     ...(scope.workspaceId!==undefined?{workspaceId:scope.workspaceId}:{}),
@@ -43,7 +43,7 @@ export function validateTaskAggregate(task: Task): Task {
   if(task.workspaceId!==undefined) validateIdentifier(task.workspaceId,"WorkspaceId");
   if(task.projectId!==undefined) validateIdentifier(task.projectId,"ProjectId");
   try { timestamp(task.createdAt); timestamp(task.updatedAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task aggregate timestamp"); }
-  if(task.updatedAt<task.createdAt || !/^[a-f0-9]{32,128}$/i.test(task.requestDigest))
+  if(task.updatedAt<task.createdAt || typeof task.requestDigest!=="string" || !/^[a-f0-9]{32,128}$/i.test(task.requestDigest))
     throw new DomainError("INVALID_VALUE","Invalid Task creation or update contract");
   if(task.requestReference!==undefined&&(typeof task.requestReference!=="string"||!task.requestReference.trim()||task.requestReference.length>256||/[\u0000-\u001f]/.test(task.requestReference)))
     throw new DomainError("INVALID_VALUE","Invalid Task request reference");
