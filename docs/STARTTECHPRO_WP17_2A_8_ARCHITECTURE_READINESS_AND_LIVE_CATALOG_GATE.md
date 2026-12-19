@@ -42,7 +42,7 @@ The architecture acceptance review is complete: WP-17.2A.6 and WP-17.2A.7 were e
 1. WP-17.2A.1 — foundational Account / Workspace decisions.
 2. WP-17.2A.2 — logical relational model and security blueprint.
 3. WP-17.2A.3 — architecture decision acceptance record.
-4. WP-17.2A.4 — initial role/capability proposal, now superseded for review by WP-17.2A.7.
+4. WP-17.2A.4 — historical role/capability proposal, superseded by the accepted normative WP-17.2A.7 baseline.
 5. WP-17.2A.5 — accepted D-01—D-08 shared-ownership decision register.
 6. WP-17.2A.6 — accepted lifecycle architecture baseline.
 7. WP-17.2A.7 — accepted normative role-to-capability and resource authorization baseline.
