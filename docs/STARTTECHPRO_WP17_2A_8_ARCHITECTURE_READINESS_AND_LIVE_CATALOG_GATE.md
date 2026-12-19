@@ -435,7 +435,7 @@ Stop and keep physical design blocked if:
 ## 9. Repository safety and final disposition
 
 - All work remains on `connector/architecture-foundation`.
-- `ecosystem-v1` remains protected and untouched.
+- `ecosystem-v1` remains the default branch and has not been modified by this work package. GitHub API verification on 2026-12-19 reported `protected: false`; formal GitHub branch-protection rules are therefore not confirmed as enabled. The work procedure prohibits modifying, merging into or repurposing this branch.
 - No additional branch or pull request is required for this design gate.
 - No live database connection was made by this work package.
 - No query in Section 5 was executed.
