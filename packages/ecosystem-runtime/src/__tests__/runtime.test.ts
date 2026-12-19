@@ -239,7 +239,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>evaluateTaskOutcome(decoratedSteps,{postconditionsVerified:{proof:true}})).toThrow(DomainError);
 
   const symbolDependencies:any[]=[];
-  symbolDependencies[Symbol("extra")]=true;
+  (symbolDependencies as any)[Symbol("extra")]=true;
   expect(()=>evaluateTaskOutcome([{...requiredStep,dependsOn:symbolDependencies}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
 
   const decoratedPostconditions:any=["proof"];
