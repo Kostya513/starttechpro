@@ -1,6 +1,6 @@
 import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
-import { assertTaskScopeUnchanged, createTask, type Task, type TaskScope } from "./task.js";
+import { assertTaskScopeUnchanged, createTask, validateTaskAggregate, type Task, type TaskScope } from "./task.js";
 import { activateTaskPlan, transitionTask, type TaskTransition } from "./task-state-machine.js";
 import type { ExecutionPlan } from "./execution-plan.js";
 import { identifier, timestamp, type CorrelationId, type CausationId, type Sequence, type TaskEventId, type TaskId, type Timestamp } from "./primitives.js";
@@ -19,6 +19,7 @@ export function validateTaskEventIntent(intent:TaskEventIntent):TaskEventIntent 
 }
 
 export function createTaskCreatedEventIntent(task:Task,context:TaskEventContext):TaskEventIntent {
+ validateTaskAggregate(task);
  if(context.occurredAt!==task.createdAt) throw new DomainError("INVALID_TIMESTAMP","Task creation event must use the aggregate creation timestamp");
  return validateTaskEventIntent({
   taskId:task.id,type:"task.created",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
