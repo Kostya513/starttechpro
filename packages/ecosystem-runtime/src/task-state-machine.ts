@@ -1,7 +1,7 @@
 import { DomainError } from "./errors.js";
 import { TERMINAL_TASK_STATES, TASK_STATES, type Task, type TaskStatus, assertTaskScopeUnchanged } from "./task.js";
 import { identifier, timestamp, type PlanVersion, type Revision, type Timestamp } from "./primitives.js";
-import type { ExecutionPlan } from "./execution-plan.js";
+import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
 const transitions: Record<TaskStatus, readonly TaskStatus[]> = {
  requested:["planning","cancelled","expired","failed"], planning:["awaiting_approval","queued","waiting","failed","cancelled","expired"],
  awaiting_approval:["planning","queued","cancelled","expired"], queued:["running","cancelled","expired"],
@@ -34,6 +34,7 @@ export function allowedTaskTransitions(status: TaskStatus): readonly TaskStatus[
  * must commit this aggregate and its event intent atomically.
  */
 export function activateTaskPlan(task:Task, plan:ExecutionPlan, expectedRevision:number, at:Timestamp):Task {
+  validateExecutionPlan(plan);
   if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0||task.revision!==expectedRevision)
     throw new DomainError("STALE_REVISION","Task revision does not match for Plan activation");
   if(task.status!=="planning"&&task.status!=="awaiting_approval")
