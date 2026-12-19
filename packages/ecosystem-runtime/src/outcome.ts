@@ -35,7 +35,9 @@ function validateDataRecord(
 }
 
 function validateDenseArray(value: unknown, message: string): asserts value is readonly unknown[] {
-  if (!Array.isArray(value)) throw new DomainError("INVALID_VALUE", message);
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) {
+    throw new DomainError("INVALID_VALUE", message);
+  }
   const keys = Reflect.ownKeys(value);
   if (keys.length !== value.length + 1 || !keys.includes("length")) {
     throw new DomainError("INVALID_VALUE", message);
@@ -67,7 +69,10 @@ function validateOutcomeEvidence(evidence: OutcomeEvidence): void {
     throw new DomainError("INVALID_VALUE", "Reconciliation evidence must be boolean");
   }
   const map = evidence.postconditionsVerified;
-  validateDataRecord(map, new Set(Reflect.ownKeys(map ?? {}).filter((key): key is string => typeof key === "string")), "Postcondition evidence must be a plain data record");
+  if (map === null || typeof map !== "object" || Array.isArray(map)) {
+    throw new DomainError("INVALID_VALUE", "Postcondition evidence must be a plain data record");
+  }
+  validateDataRecord(map, new Set(Reflect.ownKeys(map).filter((key): key is string => typeof key === "string")), "Postcondition evidence must be a plain data record");
   for (const key of Reflect.ownKeys(map)) {
     const descriptor = Object.getOwnPropertyDescriptor(map, key);
     if (typeof key !== "string" || !key.trim() || key.length > 256 || /[\u0000-\u001f]/.test(key) ||
