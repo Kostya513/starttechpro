@@ -45,7 +45,10 @@ export function transitionTask(task: Task, command: TaskTransition): Task {
   const next: Task = Object.freeze({...task,status:command.to,revision:(task.revision+1) as Revision,updatedAt:command.at,...(terminal?{terminalAt:command.at,terminalReason:command.reason}:{})});
   assertTaskScopeUnchanged(task,next); return next;
 }
-export function allowedTaskTransitions(status: TaskStatus): readonly TaskStatus[] { return transitions[status]; }
+export function allowedTaskTransitions(status: TaskStatus): readonly TaskStatus[] {
+  if(!TASK_STATES.includes(status)) throw new DomainError("INVALID_TRANSITION","Unknown Task state");
+  return Object.freeze([...transitions[status]]);
+}
 
 /**
  * Binds the next immutable, activated Plan version to its Task aggregate.
