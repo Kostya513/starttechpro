@@ -25,7 +25,7 @@ function assertDenseArray(value:unknown,message:string):asserts value is readonl
   const descriptor=Object.getOwnPropertyDescriptor(value,String(index));
   if(!descriptor||!descriptor.enumerable||!("value" in descriptor)) throw new DomainError("INVALID_PLAN",message);
  }
- for(const key of keys) if(key!=="length"&&(typeof key!=="string"||!/^(0|[1-9]\\d*)$/.test(key)||Number(key)>=value.length)) throw new DomainError("INVALID_PLAN",message);
+  for(const key of keys) if(key!=="length"&&(typeof key!=="string"||!/^(0|[1-9]\d*)$/.test(key)||Number(key)>=value.length)) throw new DomainError("INVALID_PLAN",message);
 }
 const STEP_FIELDS=new Set(["id","key","required","dependsOn","postconditions","status"]);
 function validateStepRecord(step:unknown):asserts step is PlanStep {
