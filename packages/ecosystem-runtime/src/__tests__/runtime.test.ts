@@ -189,4 +189,62 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateTaskEvent({...event,payload:deep},0)).toThrow();
   expect(()=>validateTaskEvent({...event,payload:Object.create({inherited:true})},0)).toThrow();
  });
+
+ it("rejects unsafe Outcome Step and evidence records without invoking accessors",()=>{
+  let stepGetterCalls=0;
+  const getterStep=Object.defineProperty({...requiredStep},"status",{get(){stepGetterCalls+=1;return "succeeded";},enumerable:true});
+  expect(()=>evaluateTaskOutcome([getterStep] as any,{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+  expect(stepGetterCalls).toBe(0);
+
+  const symbolStep={...requiredStep,[Symbol("extra")]:true};
+  expect(()=>evaluateTaskOutcome([symbolStep] as any,{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+  const unknownStep={...requiredStep,unexpected:true};
+  expect(()=>evaluateTaskOutcome([unknownStep] as any,{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+  const hiddenStep=Object.defineProperty({...requiredStep},"hidden",{value:true,enumerable:false});
+  expect(()=>evaluateTaskOutcome([hiddenStep] as any,{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+
+  let evidenceGetterCalls=0;
+  const getterEvidence=Object.defineProperty({reconciliationVerified:false},"postconditionsVerified",{get(){evidenceGetterCalls+=1;return {proof:true};},enumerable:true});
+  expect(()=>evaluateTaskOutcome([requiredStep],getterEvidence as any)).toThrow(DomainError);
+  expect(evidenceGetterCalls).toBe(0);
+
+  let mapGetterCalls=0;
+  const getterMap=Object.defineProperty({},"proof",{get(){mapGetterCalls+=1;return true;},enumerable:true});
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:getterMap} as any)).toThrow(DomainError);
+  expect(mapGetterCalls).toBe(0);
+
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:true,[Symbol("extra")]:true} as any})).toThrow(DomainError);
+  const hiddenMap=Object.defineProperty({proof:true},"hidden",{value:true,enumerable:false});
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:hiddenMap})).toThrow(DomainError);
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:"true"} as any})).toThrow(DomainError);
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:true},[Symbol("extra")]:true} as any)).toThrow(DomainError);
+
+  expect(evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:true}})).toBe("succeeded");
+ });
+ it("rejects sparse and decorated Outcome arrays",()=>{
+  const sparseSteps:any[]=[];
+  sparseSteps.length=1;
+  expect(()=>evaluateTaskOutcome(sparseSteps,{postconditionsVerified:{}})).toThrow(DomainError);
+
+  const sparseDependencies:any[]=[];
+  sparseDependencies.length=1;
+  expect(()=>evaluateTaskOutcome([{...requiredStep,dependsOn:sparseDependencies}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+
+  const sparsePostconditions:any[]=[];
+  sparsePostconditions.length=1;
+  expect(()=>evaluateTaskOutcome([{...requiredStep,postconditions:sparsePostconditions}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+
+  const decoratedSteps:any=[requiredStep];
+  decoratedSteps.extra=true;
+  expect(()=>evaluateTaskOutcome(decoratedSteps,{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+
+  const symbolDependencies:any[]=[];
+  symbolDependencies[Symbol("extra")]=true;
+  expect(()=>evaluateTaskOutcome([{...requiredStep,dependsOn:symbolDependencies}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+
+  const decoratedPostconditions:any=["proof"];
+  Object.defineProperty(decoratedPostconditions,"extra",{value:"unexpected",enumerable:false});
+  expect(()=>evaluateTaskOutcome([{...requiredStep,postconditions:decoratedPostconditions}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+ });
+
 });
