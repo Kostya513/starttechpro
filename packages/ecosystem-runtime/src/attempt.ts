@@ -17,8 +17,12 @@ export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], task:Ta
  const targetStep=plan.steps.find(s=>s.id===attempt.stepId);
  if(attempt.taskId!==plan.taskId||attempt.planId!==plan.id||attempt.planVersion!==plan.version||!targetStep) throw new DomainError("ATTEMPT_CONFLICT","Attempt must bind to a Step in its exact Task and Plan version");
  if(targetStep.status!=="queued") throw new DomainError("STEP_NOT_READY","Attempt can only be recorded for a queued Step");
+ for(const existing of prior) validateAttemptEnvelope(existing);
  if(prior.some(a=>a.id===attempt.id || (a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId&&a.ordinal===attempt.ordinal))) throw new DomainError("ATTEMPT_CONFLICT","Attempt identity or ordinal already exists");
- const max=prior.filter(a=>a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId).reduce((m,a)=>Math.max(m,a.ordinal),0);
+ const scopedPrior=prior.filter(a=>a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId);
+ const priorOrdinals=scopedPrior.map(a=>a.ordinal).sort((a,b)=>a-b);
+ if(priorOrdinals.some((ordinal,index)=>ordinal!==index+1)) throw new DomainError("ATTEMPT_CONFLICT","Existing Attempt ordinals are not contiguous");
+ const max=priorOrdinals.length;
  if(attempt.ordinal!==max+1) throw new DomainError("ATTEMPT_CONFLICT","Attempt ordinal must be sequential");
  return Object.freeze({...attempt});
 }
