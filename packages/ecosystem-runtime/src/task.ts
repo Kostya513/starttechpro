@@ -24,6 +24,39 @@ export function createTask(scope: TaskScope): Task {
     status:"requested",revision:0 as Revision,lastEventSequence:0,updatedAt:scope.createdAt
   });
 }
+export function validateTaskAggregate(task: Task): Task {
+  const allowed = new Set(["id","principalId","accountId","workspaceId","projectId","createdAt","requestDigest","requestReference","status","revision","activePlanId","activePlanVersion","lastEventSequence","updatedAt","terminalAt","terminalReason"]);
+  if (!task || typeof task !== "object" || Reflect.ownKeys(task).some(key => typeof key !== "string" || !allowed.has(key)))
+    throw new DomainError("INVALID_VALUE","Invalid Task aggregate envelope");
+  validateIdentifier(task.id,"TaskId"); validateIdentifier(task.principalId,"PrincipalId"); validateIdentifier(task.accountId,"AccountId");
+  if(task.workspaceId!==undefined) validateIdentifier(task.workspaceId,"WorkspaceId");
+  if(task.projectId!==undefined) validateIdentifier(task.projectId,"ProjectId");
+  try { timestamp(task.createdAt); timestamp(task.updatedAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task aggregate timestamp"); }
+  if(task.updatedAt<task.createdAt || !/^[a-f0-9]{32,128}$/i.test(task.requestDigest))
+    throw new DomainError("INVALID_VALUE","Invalid Task creation or update contract");
+  if(task.requestReference!==undefined&&(typeof task.requestReference!=="string"||!task.requestReference.trim()||task.requestReference.length>256||/[\\u0000-\\u001f]/.test(task.requestReference)))
+    throw new DomainError("INVALID_VALUE","Invalid Task request reference");
+  if(!TASK_STATES.includes(task.status)||!Number.isSafeInteger(task.revision)||task.revision<0||!Number.isSafeInteger(task.lastEventSequence)||task.lastEventSequence<0)
+    throw new DomainError("INVALID_VALUE","Invalid Task state, revision, or event sequence");
+  const hasPlanId=task.activePlanId!==undefined, hasPlanVersion=task.activePlanVersion!==undefined;
+  if(hasPlanId!==hasPlanVersion) throw new DomainError("INVALID_PLAN","Task active Plan identity and version must be present together");
+  if(hasPlanId) {
+    validateIdentifier(task.activePlanId as string,"PlanId");
+    if(!Number.isSafeInteger(task.activePlanVersion)||Number(task.activePlanVersion)<1) throw new DomainError("INVALID_PLAN","Invalid Task active Plan version");
+  }
+  const terminal=TERMINAL_TASK_STATES.includes(task.status);
+  if(terminal) {
+    if(task.terminalAt===undefined||typeof task.terminalReason!=="string"||!task.terminalReason.trim()||task.terminalReason.length>512)
+      throw new DomainError("INVALID_VALUE","Terminal Task requires a bounded terminal timestamp and reason");
+    try { timestamp(task.terminalAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task terminal timestamp"); }
+    if(task.terminalAt!==task.updatedAt||task.terminalAt<task.createdAt)
+      throw new DomainError("INVALID_TIMESTAMP","Terminal Task timestamp must equal its update timestamp");
+  } else if(task.terminalAt!==undefined||task.terminalReason!==undefined) {
+    throw new DomainError("INVALID_VALUE","Non-terminal Task cannot carry terminal metadata");
+  }
+  return task;
+}
+
 export function assertTaskScopeUnchanged(before: Task, after: Task): void {
   for (const key of ["id","principalId","accountId","workspaceId","projectId","createdAt","requestDigest","requestReference"] as const)
     if (before[key] !== after[key]) throw new DomainError("INVALID_VALUE","Task ownership and request scope are immutable");
