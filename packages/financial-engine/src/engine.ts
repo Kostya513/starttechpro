@@ -52,6 +52,7 @@ export function calculateFinancialObligation(request: CalculationRequest): Calcu
     }
     const calculated = calculatePolicyLine(policy, event.payload);
     return {
+      sourceEventId: event.id,
       lineKey: event.id + ":" + calculated.lineKey,
       description: calculated.description,
       quantity: calculated.quantity,

@@ -67,6 +67,7 @@ export interface CalculationRequest {
 }
 
 export interface CalculationLine {
+  sourceEventId: string;
   lineKey: string;
   description: string;
   quantity: string;

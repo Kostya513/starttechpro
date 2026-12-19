@@ -129,6 +129,7 @@ describe("deterministic calculation", () => {
     expect(result).toMatchObject({ status: "calculated", totalAmountMinor: "63", currency: "RUB" });
     if (result.status === "calculated") {
       expect(result.lines[0]).toMatchObject({
+        sourceEventId: "event-1",
         quantity: "2.5", unitRateMinor: "25", exactNumerator: "6250000000",
         exactDenominator: "100000000", amountMinor: "63",
       });
