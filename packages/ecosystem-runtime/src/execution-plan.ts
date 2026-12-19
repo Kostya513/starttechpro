@@ -71,6 +71,7 @@ export function createExecutionPlan(input: Omit<ExecutionPlan,"topologicalOrder"
   return Object.freeze({id:input.id,taskId:input.taskId,version:input.version,schemaVersion:input.schemaVersion,createdAt:input.createdAt,steps,topologicalOrder:order,provenanceDigest:input.provenanceDigest});
 }
 export function activateExecutionPlan(plan: ExecutionPlan, previousVersion?: number, at?: Timestamp): ExecutionPlan {
+  validateExecutionPlan(plan);
   if(plan.activatedAt) throw new DomainError("INVALID_PLAN","Activated Plan is immutable");
   if(previousVersion===undefined ? plan.version!==1 : (!Number.isSafeInteger(previousVersion)||previousVersion<1||plan.version!==previousVersion+1)) throw new DomainError("INVALID_PLAN","Plan version must increase monotonically");
   if(!at) throw new DomainError("INVALID_VALUE","Activation timestamp required");
