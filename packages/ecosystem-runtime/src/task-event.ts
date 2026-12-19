@@ -91,7 +91,7 @@ export function createTaskCreatedEventIntent(task:Task,context:TaskEventContext)
  if(context.occurredAt!==task.createdAt) throw new DomainError("INVALID_TIMESTAMP","Task creation event must use the aggregate creation timestamp");
  return validateTaskEventIntent({
   taskId:task.id,type:"task.created",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
-  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId?{causationId:context.causationId}:{}),
+  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId!==undefined?{causationId:context.causationId}:{}),
   payload:{accountId:task.accountId,workspaceId:task.workspaceId??null,projectId:task.projectId??null,requestDigest:task.requestDigest,requestReference:task.requestReference??null,status:task.status},
   classification:"internal",aggregateRevision:task.revision
  });
@@ -113,7 +113,7 @@ export function createTaskTransitionEventIntent(before:Task,after:Task,reason:st
  }
  return validateTaskEventIntent({
   taskId:after.id,type:"task.status_changed",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
-  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId?{causationId:context.causationId}:{}),
+  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId!==undefined?{causationId:context.causationId}:{}),
   payload:{from:before.status,to:after.status,revision:after.revision,reason},
   classification:"internal",aggregateRevision:after.revision
  });
@@ -129,7 +129,7 @@ export function createTaskPlanActivatedEventIntent(before:Task,after:Task,plan:E
   throw new DomainError("INVALID_VALUE","Plan activation event must describe the exact validated Task binding transition");
  return validateTaskEventIntent({
   taskId:after.id,type:"task.plan_activated",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
-  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId?{causationId:context.causationId}:{}),
+  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId!==undefined?{causationId:context.causationId}:{}),
   payload:{planId:plan.id,planVersion:plan.version,activatedAt:plan.activatedAt ?? null,revision:after.revision},
   classification:"internal",aggregateRevision:after.revision
  });
