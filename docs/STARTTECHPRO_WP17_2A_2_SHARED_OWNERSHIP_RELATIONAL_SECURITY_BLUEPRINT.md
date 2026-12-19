@@ -2,10 +2,10 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.2  
-**Status:** DESIGN PROPOSAL — logical relational blueprint only; no SQL or application implementation authorized  
+**Status:** ACCEPTED LOGICAL OWNERSHIP/SECURITY DESIGN BASELINE — physical schema and implementation separately gated  
 **Branch:** `connector/architecture-foundation`  
 **Baseline:** WP-17.2A.1 at `79e225f65a9d71fd546ad6164415be1b38900122`  
-**Scope:** proposed records, relationships, constraints, indexes, authorization predicates, migration preconditions and test contracts  
+**Scope:** logical records, relationships, security invariants, authorization predicates, migration preconditions and test contracts; physical mappings remain catalog-dependent  
 **Excluded:** DDL, migrations, application routes, live database access/mutation, backfill execution, Finance changes, deployment and changes to `ecosystem-v1`
 
 ## 1. Purpose and evidence boundary
