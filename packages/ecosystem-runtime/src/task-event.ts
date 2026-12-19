@@ -59,8 +59,9 @@ export function transitionTaskWithEventIntent(task:Task,command:TaskTransition,c
  return Object.freeze({task:next,eventIntent});
 }
 
-export function validateTaskEvent(event:TaskEvent, previousSequence:number):TaskEvent {
+export function validateTaskEvent(event:TaskEvent, previousSequence:number, previousAggregateRevision?:number):TaskEvent {
  if(!Number.isSafeInteger(previousSequence)||previousSequence<0||!Number.isSafeInteger(event.sequence)||event.sequence!==previousSequence+1) throw new DomainError("INVALID_EVENT_SEQUENCE","Task event sequence must be contiguous and positive");
+ if(previousAggregateRevision!==undefined&&(!Number.isSafeInteger(previousAggregateRevision)||previousAggregateRevision<0||!Number.isSafeInteger(event.aggregateRevision)||event.aggregateRevision<previousAggregateRevision)) throw new DomainError("INVALID_VALUE","Task event aggregate revision cannot move backwards");
  identifier(event.id,"TaskEventId"); identifier(event.taskId,"TaskId"); identifier(event.actorReference,"ActorReference");
  identifier(event.correlationId,"CorrelationId");
  if(event.causationId!==undefined) identifier(event.causationId,"CausationId");
