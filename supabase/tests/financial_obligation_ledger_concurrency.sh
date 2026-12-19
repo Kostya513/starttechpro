@@ -14,7 +14,7 @@ INSERT INTO public.financial_pricing_policies (
   policy_digest, approval_reference, approved_at
 ) VALUES (
   '08300000-0000-4000-8000-000000000001', 'ci.concurrent.source', 1,
-  'ci_concurrency', 'concurrency_charge', 'RUB', now() - interval '1 day',
+  'ci_concurrency', 'concurrency_charge', 'RUB', '2026-01-01T00:00:00Z'::timestamptz,
   'approved', 'ci-concurrency-v1', '{"unit_rate_minor":100}'::jsonb,
   encode(digest('ci-concurrency-policy-v1','sha256'),'hex'),
   'ci-only-concurrency-fixture', now()
