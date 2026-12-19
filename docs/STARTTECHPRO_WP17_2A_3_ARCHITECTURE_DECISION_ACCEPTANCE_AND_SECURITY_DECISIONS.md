@@ -154,3 +154,31 @@ These accepted decisions close the D-01—D-08 decision gate. They do **not** au
 - Account / Workspace / Membership lifecycle vocabulary and transition invariants: **next design artifact; subject to review**.
 - Physical schema / SQL: **BLOCKED** until authorized read-only deployed-catalog evidence is obtained and reconciled.
 - Durable Task Runtime persistence: **BLOCKED** until shared Account / Workspace ownership is physically established and separately accepted.
+
+
+## 11. WP-17.2A.6 and WP-17.2A.7 architecture acceptance addendum — 2026-12-19
+
+The user explicitly accepted the WP-17.2A.6 Account, Workspace and Membership Lifecycle Model and the WP-17.2A.7 Normative Capability and Resource Authorization Model as the architecture basis for subsequent implementation.
+
+Accepted source artifacts:
+- WP-17.2A.6: `docs/STARTTECHPRO_WP17_2A_6_ACCOUNT_WORKSPACE_MEMBERSHIP_LIFECYCLE_MODEL.md`, accepted source commit `59ff88c48b98286d1e791a47f340387a9b0c289a`.
+- WP-17.2A.7: `docs/STARTTECHPRO_WP17_2A_7_NORMATIVE_CAPABILITY_RESOURCE_AUTHORIZATION_MODEL.md`, accepted source commit `19b1fbbde8f660e4ec5e4a541940454070b8d7d6`.
+
+Acceptance scope:
+1. The lifecycle state vocabulary, transition rules, invariants, ownership continuity requirements and membership lifecycle model in WP-17.2A.6 are accepted as the shared Identity / Account / Workspace foundation design baseline.
+2. The consolidated capability identifiers, role-to-capability mapping proposals, resource authority boundaries, authorization decision order and verification scenarios in WP-17.2A.7 are accepted as the normative authorization design baseline.
+3. The previously accepted foundational decisions and D-01—D-08 remain binding. In particular, Account governance does not imply Workspace content access; Workspace membership remains explicit; Principal closure cannot orphan shared resources; Finance and secrets remain governed by their authoritative domains; privileged CONNECTOR actions remain separately gated.
+4. WP-17.2A.7 is the consolidated current authorization model. WP-17.2A.4 remains historical input and is not an independent competing policy baseline.
+5. Any implementation-level detail that depends on the deployed catalog, physical schema, existing RLS, grants, or actual application behavior remains subject to evidence-based reconciliation. Acceptance of the architecture does not authorize guessing deployed state.
+
+This acceptance authorizes the next design/reconciliation work only. It does **not** authorize SQL/DDL, migrations, backfill, live database mutation, application enforcement, Finance changes, provider activation, Local Agent or Computer Use activation, deployment, or changes to `ecosystem-v1`.
+
+## 12. Updated WP-17.2A disposition
+
+- WP-17.2A.1 foundational Identity / Account / Workspace decisions: **ACCEPTED**.
+- WP-17.2A.5 D-01—D-08 shared ownership decisions: **ACCEPTED**.
+- WP-17.2A.6 lifecycle model: **ACCEPTED AS ARCHITECTURE BASELINE**.
+- WP-17.2A.7 capability and resource authorization model: **ACCEPTED AS NORMATIVE DESIGN BASELINE**.
+- WP-17.2A.8 readiness and live catalog gate: **DOCUMENTED; live catalog evidence NOT YET PROVIDED OR VERIFIED**.
+- Physical schema / SQL / backfill: **BLOCKED** pending authorized read-only live catalog acquisition and reconciliation.
+- WP-17.2B durable persistence implementation: **BLOCKED** pending physical shared ownership foundation and separate implementation approval.
