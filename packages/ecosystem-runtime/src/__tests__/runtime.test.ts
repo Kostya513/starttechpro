@@ -372,6 +372,54 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(priorGetterCalls).toBe(0);
   expect(()=>recordAttempt(a,[],{...bound,unexpected:true} as any,runnable)).toThrow(DomainError);
  });
+ it("strictly validates TaskEvent and TaskEventIntent envelopes without invoking accessors",()=>{
+  const validEvent={...event};
+  expect(validateTaskEvent(validEvent,0).sequence).toBe(1);
+  let eventGetterCalls=0;
+  const getterEvent=Object.defineProperty({...event},"actorType",{get(){eventGetterCalls+=1;return "system";},enumerable:true});
+  expect(()=>validateTaskEvent(getterEvent as any,0)).toThrow(DomainError);
+  expect(eventGetterCalls).toBe(0);
+  expect(()=>validateTaskEvent({...event,unexpected:true} as any,0)).toThrow(DomainError);
+  expect(()=>validateTaskEvent({...event,[Symbol("extra")]:true} as any,0)).toThrow(DomainError);
+  expect(()=>validateTaskEvent(Object.defineProperty({...event},"hidden",{value:true,enumerable:false}) as any,0)).toThrow(DomainError);
+
+  const validIntent=createTaskWithEventIntent(scope(),actor).eventIntent;
+  expect(validateTaskEventIntent(validIntent).type).toBe("task.created");
+  let intentGetterCalls=0;
+  const getterIntent=Object.defineProperty({...validIntent},"actorType",{get(){intentGetterCalls+=1;return "principal";},enumerable:true});
+  expect(()=>validateTaskEventIntent(getterIntent as any)).toThrow(DomainError);
+  expect(intentGetterCalls).toBe(0);
+  expect(()=>validateTaskEventIntent({...validIntent,unexpected:true} as any)).toThrow(DomainError);
+  expect(()=>validateTaskEventIntent({...validIntent,[Symbol("extra")]:true} as any)).toThrow(DomainError);
+  expect(()=>validateTaskEventIntent(Object.defineProperty({...validIntent},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
+ });
+
+ it("strictly validates full and partial TaskEvent contexts before reading fields",()=>{
+  const fullContext={...actor,occurredAt:ts};
+  expect(createTaskCreatedEventIntent(task(),fullContext).type).toBe("task.created");
+  let fullGetterCalls=0;
+  const getterFullContext=Object.defineProperty({...fullContext},"actorReference",{get(){fullGetterCalls+=1;return "p-1";},enumerable:true});
+  expect(()=>createTaskCreatedEventIntent(task(),getterFullContext as any)).toThrow(DomainError);
+  expect(fullGetterCalls).toBe(0);
+  expect(()=>createTaskCreatedEventIntent(task(),{...fullContext,unexpected:true} as any)).toThrow(DomainError);
+  expect(()=>createTaskCreatedEventIntent(task(),{...fullContext,[Symbol("extra")]:true} as any)).toThrow(DomainError);
+  expect(()=>createTaskCreatedEventIntent(task(),Object.defineProperty({...fullContext},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
+
+  expect(createTaskWithEventIntent(scope(),actor).eventIntent.type).toBe("task.created");
+  let partialGetterCalls=0;
+  const getterPartialContext=Object.defineProperty({...actor},"actorType",{get(){partialGetterCalls+=1;return "principal";},enumerable:true});
+  expect(()=>createTaskWithEventIntent(scope(),getterPartialContext as any)).toThrow(DomainError);
+  expect(partialGetterCalls).toBe(0);
+  expect(()=>createTaskWithEventIntent(scope(),{...actor,unexpected:true} as any)).toThrow(DomainError);
+  expect(()=>createTaskWithEventIntent(scope(),{...actor,[Symbol("extra")]:true} as any)).toThrow(DomainError);
+  expect(()=>createTaskWithEventIntent(scope(),Object.defineProperty({...actor},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
+
+  const planning=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"begin"});
+  expect(transitionTaskWithEventIntent(planning,{to:"failed",expectedRevision:1,at:ts,reason:"stop"},actor).eventIntent.type).toBe("task.status_changed");
+  expect(()=>transitionTaskWithEventIntent(planning,{to:"failed",expectedRevision:1,at:ts,reason:"stop"},getterPartialContext as any)).toThrow(DomainError);
+  expect(partialGetterCalls).toBe(0);
+ });
+
 
 
 });
