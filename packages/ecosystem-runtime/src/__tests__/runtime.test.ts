@@ -82,7 +82,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:Object.create({proof:true})})).toThrow();
   expect(()=>evaluateTaskOutcome([{...requiredStep,required:false,status:"pending",postconditions:[]}],{postconditionsVerified:{}})).toThrow();
   expect(evaluateTaskOutcome([{...requiredStep,required:false,postconditions:[]}],{postconditionsVerified:{}})).toBe("succeeded");
-  expect(evaluateTaskOutcome([requiredStep,{...requiredStep,id:"s2",required:false,status:"failed"}],{postconditionsVerified:{proof:true}})).toBe("succeeded");
+  expect(evaluateTaskOutcome([requiredStep,{...requiredStep,id:"s2",key:"optional-failed",required:false,status:"failed"}],{postconditionsVerified:{proof:true}})).toBe("succeeded");
   expect(evaluateTaskOutcome([{...requiredStep,status:"failed"}],{postconditionsVerified:{proof:false}})).toBe("failed");
   const successfulOptional={...requiredStep,id:"s2",required:false,status:"succeeded"};
   const failedRequired={...requiredStep,status:"failed"};
@@ -91,6 +91,11 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>evaluateTaskOutcome([failedRequired,{...successfulOptional,status:"pending"}],{postconditionsVerified:{proof:true},reconciliationVerified:true})).toThrow();
   expect(()=>evaluateTaskOutcome([failedRequired,{...successfulOptional,postconditions:["unverified-proof"]}],{postconditionsVerified:{proof:true},reconciliationVerified:true})).toThrow();
   expect(()=>evaluateTaskOutcome([{...requiredStep,status:"pending"}],{postconditionsVerified:{proof:true}})).toThrow();
+  expect(()=>evaluateTaskOutcome([requiredStep,{...requiredStep,id:"s2",key:"duplicate-key"}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+  expect(()=>evaluateTaskOutcome([{...requiredStep,required:"yes"} as any],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:"true"} as any})).toThrow(DomainError);
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:true},unexpected:true} as any)).toThrow(DomainError);
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{"bad"+String.fromCharCode(1)+"key":true}})).toThrow(DomainError);
  });
  it("classifies idempotent replay and rejects key reuse with a different digest",()=>{const base:any={accountId:id("a-1","AccountId"),principalId:id("p-1","PrincipalId"),key:id("key-1","IdempotencyKey"),requestDigest:"a".repeat(64)};expect(classifyIdempotencyRequest(base)).toBe("new");expect(classifyIdempotencyRequest(base,base)).toBe("replay");expect(()=>classifyIdempotencyRequest({...base,requestDigest:"b".repeat(64)},base)).toThrow(DomainError);expect(classifyIdempotencyRequest({...base,principalId:id("p-2","PrincipalId")},base)).toBe("new");});
  it("binds Plan versions to Task and rejects attempts against stale Plans",()=>{
