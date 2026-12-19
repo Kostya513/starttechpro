@@ -27,9 +27,18 @@ export function createTaskCreatedEventIntent(task:Task,context:TaskEventContext)
  });
 }
 
-export function createTaskTransitionEventIntent(before:Task,after:Task,reason:string,context:TaskEventContext):TaskEventIntent {
+export function createTaskTransitionEventIntent(before:Task,after:Task,reason:string,context:TaskEventContext,reconciliationVerified=false):TaskEventIntent {
  assertTaskScopeUnchanged(before,after);
- if(after.id!==before.id||after.revision!==before.revision+1||after.status===before.status||after.updatedAt!==context.occurredAt||!reason.trim()||reason.length>512) throw new DomainError("INVALID_VALUE","Task transition event must match one valid aggregate revision");
+ const command:TaskTransition={
+  to:after.status,expectedRevision:before.revision,at:context.occurredAt,reason,
+  ...(reconciliationVerified?{reconciliationVerified:true}:{})
+ };
+ const expected=transitionTask(before,command);
+ const actualEntries=Object.entries(after).sort(([a],[b])=>a.localeCompare(b));
+ const expectedEntries=Object.entries(expected).sort(([a],[b])=>a.localeCompare(b));
+ if(actualEntries.length!==expectedEntries.length||actualEntries.some(([key,value],index)=>key!==expectedEntries[index][0]||value!==expectedEntries[index][1])) {
+  throw new DomainError("INVALID_VALUE","Task transition event must describe the exact validated aggregate transition");
+ }
  return validateTaskEventIntent({
   taskId:after.id,type:"task.status_changed",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
   occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId?{causationId:context.causationId}:{}),
@@ -46,7 +55,7 @@ export function createTaskWithEventIntent(scope:TaskScope,context:Omit<TaskEvent
 
 export function transitionTaskWithEventIntent(task:Task,command:TaskTransition,context:Omit<TaskEventContext,"occurredAt">):Readonly<{task:Task;eventIntent:TaskEventIntent}> {
  const next=transitionTask(task,command);
- const eventIntent=createTaskTransitionEventIntent(task,next,command.reason,{...context,occurredAt:command.at});
+ const eventIntent=createTaskTransitionEventIntent(task,next,command.reason,{...context,occurredAt:command.at},command.reconciliationVerified===true);
  return Object.freeze({task:next,eventIntent});
 }
 
