@@ -337,5 +337,41 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateExecutionPlan({...activated,topologicalOrder:[id("wrong-step","StepId")]} as any)).toThrow(DomainError);
  });
 
+ it("strictly validates Attempt records and prior history without invoking accessors",()=>{
+  const a:any={id:id("at-strict","AttemptId"),taskId:id("task-1","TaskId"),planId:id("plan-1","PlanId"),planVersion:1,stepId:id("step-1","StepId"),ordinal:1,status:"created",createdAt:ts,updatedAt:ts};
+  const planning=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
+  const active=activateExecutionPlan(plan(),undefined,ts);
+  const bound=activateTaskPlan(planning,active,planning.revision,ts);
+  const runnable=transitionStep(transitionStep(active,id("step-1","StepId"),"ready"),id("step-1","StepId"),"queued");
+  expect(recordAttempt(a,[],bound,runnable).ordinal).toBe(1);
+
+  let getterCalls=0;
+  const getterAttempt=Object.defineProperty({...a},"status",{get(){getterCalls+=1;return "created";},enumerable:true});
+  expect(()=>recordAttempt(getterAttempt as any,[],bound,runnable)).toThrow(DomainError);
+  expect(getterCalls).toBe(0);
+  expect(()=>recordAttempt({...a,[Symbol("extra")]:true},[],bound,runnable)).toThrow(DomainError);
+  expect(()=>recordAttempt({...a,unexpected:true},[],bound,runnable)).toThrow(DomainError);
+  expect(()=>recordAttempt(Object.defineProperty({...a},"hidden",{value:true,enumerable:false}) as any,[],bound,runnable)).toThrow(DomainError);
+  expect(()=>transitionAttempt(getterAttempt as any,"leased",ts)).toThrow(DomainError);
+
+  const sparse:any[]=[]; sparse.length=1;
+  expect(()=>recordAttempt(a,sparse,bound,runnable)).toThrow(DomainError);
+  const decorated:any[]=[a]; (decorated as any).extra=true;
+  expect(()=>recordAttempt({...a,id:id("at-2","AttemptId"),ordinal:2},decorated,bound,runnable)).toThrow(DomainError);
+  const symbolPrior:any[]=[a]; (symbolPrior as any)[Symbol("extra")]=true;
+  expect(()=>recordAttempt({...a,id:id("at-2","AttemptId"),ordinal:2},symbolPrior,bound,runnable)).toThrow(DomainError);
+
+  let priorGetterCalls=0;
+  const getterPrior=Object.defineProperty([],"0",{get(){priorGetterCalls+=1;return a;},enumerable:true,configurable:true});
+  getterPrior.length=1;
+  expect(()=>recordAttempt({...a,id:id("at-2","AttemptId"),ordinal:2},getterPrior,bound,runnable)).toThrow(DomainError);
+  expect(priorGetterCalls).toBe(0);
+
+  const getterPriorRecord=Object.defineProperty({...a},"ordinal",{get(){priorGetterCalls+=1;return 1;},enumerable:true});
+  expect(()=>recordAttempt({...a,id:id("at-2","AttemptId"),ordinal:2},[getterPriorRecord] as any,bound,runnable)).toThrow(DomainError);
+  expect(priorGetterCalls).toBe(0);
+  expect(()=>recordAttempt(a,[],{...bound,unexpected:true} as any,runnable)).toThrow(DomainError);
+ });
+
 
 });
