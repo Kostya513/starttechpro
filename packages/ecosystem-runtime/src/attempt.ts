@@ -26,7 +26,7 @@ function assertAttemptArray(value:unknown):asserts value is readonly Attempt[] {
  if(keys.length!==value.length+1||!keys.includes("length")) throw new DomainError("INVALID_VALUE","Prior Attempts must be dense and undecorated");
  for(const key of keys){
   if(key==="length") continue;
-  if(typeof key!=="string"||!/^(0|[1-9]\\d*)$/.test(key)||Number(key)>=value.length) throw new DomainError("INVALID_VALUE","Prior Attempts must be dense and undecorated");
+  if(typeof key!=="string"||!/^(0|[1-9]\d*)$/.test(key)||Number(key)>=value.length) throw new DomainError("INVALID_VALUE","Prior Attempts must be dense and undecorated");
   const descriptor=Object.getOwnPropertyDescriptor(value,key);
   if(!descriptor||!descriptor.enumerable||!("value" in descriptor)) throw new DomainError("INVALID_VALUE","Prior Attempts must contain data entries only");
  }
