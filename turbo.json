@@ -17,18 +17,25 @@
     "lint": {},
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "dependsOn": [
+        "^build"
+      ]
     },
     "clean": {
       "cache": false
     },
     "typecheck": {
       "dependsOn": [
+        "^build",
         "^typecheck"
       ]
     },
     "test": {
-      "cache": false
+      "cache": false,
+      "dependsOn": [
+        "^build"
+      ]
     }
   }
 }

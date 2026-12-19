@@ -54,7 +54,7 @@ class MemoryRepository implements FinancialLedgerRepository {
     };
     return { id: this.row.id, ledgerEvidenceDigest: this.row.ledgerEvidenceDigest, replayed: false };
   }
-  async getSourceEvent() { return this.row; }
+  async getSourceEvent(_id: string) { return this.row; }
   async findApprovedPolicies() { return [this.policy]; }
   async createObligation(input: CreateFinancialObligationInput) {
     this.createCalls.push(input);

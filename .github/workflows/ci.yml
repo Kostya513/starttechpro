@@ -50,6 +50,9 @@ jobs:
       - name: Financial engine regression tests
         run: npm run --workspace @starttechpro/financial-engine test
 
+      - name: Build financial engine workspace dependency
+        run: npm run --workspace @starttechpro/financial-engine build
+
       - name: Financial ledger type validation
         run: npm run --workspace @starttechpro/financial-ledger typecheck
 
