@@ -10,7 +10,7 @@
 
 ## 1. Purpose and authority
 
-This document consolidates the accepted Account / Workspace governance decisions and proposes a unified role-to-capability and resource-authorization baseline for architectural review. D-01—D-08 are accepted and binding. The detailed role mappings and capability allocations in this work package are a proposal until explicitly accepted; they must not be treated as production permissions.
+This document consolidates the accepted Account / Workspace governance decisions into the unified role-to-capability and resource-authorization baseline. D-01—D-08 are accepted and binding. The detailed role mappings, capability allocations, resource authority boundaries and authorization rules in this work package are accepted as the normative architecture design baseline. They are not production permissions and do not activate physical or application enforcement.
 
 The eight D-01—D-08 decisions were explicitly accepted. This document does not reopen them. It translates them into capability families, role mappings, resource boundaries, and authorization rules that later physical schema and application designs must preserve.
 
