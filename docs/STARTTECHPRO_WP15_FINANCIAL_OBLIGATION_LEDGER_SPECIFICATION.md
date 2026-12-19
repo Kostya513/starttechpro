@@ -634,3 +634,22 @@ The engine returns typed calculation results only. It does not persist obligatio
 No approved tariff was seeded. AI Usage and White Label adapters remain disabled. Legacy billing behavior remains unchanged. No migration, live database, production account, wallet, payment, refund or external provider was changed or contacted.
 
 **Next:** separately design the trusted server-side policy/evidence boundary and the writer that passes only engine-produced typed results to WP-15B `create_financial_obligation`. Commercial policy approval and settlement remain independent gates.
+
+
+## 17. WP-15D.1 — trusted integration audit (complete; implementation awaits approval)
+
+**Audit:** `docs/STARTTECHPRO_WP15D1_TRUSTED_FOL_INTEGRATION_AUDIT.md`  
+**Audited branch HEAD:** `63e2e2e9fad68d795a569cb5501b2d3b223f9c2a`  
+**Status:** read-only audit complete; WP-15D.2 technical plan proposed.
+
+The audit found no runtime integration between `@starttechpro/financial-engine` and FOL. Migration 023 exposes service_role-only write RPCs and private SELECT access, but no policy authoring/approval workflow. The source-event RPC sets `verified_at` and accepts a caller-provided verification_method; it does not authenticate a provider or adapter. The database evidence digest and WP-15C TypeScript evidence digest use different canonical projections and must remain distinct or be unified by a versioned cross-runtime hash contract. The obligation RPC validates storage invariants and amount totals, not the correctness of the calculation formula.
+
+The WP-15C result also needs an explicit `sourceEventId` on each calculation line before it can map safely to the required SQL item foreign key. The writer must parse and validate the exact engine snapshot, not reconstruct its financial values.
+
+Existing AI Usage and White Label functions remain untrusted for FOL input. Existing YooKassa payment and partner commission settlement must not be re-emitted into FOL without a separate double-accounting design.
+
+**Proposed WP-15D.2:** add a shared `packages/financial-ledger` orchestration/ports package, a server-only Supabase adapter, approved-policy reader, trusted adapter interface, explicit digest mapping, source-event reader/recorder and one calculate-and-create operation that passes only the engine-produced result to `create_financial_obligation`.
+
+No policy approval, commercial tariff, AI Usage/White Label/YooKassa adapter, settlement, wallet operation, worker, live migration or production activation is included. The complete technical sequence and acceptance tests are in the audit document.
+
+**Next:** obtain approval for WP-15D.2 implementation plan before changing code or database schema.
