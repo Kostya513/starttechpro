@@ -39,7 +39,7 @@ export function calculateFinancialObligation(request: CalculationRequest): Calcu
     throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Duplicate source event IDs are not allowed");
   }
 
-  const orderedEvents = [...request.sourceEvents].sort((a, b) => a.id.localeCompare(b.id));
+  const orderedEvents = [...request.sourceEvents].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const lines = orderedEvents.map((event) => {
     validateSourceEvent(event, {
       sourceDomain: request.sourceDomain,
