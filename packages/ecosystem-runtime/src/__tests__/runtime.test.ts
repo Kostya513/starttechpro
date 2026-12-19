@@ -30,6 +30,17 @@ describe("Ecosystem Runtime pure domain",()=>{
  });
  it("validates graph, duplicate edges and deterministic topological order",()=>{const steps:any=[{id:"s2",key:"b",required:true,dependsOn:["s1"],postconditions:[],status:"pending"},{id:"s1",key:"a",required:true,dependsOn:[],postconditions:[],status:"pending"}];expect(validatePlanGraph(steps)).toEqual(["s1","s2"]);expect(()=>validatePlanGraph([{...steps[0],dependsOn:["missing"]},{...steps[1]}])).toThrow();expect(()=>validatePlanGraph([{...steps[0],dependsOn:["s1","s1"]},{...steps[1]}])).toThrow();expect(()=>validatePlanGraph([{...steps[0],id:"s1",dependsOn:["s2"]},{...steps[1],dependsOn:["s1"]}])).toThrow();});
  it("activates immutable plans with monotonic versions and rejects runtime activation injection",()=>{const p=plan();expect(activateExecutionPlan(p,undefined,ts).activatedAt).toBe(ts);expect(()=>activateExecutionPlan(p,1,ts)).toThrow();expect(()=>activateExecutionPlan(p,undefined,timestamp("2026-12-19T09:59:59Z"))).toThrow(DomainError);expect(()=>createExecutionPlan({...({} as any),id:id("plan-2","PlanId"),taskId:id("task-1","TaskId"),version:0,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("s2","StepId")}],provenanceDigest:"d".repeat(64)})).toThrow();expect(()=>createExecutionPlan({...({...p,topologicalOrder:undefined} as any),activatedAt:ts})).toThrow(DomainError);expect(()=>createExecutionPlan({...({} as any),id:id("plan-3","PlanId"),taskId:id("task-1","TaskId"),version:1,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("step-3","StepId")}],provenanceDigest:"e".repeat(64)})).toThrow(DomainError);expect(()=>createExecutionPlan({...({} as any),id:id("plan-4","PlanId"),taskId:id("task-1","TaskId"),version:1,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("step-4","StepId"),status:"pending",runtimeFlag:true}],provenanceDigest:"f".repeat(64)})).toThrow(DomainError);expect(()=>createExecutionPlan({...({} as any),id:id("plan-5","PlanId"),taskId:id("task-1","TaskId"),version:1,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("step-5","StepId"),status:"pending"}],provenanceDigest:"a".repeat(64),active:true})).toThrow(DomainError);});
+ it("deep-freezes activated Plan snapshots even when given mutable input",()=>{
+  const source=plan();
+  const mutablePlan={...source,steps:source.steps.map(step=>({...step,dependsOn:[...step.dependsOn],postconditions:[...step.postconditions]})),topologicalOrder:[...source.topologicalOrder]};
+  const activated=activateExecutionPlan(mutablePlan as any,undefined,ts);
+  expect(Object.isFrozen(activated)).toBe(true);
+  expect(Object.isFrozen(activated.steps)).toBe(true);
+  expect(Object.isFrozen(activated.steps[0])).toBe(true);
+  expect(Object.isFrozen(activated.steps[0].dependsOn)).toBe(true);
+  expect(Object.isFrozen(activated.steps[0].postconditions)).toBe(true);
+  expect(Object.isFrozen(activated.topologicalOrder)).toBe(true);
+ });
  it("enforces canonical Plan membership, dependency prerequisites and verified approval gates",()=>{
   const dependent:any={id:id("s2","StepId"),key:"b",required:true,dependsOn:[id("s1","StepId")],postconditions:[],status:"pending"};
   const prerequisite:any={id:id("s1","StepId"),key:"a",required:true,dependsOn:[],postconditions:[],status:"pending"};
@@ -44,7 +55,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   const awaiting=transitionStep(ready,id("approval-step","StepId"),"awaiting_approval");
   expect(()=>transitionStep(awaiting,id("approval-step","StepId"),"queued")).toThrow(DomainError);
   expect(()=>transitionStep(awaiting,id("approval-step","StepId"),"queued",false)).toThrow(DomainError);
-  expect(transitionStep(awaiting,id("approval-step","StepId"),"queued",true).steps[0].status).toBe("queued");
+  const queued=transitionStep(awaiting,id("approval-step","StepId"),"queued",true);expect(queued.steps[0].status).toBe("queued");expect(Object.isFrozen(queued)).toBe(true);expect(Object.isFrozen(queued.steps)).toBe(true);expect(Object.isFrozen(queued.steps[0].dependsOn)).toBe(true);
  });
  it("rejects success without verified required postconditions and handles optional steps",()=>{
   expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:false}})).toThrow();
@@ -86,7 +97,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>recordAttempt(a,[],rebound,runnablePlan)).toThrow(DomainError);
   expect(recordAttempt(laterAttempt,[],rebound,laterRunnablePlan).ordinal).toBe(1);
   expect(()=>activateTaskPlan(bound,activateExecutionPlan(plan(3,"plan-3"),2,laterActivation),bound.revision,laterActivation)).toThrow(DomainError);
-  expect(()=>recordAttempt({...laterAttempt,id:id("at-3","AttemptId"),ordinal:3},[laterAttempt],rebound,laterRunnablePlan)).toThrow();
+  expect(()=>recordAttempt({...laterAttempt,id:id("at-3","AttemptId"),ordinal:3},[laterAttempt],rebound,laterRunnablePlan)).toThrow();expect(()=>recordAttempt({...laterAttempt,id:id("at-4","AttemptId"),ordinal:3},[{...laterAttempt,ordinal:2}],rebound,laterRunnablePlan)).toThrow(DomainError);
   expect(()=>recordAttempt({...laterAttempt,status:"succeeded"},[],rebound,laterRunnablePlan)).toThrow(DomainError);
   expect(()=>recordAttempt({...laterAttempt,status:"running"},[],rebound,laterRunnablePlan)).toThrow(DomainError);
   expect(()=>recordAttempt({...laterAttempt,failureCode:"failed"},[],rebound,laterRunnablePlan)).toThrow(DomainError);
