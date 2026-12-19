@@ -95,7 +95,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>evaluateTaskOutcome([{...requiredStep,required:"yes"} as any],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
   expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:"true"} as any})).toThrow(DomainError);
   expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:true},unexpected:true} as any)).toThrow(DomainError);
-  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{"bad"+String.fromCharCode(1)+"key":true}})).toThrow(DomainError);
+  expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{["bad"+String.fromCharCode(1)+"key"]:true}})).toThrow(DomainError);
  });
  it("classifies idempotent replay and rejects key reuse with a different digest",()=>{const base:any={accountId:id("a-1","AccountId"),principalId:id("p-1","PrincipalId"),key:id("key-1","IdempotencyKey"),requestDigest:"a".repeat(64)};expect(classifyIdempotencyRequest(base)).toBe("new");expect(classifyIdempotencyRequest(base,base)).toBe("replay");expect(()=>classifyIdempotencyRequest({...base,requestDigest:"b".repeat(64)},base)).toThrow(DomainError);expect(classifyIdempotencyRequest({...base,principalId:id("p-2","PrincipalId")},base)).toBe("new");});
  it("binds Plan versions to Task and rejects attempts against stale Plans",()=>{
