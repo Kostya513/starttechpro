@@ -32,6 +32,25 @@ export function validatePlanGraph(steps: readonly PlanStep[]): readonly StepId[]
   if(order.length!==steps.length) throw new DomainError("DEPENDENCY_CYCLE","Plan dependency cycle detected");
   return Object.freeze(order as StepId[]);
 }
+export function validateExecutionPlan(plan:ExecutionPlan):readonly StepId[] {
+ const allowed=new Set(["id","taskId","version","schemaVersion","createdAt","activatedAt","steps","topologicalOrder","provenanceDigest"]);
+ if(!plan||typeof plan!=="object"||Reflect.ownKeys(plan).some(key=>typeof key!=="string"||!allowed.has(key)))
+  throw new DomainError("INVALID_PLAN","Invalid ExecutionPlan envelope");
+ try { identifier(plan.id,"PlanId"); identifier(plan.taskId,"TaskId"); timestamp(plan.createdAt); if(plan.activatedAt!==undefined) timestamp(plan.activatedAt); }
+ catch { throw new DomainError("INVALID_PLAN","Invalid ExecutionPlan identity or timestamp"); }
+ if(!Number.isSafeInteger(plan.version)||plan.version<1||!Number.isSafeInteger(plan.schemaVersion)||plan.schemaVersion<1||
+    !/^[a-f0-9]{32,128}$/i.test(plan.provenanceDigest)||!Array.isArray(plan.steps)||!Array.isArray(plan.topologicalOrder))
+  throw new DomainError("INVALID_PLAN","Invalid ExecutionPlan contract");
+ if(plan.activatedAt!==undefined&&plan.activatedAt<plan.createdAt)
+  throw new DomainError("INVALID_TIMESTAMP","Plan activation cannot precede creation");
+ const stepFields=new Set(["id","key","required","dependsOn","postconditions","status"]);
+ for(const step of plan.steps) if(!step||typeof step!=="object"||Reflect.ownKeys(step).some(key=>typeof key!=="string"||!stepFields.has(key)))
+  throw new DomainError("INVALID_PLAN","Plan Step contains unsupported fields");
+ const order=validatePlanGraph(plan.steps);
+ if(order.length!==plan.topologicalOrder.length||order.some((id,index)=>id!==plan.topologicalOrder[index]))
+  throw new DomainError("INVALID_PLAN","Plan topological order does not match its dependency graph");
+ return order;
+}
 export function createExecutionPlan(input: Omit<ExecutionPlan,"topologicalOrder"|"activatedAt">): ExecutionPlan {
   const allowed = new Set(["id","taskId","version","schemaVersion","createdAt","steps","provenanceDigest"]);
   if (Reflect.ownKeys(input).some(key => typeof key !== "string" || !allowed.has(key))) throw new DomainError("INVALID_PLAN","Plan creation accepts design fields only");
