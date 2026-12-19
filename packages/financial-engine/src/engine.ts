@@ -31,6 +31,9 @@ export function calculateFinancialObligation(request: CalculationRequest): Calcu
   if (policy.calculatorId !== "unit_rate.v1" && request.sourceEvents.some((event) => event.eventType !== "monetary_basis")) {
     throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Calculator requires a monetary-basis source event");
   }
+  if (policy.calculatorId === "fixed_amount.v1" && request.sourceEvents.length !== 1) {
+    throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Fixed-amount calculator requires exactly one source event");
+  }
   const eventIds = request.sourceEvents.map((event) => event.id);
   if (new Set(eventIds).size !== eventIds.length) {
     throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Duplicate source event IDs are not allowed");
@@ -72,7 +75,14 @@ export function calculateFinancialObligation(request: CalculationRequest): Calcu
   const body = {
     engineVersion: ENGINE_VERSION,
     policy: { id: policy.id, code: policy.code, version: policy.version, digest: policy.digest },
-    sourceEventIds: orderedEvents.map((event) => event.id),
+    sourceEvents: orderedEvents.map((event) => ({
+      id: event.id,
+      sourceKey: event.sourceKey,
+      eventType: event.eventType,
+      schemaVersion: event.schemaVersion,
+      occurredAt: event.occurredAt,
+      evidenceDigest: event.evidenceDigest,
+    })),
     currency: "RUB" as const,
     minorUnitExponent: 2 as const,
     roundingMode: policy.roundingMode,
@@ -92,7 +102,7 @@ export function calculateFinancialObligation(request: CalculationRequest): Calcu
     engineVersion: ENGINE_VERSION,
     calculatorId: policy.calculatorId,
     policy: body.policy,
-    sourceEventIds: body.sourceEventIds,
+    sourceEventIds: orderedEvents.map((event) => event.id),
     currency: "RUB",
     minorUnitExponent: 2,
     roundingMode: policy.roundingMode,
@@ -104,6 +114,6 @@ export function calculateFinancialObligation(request: CalculationRequest): Calcu
   return result;
 }
 
-export function createApprovedPolicy(input: Omit<FinancialPricingPolicy, "digest">): FinancialPricingPolicy {
+export function attachPolicyDigest(input: Omit<FinancialPricingPolicy, "digest">): FinancialPricingPolicy {
   return { ...input, digest: sha256Canonical(input) };
 }
