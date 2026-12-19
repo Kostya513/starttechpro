@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,createTaskPlanActivatedEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
+import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,createTaskPlanActivatedEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,TERMINAL_TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
@@ -47,6 +47,16 @@ describe("Ecosystem Runtime pure domain",()=>{
  });
  it("enforces every allowed and forbidden Task transition",()=>{expect(()=>transitionTask({...task(),status:"planning"} as any,{to:"queued",expectedRevision:0,at:ts,reason:"missing active plan"})).toThrow(DomainError);for(const from of TASK_STATES){const current={...task(),activePlanId:id("plan-1","PlanId"),activePlanVersion:1,status:from} as any;for(const to of TASK_STATES){const command:any={to,expectedRevision:0,at:ts,reason:"transition matrix",...(to==="partially_succeeded"?{reconciliationVerified:true}:{}),...(from==="awaiting_approval"&&to==="queued"?{approvalVerified:true}:{})};if(allowedTaskTransitions(from).includes(to))expect(transitionTask(current,command).status).toBe(to);else expect(()=>transitionTask(current,command)).toThrow();}}});
  it("creates task and transition event intents without I/O and rejects forged transition events",()=>{const created=createTaskWithEventIntent(scope(),actor);expect(created.task.status).toBe("requested");expect(created.eventIntent.type).toBe("task.created");expect(created.eventIntent.aggregateRevision).toBe(0);expect(Object.isFrozen(created.eventIntent.payload)).toBe(true);const transitioned=transitionTaskWithEventIntent(created.task,{to:"planning",expectedRevision:0,at:ts,reason:"plan accepted"},actor);expect(transitioned.task.revision).toBe(1);expect(transitioned.eventIntent.type).toBe("task.status_changed");expect((transitioned.eventIntent.payload as any).to).toBe("planning");const forged={...created.task,status:"succeeded",revision:1,updatedAt:ts,terminalAt:ts,terminalReason:"forged"} as any;expect(()=>createTaskTransitionEventIntent(created.task,forged,"forged",{...actor,occurredAt:ts})).toThrow(DomainError);});
+ it("freezes exported Task state and terminal-state policy constants",()=>{
+  const states=[...TASK_STATES];
+  const terminalStates=[...TERMINAL_TASK_STATES];
+  expect(Object.isFrozen(TASK_STATES)).toBe(true);
+  expect(Object.isFrozen(TERMINAL_TASK_STATES)).toBe(true);
+  expect(()=>((TASK_STATES as any).push("injected"))).toThrow();
+  expect(()=>((TERMINAL_TASK_STATES as any).push("planning"))).toThrow();
+  expect([...TASK_STATES]).toEqual(states);
+  expect([...TERMINAL_TASK_STATES]).toEqual(terminalStates);
+ });
  it("does not expose mutable Task transition policy",()=>{
   const requested=allowedTaskTransitions("requested");
   expect(requested).toEqual(["planning","cancelled","expired","failed"]);
