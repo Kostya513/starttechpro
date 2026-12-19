@@ -1,11 +1,12 @@
 import { DomainError } from "./errors.js";
-import type { ExecutionPlan } from "./execution-plan.js";
+import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
 import type { Task } from "./task.js";
 import { identifier, timestamp, type AttemptId, type PlanId, type StepId, type TaskId, type Timestamp } from "./primitives.js";
 export type AttemptStatus = "created"|"leased"|"running"|"succeeded"|"failed"|"timed_out"|"cancelled"|"abandoned";
 const ATTEMPT_STATUSES:readonly AttemptStatus[]=["created","leased","running","succeeded","failed","timed_out","cancelled","abandoned"];
 export interface Attempt { readonly id:AttemptId; readonly taskId:TaskId; readonly planId:PlanId; readonly planVersion:number; readonly stepId:StepId; readonly ordinal:number; readonly status:AttemptStatus; readonly createdAt:Timestamp; readonly updatedAt:Timestamp; readonly failureCode?:string; readonly diagnosticReference?:string; }
 export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], task:Task, plan:ExecutionPlan):Attempt {
+ validateExecutionPlan(plan);
  identifier(attempt.id,"AttemptId"); identifier(attempt.taskId,"TaskId"); identifier(attempt.planId,"PlanId"); identifier(attempt.stepId,"StepId");
  try { timestamp(attempt.createdAt); timestamp(attempt.updatedAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Attempt timestamp"); }
  if(!Number.isSafeInteger(attempt.planVersion)||attempt.planVersion<1||!Number.isSafeInteger(attempt.ordinal)||attempt.ordinal<1||!ATTEMPT_STATUSES.includes(attempt.status)||attempt.updatedAt<attempt.createdAt) throw new DomainError("INVALID_VALUE","Invalid Attempt contract");
