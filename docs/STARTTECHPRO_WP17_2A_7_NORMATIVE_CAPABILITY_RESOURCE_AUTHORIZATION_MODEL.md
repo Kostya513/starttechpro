@@ -323,3 +323,11 @@ All work remains confined to `connector/architecture-foundation`.
 - Physical schema / SQL: **BLOCKED pending authorized deployed-catalog snapshot and reconciliation**.
 - Durable Task Runtime persistence: **BLOCKED until shared ownership foundation is physically established and separately accepted**.
 - No application or production permissions are activated by this document.
+
+## 15. Acceptance and supersession addendum — 2026-12-19
+
+The consolidated capability and resource authorization model in this document is **ACCEPTED AS THE NORMATIVE WP-17.2A.7 DESIGN BASELINE**. This addendum supersedes the earlier Section 14 wording that described this document as a proposal awaiting architectural review and acceptance.
+
+The accepted scope includes the capability identifiers, role-to-capability mapping, resource authority boundaries, authorization decision order, privileged CONNECTOR action separation and verification scenarios. WP-17.2A.4 remains historical input and does not constitute a competing policy baseline.
+
+Physical RLS decomposition, grants, helper functions, indexes and implementation details remain subject to deployed-catalog reconciliation. Acceptance does not authorize SQL/DDL, migrations, backfill, live database access or mutation, application enforcement, Finance changes, provider activation, Local Agent/Computer Use activation, deployment or changes to ecosystem-v1. Physical schema and WP-17.2B persistence remain blocked pending authorized read-only catalog evidence, reconciliation and separate implementation approval.
