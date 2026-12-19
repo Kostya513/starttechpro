@@ -30,6 +30,21 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>transitionTask({...valid,status:"planning",revision:-1} as any,{to:"queued",expectedRevision:-1,at:ts,reason:"forged"})).toThrow(DomainError);
   expect(()=>activateTaskPlan({...valid,status:"planning",activePlanVersion:1} as any,activateExecutionPlan(plan(),undefined,ts),0,ts)).toThrow(DomainError);
  });
+ it("rejects non-string Task digest and request reference values without coercion",()=>{
+  let digestCoercionCalls=0;
+  const coercibleDigest={toString(){digestCoercionCalls+=1;return "a".repeat(64);}};
+  expect(()=>createTask({...scope(),requestDigest:coercibleDigest} as any)).toThrow(DomainError);
+  expect(digestCoercionCalls).toBe(0);
+  expect(()=>createTask({...scope(),requestReference:42} as any)).toThrow(DomainError);
+
+  const valid=task();
+  expect(()=>validateTaskAggregate({...valid,requestDigest:coercibleDigest} as any)).toThrow(DomainError);
+  expect(digestCoercionCalls).toBe(0);
+  let trimCalls=0;
+  const coercibleReference={trim(){trimCalls+=1;return "reference";}};
+  expect(()=>validateTaskAggregate({...valid,requestReference:coercibleReference} as any)).toThrow(DomainError);
+  expect(trimCalls).toBe(0);
+ });
  it("enforces every allowed and forbidden Task transition",()=>{expect(()=>transitionTask({...task(),status:"planning"} as any,{to:"queued",expectedRevision:0,at:ts,reason:"missing active plan"})).toThrow(DomainError);for(const from of TASK_STATES){const current={...task(),activePlanId:id("plan-1","PlanId"),activePlanVersion:1,status:from} as any;for(const to of TASK_STATES){const command:any={to,expectedRevision:0,at:ts,reason:"transition matrix",...(to==="partially_succeeded"?{reconciliationVerified:true}:{}),...(from==="awaiting_approval"&&to==="queued"?{approvalVerified:true}:{})};if(allowedTaskTransitions(from).includes(to))expect(transitionTask(current,command).status).toBe(to);else expect(()=>transitionTask(current,command)).toThrow();}}});
  it("creates task and transition event intents without I/O and rejects forged transition events",()=>{const created=createTaskWithEventIntent(scope(),actor);expect(created.task.status).toBe("requested");expect(created.eventIntent.type).toBe("task.created");expect(created.eventIntent.aggregateRevision).toBe(0);expect(Object.isFrozen(created.eventIntent.payload)).toBe(true);const transitioned=transitionTaskWithEventIntent(created.task,{to:"planning",expectedRevision:0,at:ts,reason:"plan accepted"},actor);expect(transitioned.task.revision).toBe(1);expect(transitioned.eventIntent.type).toBe("task.status_changed");expect((transitioned.eventIntent.payload as any).to).toBe("planning");const forged={...created.task,status:"succeeded",revision:1,updatedAt:ts,terminalAt:ts,terminalReason:"forged"} as any;expect(()=>createTaskTransitionEventIntent(created.task,forged,"forged",{...actor,occurredAt:ts})).toThrow(DomainError);});
  it("rejects stale revisions and terminal mutation",()=>{const t=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"start"});expect(()=>transitionTask(t,{to:"queued",expectedRevision:0,at:ts,reason:"stale"})).toThrow();expect(()=>transitionTask(t,{to:"queued",expectedRevision:-1,at:ts,reason:"bad revision"})).toThrow();});
