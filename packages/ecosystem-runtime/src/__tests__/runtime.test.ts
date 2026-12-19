@@ -100,6 +100,8 @@ describe("Ecosystem Runtime pure domain",()=>{
  it("classifies idempotent replay and rejects key reuse with a different digest",()=>{const base:any={accountId:id("a-1","AccountId"),principalId:id("p-1","PrincipalId"),key:id("key-1","IdempotencyKey"),requestDigest:"a".repeat(64)};expect(classifyIdempotencyRequest(base)).toBe("new");expect(classifyIdempotencyRequest(base,base)).toBe("replay");expect(()=>classifyIdempotencyRequest({...base,requestDigest:"b".repeat(64)},base)).toThrow(DomainError);expect(classifyIdempotencyRequest({...base,principalId:id("p-2","PrincipalId")},base)).toBe("new");});
  it("rejects malformed candidate and existing idempotency identity envelopes",()=>{
   const base:any={accountId:id("a-1","AccountId"),principalId:id("p-1","PrincipalId"),key:id("key-1","IdempotencyKey"),requestDigest:"a".repeat(64)};
+  expect(classifyIdempotencyRequest(base,undefined)).toBe("new");
+  expect(()=>classifyIdempotencyRequest(base,null as any)).toThrow(DomainError);
   const invalidCandidates:any[]=[
    {...base,accountId:"bad account"},
    {...base,principalId:"bad principal"},
