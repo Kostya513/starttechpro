@@ -1,7 +1,8 @@
 import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
 import { assertTaskScopeUnchanged, createTask, type Task, type TaskScope } from "./task.js";
-import { transitionTask, type TaskTransition } from "./task-state-machine.js";
+import { activateTaskPlan, transitionTask, type TaskTransition } from "./task-state-machine.js";
+import type { ExecutionPlan } from "./execution-plan.js";
 import { identifier, timestamp, type CorrelationId, type CausationId, type Sequence, type TaskEventId, type TaskId, type Timestamp } from "./primitives.js";
 
 export interface TaskEvent { readonly id:TaskEventId; readonly taskId:TaskId; readonly sequence:Sequence; readonly type:string; readonly schemaVersion:number; readonly actorType:"principal"|"system"|"service"; readonly actorReference:string; readonly occurredAt:Timestamp; readonly recordedAt:Timestamp; readonly correlationId:CorrelationId; readonly causationId?:CausationId; readonly payload:JsonValue; readonly classification:"public"|"internal"|"sensitive"; readonly aggregateRevision:number; }
@@ -45,6 +46,26 @@ export function createTaskTransitionEventIntent(before:Task,after:Task,reason:st
   payload:{from:before.status,to:after.status,revision:after.revision,reason},
   classification:"internal",aggregateRevision:after.revision
  });
+}
+
+
+export function createTaskPlanActivatedEventIntent(before:Task,after:Task,plan:ExecutionPlan,context:TaskEventContext):TaskEventIntent {
+ const expected=activateTaskPlan(before,plan,before.revision,context.occurredAt);
+ const actualEntries=Object.entries(after).sort(([a],[b])=>a.localeCompare(b));
+ const expectedEntries=Object.entries(expected).sort(([a],[b])=>a.localeCompare(b));
+ if(actualEntries.length!==expectedEntries.length||actualEntries.some(([key,value],index)=>key!==expectedEntries[index][0]||value!==expectedEntries[index][1]))
+  throw new DomainError("INVALID_VALUE","Plan activation event must describe the exact validated Task binding transition");
+ return validateTaskEventIntent({
+  taskId:after.id,type:"task.plan_activated",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
+  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId?{causationId:context.causationId}:{}),
+  payload:{planId:plan.id,planVersion:plan.version,activatedAt:plan.activatedAt,revision:after.revision},
+  classification:"internal",aggregateRevision:after.revision
+ });
+}
+export function activateTaskPlanWithEventIntent(task:Task,plan:ExecutionPlan,context:TaskEventContext):Readonly<{task:Task;eventIntent:TaskEventIntent}> {
+ const next=activateTaskPlan(task,plan,task.revision,context.occurredAt);
+ const eventIntent=createTaskPlanActivatedEventIntent(task,next,plan,context);
+ return Object.freeze({task:next,eventIntent});
 }
 
 export function createTaskWithEventIntent(scope:TaskScope,context:Omit<TaskEventContext,"occurredAt">):Readonly<{task:Task;eventIntent:TaskEventIntent}> {

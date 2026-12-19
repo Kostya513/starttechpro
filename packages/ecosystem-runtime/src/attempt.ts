@@ -1,15 +1,17 @@
 import { DomainError } from "./errors.js";
 import type { ExecutionPlan } from "./execution-plan.js";
+import type { Task } from "./task.js";
 import { identifier, timestamp, type AttemptId, type PlanId, type StepId, type TaskId, type Timestamp } from "./primitives.js";
 export type AttemptStatus = "created"|"leased"|"running"|"succeeded"|"failed"|"timed_out"|"cancelled"|"abandoned";
 const ATTEMPT_STATUSES:readonly AttemptStatus[]=["created","leased","running","succeeded","failed","timed_out","cancelled","abandoned"];
 export interface Attempt { readonly id:AttemptId; readonly taskId:TaskId; readonly planId:PlanId; readonly planVersion:number; readonly stepId:StepId; readonly ordinal:number; readonly status:AttemptStatus; readonly createdAt:Timestamp; readonly updatedAt:Timestamp; readonly failureCode?:string; readonly diagnosticReference?:string; }
-export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], plan:ExecutionPlan):Attempt {
+export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], task:Task, plan:ExecutionPlan):Attempt {
  identifier(attempt.id,"AttemptId"); identifier(attempt.taskId,"TaskId"); identifier(attempt.planId,"PlanId"); identifier(attempt.stepId,"StepId");
  try { timestamp(attempt.createdAt); timestamp(attempt.updatedAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Attempt timestamp"); }
  if(!Number.isSafeInteger(attempt.planVersion)||attempt.planVersion<1||!Number.isSafeInteger(attempt.ordinal)||attempt.ordinal<1||!ATTEMPT_STATUSES.includes(attempt.status)||attempt.updatedAt<attempt.createdAt) throw new DomainError("INVALID_VALUE","Invalid Attempt contract");
  if(attempt.status!=="created"||attempt.updatedAt!==attempt.createdAt||attempt.failureCode!==undefined||attempt.diagnosticReference!==undefined) throw new DomainError("INVALID_VALUE","A new Attempt must start in the created state without terminal diagnostics");
  if(!plan.activatedAt) throw new DomainError("INVALID_PLAN","Attempts can only be recorded against an activated Plan");
+ if(task.id!==plan.taskId||task.activePlanId!==plan.id||task.activePlanVersion!==plan.version) throw new DomainError("ATTEMPT_CONFLICT","Attempt Plan is not the Task current active Plan version");
  if(attempt.createdAt<plan.activatedAt) throw new DomainError("INVALID_TIMESTAMP","Attempt creation cannot precede Plan activation");
  const targetStep=plan.steps.find(s=>s.id===attempt.stepId);
  if(attempt.taskId!==plan.taskId||attempt.planId!==plan.id||attempt.planVersion!==plan.version||!targetStep) throw new DomainError("ATTEMPT_CONFLICT","Attempt must bind to a Step in its exact Task and Plan version");
