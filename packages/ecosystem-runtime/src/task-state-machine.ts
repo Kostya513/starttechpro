@@ -21,7 +21,7 @@ export function transitionTask(task: Task, command: TaskTransition): Task {
   if ((command.to === "queued" || command.to === "running") && (!task.activePlanId || !task.activePlanVersion)) throw new DomainError("INVALID_PLAN","Task must have an active Plan binding before execution");
   if (task.status === "awaiting_approval" && command.to === "queued" && command.approvalVerified !== true) throw new DomainError("APPROVAL_REQUIRED","Task cannot be queued until its required approval is verified");
   if (command.to === "partially_succeeded" && command.reconciliationVerified !== true) throw new DomainError("INVALID_RECONCILIATION","Partial success requires verified reconciliation");
-  if (typeof command.reason!=="string"||!command.reason.trim()||command.reason.length>512) throw new DomainError("INVALID_VALUE","Transition reason must be non-empty and bounded");
+  if (typeof command.reason!=="string"||!command.reason.trim()||command.reason.length>512||/[\u0000-\u001f]/.test(command.reason)) throw new DomainError("INVALID_VALUE","Transition reason must be non-empty, bounded, and contain no control characters");
   if(task.revision>=Number.MAX_SAFE_INTEGER) throw new DomainError("INVALID_VALUE","Task revision exhausted");
   const terminal = TERMINAL_TASK_STATES.includes(command.to);
   const next: Task = Object.freeze({...task,status:command.to,revision:(task.revision+1) as Revision,updatedAt:command.at,...(terminal?{terminalAt:command.at,terminalReason:command.reason}:{})});
