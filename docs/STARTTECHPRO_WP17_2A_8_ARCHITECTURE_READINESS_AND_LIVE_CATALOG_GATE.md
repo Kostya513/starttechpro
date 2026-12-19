@@ -374,7 +374,7 @@ JOIN pg_namespace ON pg_namespace.oid = pg_extension.extnamespace
 ORDER BY extname;
 ```
 
-### 5.10 Migration history discovery
+### 5.12 Migration history discovery
 
 The migration-history relation name is not assumed. First identify candidate relations from the schema inventory. Export only migration identifiers, timestamps and checksums approved by the database owner; do not assume a particular migration tool or table name.
 
