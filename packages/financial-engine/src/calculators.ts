@@ -11,6 +11,14 @@ export interface ExactLine {
   denominator: bigint;
 }
 
+function assertExactKeys(value: Record<string, string>, expected: string[]): void {
+  const actual = Object.keys(value).sort();
+  const wanted = [...expected].sort();
+  if (actual.length !== wanted.length || actual.some((key, index) => key !== wanted[index])) {
+    throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Policy parameters contain missing or unsupported keys");
+  }
+}
+
 function roundLine(line: ExactLine, mode: RoundingMode) {
   const amount = assertPostgresBigint(roundRational(line.numerator, line.denominator, mode), "line amount");
   return { ...line, amountMinor: amount };
@@ -21,6 +29,7 @@ export function calculatePolicyLine(policy: FinancialPricingPolicy, payload: Rec
   let line: ExactLine;
   switch (policy.calculatorId as CalculatorId) {
     case "unit_rate.v1": {
+      assertExactKeys(p, ["unit", "rateMinorPerUnit"]);
       if (typeof payload.quantity !== "string" || typeof payload.unit !== "string" ||
           typeof p.unit !== "string" || payload.unit !== p.unit ||
           typeof p.rateMinorPerUnit !== "string") {
@@ -41,6 +50,7 @@ export function calculatePolicyLine(policy: FinancialPricingPolicy, payload: Rec
       break;
     }
     case "percentage_of_basis.v1": {
+      assertExactKeys(p, ["numerator", "denominator"]);
       if (typeof payload.basisMinor !== "string" || typeof p.numerator !== "string" ||
           typeof p.denominator !== "string") {
         throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Percentage policy requires integer basis and rational rate");
@@ -63,6 +73,7 @@ export function calculatePolicyLine(policy: FinancialPricingPolicy, payload: Rec
       break;
     }
     case "fixed_amount.v1": {
+      assertExactKeys(p, ["amountMinor"]);
       if (typeof p.amountMinor !== "string") throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Fixed amount policy requires amountMinor");
       const amount = parseUnsignedInteger(p.amountMinor, "amountMinor");
       if (amount <= 0n) throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Fixed amount must be positive");
