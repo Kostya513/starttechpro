@@ -21,6 +21,11 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateTaskAggregate({...valid,lastEventSequence:-1} as any)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,activePlanId:id("plan-1","PlanId")} as any)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,status:"succeeded",terminalAt:undefined,terminalReason:undefined} as any)).toThrow(DomainError);
+  const terminal=transitionTask(valid,{to:"failed",expectedRevision:0,at:ts,reason:"finished"});
+  expect(validateTaskAggregate(terminal)).toBe(terminal);
+  expect(()=>validateTaskAggregate({...terminal,terminalReason:"bad"+String.fromCharCode(1)+"reason"} as any)).toThrow(DomainError);
+  expect(()=>transitionTask(valid,{to:"failed",expectedRevision:0,at:ts,reason:"bad"+String.fromCharCode(1)+"reason"})).toThrow(DomainError);
+  expect(()=>transitionTaskWithEventIntent(valid,{to:"failed",expectedRevision:0,at:ts,reason:"bad"+String.fromCharCode(1)+"reason"},actor)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,status:"planning",terminalAt:ts,terminalReason:"forged"} as any)).toThrow(DomainError);
   expect(()=>transitionTask({...valid,status:"planning",revision:-1} as any,{to:"queued",expectedRevision:-1,at:ts,reason:"forged"})).toThrow(DomainError);
   expect(()=>activateTaskPlan({...valid,status:"planning",activePlanVersion:1} as any,activateExecutionPlan(plan(),undefined,ts),0,ts)).toThrow(DomainError);
