@@ -47,6 +47,14 @@ describe("Ecosystem Runtime pure domain",()=>{
  });
  it("enforces every allowed and forbidden Task transition",()=>{expect(()=>transitionTask({...task(),status:"planning"} as any,{to:"queued",expectedRevision:0,at:ts,reason:"missing active plan"})).toThrow(DomainError);for(const from of TASK_STATES){const current={...task(),activePlanId:id("plan-1","PlanId"),activePlanVersion:1,status:from} as any;for(const to of TASK_STATES){const command:any={to,expectedRevision:0,at:ts,reason:"transition matrix",...(to==="partially_succeeded"?{reconciliationVerified:true}:{}),...(from==="awaiting_approval"&&to==="queued"?{approvalVerified:true}:{})};if(allowedTaskTransitions(from).includes(to))expect(transitionTask(current,command).status).toBe(to);else expect(()=>transitionTask(current,command)).toThrow();}}});
  it("creates task and transition event intents without I/O and rejects forged transition events",()=>{const created=createTaskWithEventIntent(scope(),actor);expect(created.task.status).toBe("requested");expect(created.eventIntent.type).toBe("task.created");expect(created.eventIntent.aggregateRevision).toBe(0);expect(Object.isFrozen(created.eventIntent.payload)).toBe(true);const transitioned=transitionTaskWithEventIntent(created.task,{to:"planning",expectedRevision:0,at:ts,reason:"plan accepted"},actor);expect(transitioned.task.revision).toBe(1);expect(transitioned.eventIntent.type).toBe("task.status_changed");expect((transitioned.eventIntent.payload as any).to).toBe("planning");const forged={...created.task,status:"succeeded",revision:1,updatedAt:ts,terminalAt:ts,terminalReason:"forged"} as any;expect(()=>createTaskTransitionEventIntent(created.task,forged,"forged",{...actor,occurredAt:ts})).toThrow(DomainError);});
+ it("does not expose mutable Task transition policy",()=>{
+  const requested=allowedTaskTransitions("requested");
+  expect(requested).toEqual(["planning","cancelled","expired","failed"]);
+  expect(Object.isFrozen(requested)).toBe(true);
+  expect(()=>((requested as any).push("succeeded"))).toThrow();
+  expect(allowedTaskTransitions("requested")).toEqual(["planning","cancelled","expired","failed"]);
+  expect(()=>allowedTaskTransitions("unknown" as any)).toThrow(DomainError);
+ });
  it("rejects stale revisions and terminal mutation",()=>{const t=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"start"});expect(()=>transitionTask(t,{to:"queued",expectedRevision:0,at:ts,reason:"stale"})).toThrow();expect(()=>transitionTask(t,{to:"queued",expectedRevision:-1,at:ts,reason:"bad revision"})).toThrow();});
  it("strictly validates Task transition command records without invoking accessors",()=>{
   const valid={to:"planning" as const,expectedRevision:0,at:ts,reason:"strict command"};
