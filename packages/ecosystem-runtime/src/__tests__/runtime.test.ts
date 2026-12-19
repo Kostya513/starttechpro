@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
+import { validateJsonValue, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
@@ -245,6 +245,49 @@ describe("Ecosystem Runtime pure domain",()=>{
   const decoratedPostconditions:any=["proof"];
   Object.defineProperty(decoratedPostconditions,"extra",{value:"unexpected",enumerable:false});
   expect(()=>evaluateTaskOutcome([{...requiredStep,postconditions:decoratedPostconditions}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+ });
+
+
+ it("strictly validates JSON values without invoking accessors",()=>{
+  const valid={nested:[null,true,42,"text",{safe:"value"}]};
+  expect(()=>validateJsonValue(valid)).not.toThrow();
+  expect(()=>validateJsonValue([])).not.toThrow();
+  expect(()=>validateJsonValue(Object.create(null))).toThrow(DomainError);
+  expect(()=>validateJsonValue(Number.NaN)).toThrow(DomainError);
+  expect(()=>validateJsonValue(Number.POSITIVE_INFINITY)).toThrow(DomainError);
+  expect(()=>validateJsonValue(undefined)).toThrow(DomainError);
+  expect(()=>validateJsonValue(()=>true)).toThrow(DomainError);
+  expect(()=>validateJsonValue(new Date())).toThrow(DomainError);
+  const sparse:any[]=[]; sparse.length=2; sparse[1]="present";
+  expect(()=>validateJsonValue(sparse)).toThrow(DomainError);
+  const decorated:any[]=["valid"]; decorated.extra=true;
+  expect(()=>validateJsonValue(decorated)).toThrow(DomainError);
+  const symbolArray:any[]=["valid"]; (symbolArray as any)[Symbol("extra")]=true;
+  expect(()=>validateJsonValue(symbolArray)).toThrow(DomainError);
+  const hiddenArray:any[]=["valid"]; Object.defineProperty(hiddenArray,"extra",{value:true,enumerable:false});
+  expect(()=>validateJsonValue(hiddenArray)).toThrow(DomainError);
+  const symbolObject={safe:true,[Symbol("extra")]:true};
+  expect(()=>validateJsonValue(symbolObject)).toThrow(DomainError);
+  const hiddenObject=Object.defineProperty({safe:true},"hidden",{value:true,enumerable:false});
+  expect(()=>validateJsonValue(hiddenObject)).toThrow(DomainError);
+  let getterCalls=0;
+  const getterObject=Object.defineProperty({},"danger",{get(){getterCalls+=1;return true;},enumerable:true});
+  expect(()=>validateJsonValue(getterObject)).toThrow(DomainError);
+  expect(getterCalls).toBe(0);
+  let setterCalls=0;
+  const setterObject=Object.defineProperty({},"danger",{set(_value){setterCalls+=1;},enumerable:true});
+  expect(()=>validateJsonValue(setterObject)).toThrow(DomainError);
+  expect(setterCalls).toBe(0);
+  const unsafeKey=JSON.parse('{"__proto__":{"polluted":true}}');
+  expect(()=>validateJsonValue(unsafeKey)).toThrow(DomainError);
+  const cycle:any={}; cycle.self=cycle;
+  expect(()=>validateJsonValue(cycle)).toThrow(DomainError);
+  const shared={value:1};
+  expect(()=>validateJsonValue({left:shared,right:shared})).not.toThrow();
+  expect(()=>validateJsonValue({a:{b:{c:true}}},1,512)).toThrow(DomainError);
+  expect(()=>validateJsonValue([1,2,3],8,3)).toThrow(DomainError);
+  expect(()=>validateJsonValue([], -1, 512)).toThrow(DomainError);
+  expect(()=>validateJsonValue([], 8, 0)).toThrow(DomainError);
  });
 
 });
