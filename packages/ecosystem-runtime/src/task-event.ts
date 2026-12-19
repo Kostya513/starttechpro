@@ -28,11 +28,12 @@ export function createTaskCreatedEventIntent(task:Task,context:TaskEventContext)
  });
 }
 
-export function createTaskTransitionEventIntent(before:Task,after:Task,reason:string,context:TaskEventContext,reconciliationVerified=false):TaskEventIntent {
+export function createTaskTransitionEventIntent(before:Task,after:Task,reason:string,context:TaskEventContext,reconciliationVerified=false,approvalVerified=false):TaskEventIntent {
  assertTaskScopeUnchanged(before,after);
  const command:TaskTransition={
   to:after.status,expectedRevision:before.revision,at:context.occurredAt,reason,
-  ...(reconciliationVerified?{reconciliationVerified:true}:{})
+  ...(reconciliationVerified?{reconciliationVerified:true}:{}),
+  ...(approvalVerified?{approvalVerified:true}:{})
  };
  const expected=transitionTask(before,command);
  const actualEntries=Object.entries(after).sort(([a],[b])=>a.localeCompare(b));
@@ -76,7 +77,7 @@ export function createTaskWithEventIntent(scope:TaskScope,context:Omit<TaskEvent
 
 export function transitionTaskWithEventIntent(task:Task,command:TaskTransition,context:Omit<TaskEventContext,"occurredAt">):Readonly<{task:Task;eventIntent:TaskEventIntent}> {
  const next=transitionTask(task,command);
- const eventIntent=createTaskTransitionEventIntent(task,next,command.reason,{...context,occurredAt:command.at},command.reconciliationVerified===true);
+ const eventIntent=createTaskTransitionEventIntent(task,next,command.reason,{...context,occurredAt:command.at},command.reconciliationVerified===true,command.approvalVerified===true);
  return Object.freeze({task:next,eventIntent});
 }
 
