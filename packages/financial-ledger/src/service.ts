@@ -100,7 +100,7 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
       draft.correlationId !== context.correlationId) {
     throw new Error("SOURCE_OWNERSHIP_MISMATCH");
   }
-  if (!draft.sourceEventKey || draft.sourceEventKey.length > 200 ||
+  if (!draft.sourceEventKey || !draft.sourceEventKey.trim() || draft.sourceEventKey.length > 200 ||
       !draft.payload || typeof draft.payload !== "object" || Array.isArray(draft.payload)) {
     throw new Error("SOURCE_EVENT_DRAFT_INVALID");
   }
