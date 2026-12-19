@@ -417,7 +417,7 @@ Stop and keep physical design blocked if:
 - any proposed FK or cascade may delete/orphan legacy Projects or Finance resources;
 - Account/Workspace access depends on caller-controlled identity or scope;
 - cross-tenant isolation cannot be proven;
-- detailed capability/lifecycle proposals have not been accepted;
+- accepted architecture decisions conflict with newly discovered deployed constraints or cannot be implemented without an unapproved change;
 - any query or collection process requires privileged credentials or changes database state.
 
 ## 9. Repository safety and final disposition
@@ -429,4 +429,4 @@ Stop and keep physical design blocked if:
 - No query in Section 5 was executed.
 - No SQL/DDL, migration, backfill, application route, RLS policy, Finance operation, provider, Local Agent or deployment was changed.
 
-**WP-17.2A.8 disposition:** repository-side architecture readiness and catalog acquisition requirements are documented. The WP-17.2A design stage can be closed only after explicit acceptance of remaining design proposals and successful deployed-catalog reconciliation. Until then, physical Account/Workspace schema and WP-17.2B persistence remain blocked.
+**WP-17.2A.8 disposition:** repository-side architecture readiness and catalog acquisition requirements are documented. The architecture decision baseline (WP-17.2A.1 and WP-17.2A.5—.7) is accepted and recorded. The remaining WP-17.2A exit gate is successful reconciliation of an authorized deployed catalog against checked-in migrations. Until then, physical Account/Workspace schema and WP-17.2B persistence remain blocked.
