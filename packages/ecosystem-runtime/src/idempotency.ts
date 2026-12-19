@@ -58,7 +58,7 @@ export function classifyIdempotencyRequest(
   existing?: IdempotencyIdentity
 ): IdempotencyDisposition {
   validateIdentity(candidate, "Candidate");
-  if (!existing) return "new";
+  if (existing === undefined) return "new";
   validateIdentity(existing, "Existing");
 
   if (
