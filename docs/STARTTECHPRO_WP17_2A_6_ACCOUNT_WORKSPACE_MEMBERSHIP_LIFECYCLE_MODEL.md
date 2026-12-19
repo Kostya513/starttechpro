@@ -281,3 +281,11 @@ This is a design artifact only. It does not authorize:
 - Lifecycle state vocabulary and transition model in this document: **design proposal for review**.
 - Physical schema / SQL: **blocked pending authorized deployed-catalog snapshot and reconciliation**.
 - Durable Task Runtime persistence: **blocked until shared ownership foundation is physically established and separately accepted**.
+
+## 13. Acceptance and supersession addendum — 2026-12-19
+
+The lifecycle model in this document is **ACCEPTED AS THE WP-17.2A.6 ARCHITECTURE BASELINE**. This addendum supersedes the earlier Section 12 wording that called the lifecycle vocabulary and transition model a proposal for review.
+
+The accepted scope includes the lifecycle state vocabulary, transition rules, invariants, ownership continuity requirements, membership lifecycle semantics, authorization decision order and required verification scenarios. Implementation details explicitly listed in Section 10 remain subject to deployed-catalog reconciliation and subsequent physical design review; their existence does not reopen the accepted logical architecture.
+
+The accepted design does not authorize SQL/DDL, migrations, backfill, live database access or mutation, application enforcement, Finance changes, provider activation, Local Agent/Computer Use activation, deployment or changes to ecosystem-v1. Physical schema and WP-17.2B persistence remain blocked pending authorized read-only catalog evidence, reconciliation and separate implementation approval.
