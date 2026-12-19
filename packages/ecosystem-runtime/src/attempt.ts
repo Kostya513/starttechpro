@@ -37,7 +37,7 @@ function validateAttemptEnvelope(attempt:Attempt):void {
   throw new DomainError("INVALID_VALUE","Invalid Attempt lifecycle envelope");
  if(attempt.failureCode!==undefined&&(typeof attempt.failureCode!=="string"||!attempt.failureCode.trim()||attempt.failureCode.length>128||/[\u0000-\u001f]/.test(attempt.failureCode)))
   throw new DomainError("INVALID_VALUE","Invalid Attempt failure code");
- if(attempt.diagnosticReference!==undefined&&(typeof attempt.diagnosticReference!=="string"||!attempt.diagnosticReference.trim()||attempt.diagnosticReference.length>256||/[\\u0000-\\u001f]/.test(attempt.diagnosticReference)))
+ if(attempt.diagnosticReference!==undefined&&(typeof attempt.diagnosticReference!=="string"||!attempt.diagnosticReference.trim()||attempt.diagnosticReference.length>256||/[\u0000-\u001f]/.test(attempt.diagnosticReference)))
   throw new DomainError("INVALID_VALUE","Invalid Attempt diagnostic reference");
 }
 export function transitionAttempt(attempt:Attempt,to:AttemptStatus,at:Timestamp):Attempt {
