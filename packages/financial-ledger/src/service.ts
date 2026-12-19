@@ -83,7 +83,12 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
   requireUuid(context.principalId, "PRINCIPAL_ID");
   requireUuid(context.correlationId, "CORRELATION_ID");
   if (context.projectId) requireUuid(context.projectId, "PROJECT_ID");
-  if (!adapter.sourceDomain || !adapter.eventType || !/^\d+$/.test(adapter.schemaVersion)) {
+  if (!/^[a-z][a-z0-9_]{1,63}$/.test(adapter.sourceDomain) ||
+      !/^[a-z][a-z0-9_]{1,63}$/.test(adapter.eventType) ||
+      !/^[a-z][a-z0-9_]{1,63}$/.test(adapter.obligationType) ||
+      !["principal_owes_platform", "platform_owes_principal"].includes(adapter.direction) ||
+      !/^\d+$/.test(adapter.schemaVersion) ||
+      !VERIFICATION_METHODS.has(adapter.verificationMethod)) {
     throw new Error("SOURCE_ADAPTER_CONTRACT_INVALID");
   }
   const schemaVersion = Number(adapter.schemaVersion);
