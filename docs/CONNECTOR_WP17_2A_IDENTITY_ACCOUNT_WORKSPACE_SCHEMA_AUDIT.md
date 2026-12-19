@@ -272,3 +272,19 @@ Once the shared ownership model is approved and its physical implementation is s
 **Protected branch:** `ecosystem-v1` remains outside scope and must remain unchanged.
 
 No application code, SQL, database, provider, financial record or external infrastructure was modified.
+
+
+## 9. Follow-up disposition — 2026-12-19
+
+This source audit records the checked-in repository state at the time it was performed. Its Section 7 recommendation to begin WP-17.2A.1 is historical and has been completed by the subsequent work packages.
+
+Completed after this audit:
+- WP-17.2A.1 — foundational Identity / Account / Workspace decisions accepted.
+- WP-17.2A.2 — logical relational and security blueprint.
+- WP-17.2A.3 — architecture decision acceptance record.
+- WP-17.2A.5 — D-01—D-08 accepted.
+- WP-17.2A.6 — lifecycle model accepted.
+- WP-17.2A.7 — capability and resource authorization model accepted.
+- WP-17.2A.8 — readiness and live-catalog acquisition gate documented.
+
+The original audit limitation remains unchanged: it covers checked-in repository sources only. It does not establish the deployed database catalog. The next required evidence is an authorized, sanitized, read-only catalog snapshot reconciled against the checked-in migration history. Until that reconciliation is complete, physical schema and WP-17.2B durable persistence remain blocked.
