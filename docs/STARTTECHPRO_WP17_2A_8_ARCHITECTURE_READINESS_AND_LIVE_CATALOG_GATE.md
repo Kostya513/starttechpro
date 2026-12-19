@@ -299,6 +299,81 @@ WHERE routine_schema NOT IN ('pg_catalog', 'information_schema')
 ORDER BY routine_schema, routine_name, grantee, privilege_type;
 ```
 
+### 5.10 Schema, sequence, column and default privileges
+
+```sql
+SELECT
+  schema_name,
+  grantee,
+  privilege_type,
+  is_grantable
+FROM information_schema.schema_privileges
+ORDER BY schema_name, grantee, privilege_type;
+```
+
+```sql
+SELECT
+  table_schema,
+  table_name,
+  column_name,
+  grantee,
+  privilege_type,
+  is_grantable
+FROM information_schema.column_privileges
+WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+ORDER BY table_schema, table_name, column_name, grantee, privilege_type;
+```
+
+```sql
+SELECT
+  object_schema,
+  object_name,
+  grantee,
+  privilege_type,
+  is_grantable
+FROM information_schema.usage_privileges
+ORDER BY object_schema, object_name, grantee, privilege_type;
+```
+
+```sql
+SELECT
+  ns.nspname AS schema_name,
+  cls.relname AS sequence_name,
+  grantee.rolname AS grantee,
+  privilege.privilege_type,
+  privilege.is_grantable
+FROM pg_class cls
+JOIN pg_namespace ns ON ns.oid = cls.relnamespace
+CROSS JOIN LATERAL aclexplode(COALESCE(cls.relacl, acldefault('S', cls.relowner))) AS privilege
+LEFT JOIN pg_roles grantee ON grantee.oid = privilege.grantee
+WHERE cls.relkind = 'S'
+  AND ns.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY ns.nspname, cls.relname, grantee.rolname, privilege.privilege_type;
+```
+
+```sql
+SELECT
+  defacl.defaclrole::regrole AS grantor_role,
+  ns.nspname AS schema_name,
+  defacl.defaclobjtype AS object_type,
+  defacl.defaclacl AS default_acl
+FROM pg_default_acl defacl
+LEFT JOIN pg_namespace ns ON ns.oid = defacl.defaclnamespace
+ORDER BY grantor_role::text, schema_name, object_type;
+```
+
+### 5.11 Installed extensions
+
+```sql
+SELECT
+  extname,
+  extversion,
+  nspname AS extension_schema
+FROM pg_extension
+JOIN pg_namespace ON pg_namespace.oid = pg_extension.extnamespace
+ORDER BY extname;
+```
+
 ### 5.10 Migration history discovery
 
 The migration-history relation name is not assumed. First identify candidate relations from the schema inventory. Export only migration identifiers, timestamps and checksums approved by the database owner; do not assume a particular migration tool or table name.
