@@ -46,7 +46,7 @@ export function validateTaskAggregate(task: Task): Task {
   }
   const terminal=TERMINAL_TASK_STATES.includes(task.status);
   if(terminal) {
-    if(task.terminalAt===undefined||typeof task.terminalReason!=="string"||!task.terminalReason.trim()||task.terminalReason.length>512)
+    if(task.terminalAt===undefined||typeof task.terminalReason!=="string"||!task.terminalReason.trim()||task.terminalReason.length>512||/[\u0000-\u001f]/.test(task.terminalReason))
       throw new DomainError("INVALID_VALUE","Terminal Task requires a bounded terminal timestamp and reason");
     try { timestamp(task.terminalAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task terminal timestamp"); }
     if(task.terminalAt!==task.updatedAt||task.terminalAt<task.createdAt)
