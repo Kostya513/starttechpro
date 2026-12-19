@@ -16,6 +16,7 @@ import type {
 const SERVICE_ID = "starttechpro_financial_ledger" as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
+const VERIFICATION_METHODS = new Set(["internal_transaction", "provider_webhook", "signed_provider_api", "operator_review", "system_observation"]);
 
 function requireUuid(value: string, label: string): void {
   if (!UUID.test(value)) throw new Error(label + "_INVALID");
@@ -95,7 +96,8 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
   if (draft.projectId) requireUuid(draft.projectId, "SOURCE_PROJECT_ID");
   requireUuid(draft.correlationId, "SOURCE_CORRELATION_ID");
   requireCanonicalTimestamp(draft.occurredAt);
-  if (draft.principalId !== context.principalId || draft.projectId !== context.projectId) {
+  if (draft.principalId !== context.principalId || draft.projectId !== context.projectId ||
+      draft.correlationId !== context.correlationId) {
     throw new Error("SOURCE_OWNERSHIP_MISMATCH");
   }
   if (!draft.sourceEventKey || draft.sourceEventKey.length > 200 ||
@@ -110,7 +112,7 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
     schemaVersion,
     verificationMethod: adapter.verificationMethod,
   });
-  if (!persisted.id || !SHA256.test(persisted.ledgerEvidenceDigest)) {
+  if (!UUID.test(persisted.id) || !SHA256.test(persisted.ledgerEvidenceDigest)) {
     throw new Error("SOURCE_EVENT_PERSISTENCE_INVALID");
   }
   const stored = await repository.getSourceEvent(persisted.id);
@@ -127,6 +129,20 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
   });
   if (stored.ledgerEvidenceDigest !== persisted.ledgerEvidenceDigest) {
     throw new Error("LEDGER_EVIDENCE_DIGEST_MISMATCH");
+  }
+  const expectedEngineEvidence = evidenceDigest({
+    id: persisted.id,
+    sourceKey: draft.sourceEventKey,
+    sourceDomain: adapter.sourceDomain,
+    eventType: adapter.eventType,
+    schemaVersion: adapter.schemaVersion,
+    principalId: draft.principalId,
+    projectId: draft.projectId,
+    occurredAt: draft.occurredAt,
+    payload: draft.payload,
+  });
+  if (sourceEvent.evidenceDigest !== expectedEngineEvidence) {
+    throw new Error("PERSISTED_ENGINE_EVIDENCE_MISMATCH");
   }
 
   const policies = await repository.findApprovedPolicies({
