@@ -1,0 +1,358 @@
+# WP-17.2A.8 — Architecture Readiness, Acceptance Boundaries & Live Catalog Gate
+
+**Project:** StartTechPro / CONNECTOR  
+**Work package:** WP-17.2A.8  
+**Status:** READINESS PACKAGE — REPOSITORY DESIGN CONSOLIDATED; LIVE CATALOG AND EXPLICIT ACCEPTANCE GATES OPEN  
+**Branch:** `connector/architecture-foundation`  
+**Baseline:** WP-17.2A.1—WP-17.2A.7  
+**Purpose:** define the exact conditions to close the shared Identity / Account / Workspace architecture-preparation stage and safely begin physical design  
+**Excluded:** database connection, SQL execution, DDL, migrations, backfill, application enforcement, Finance changes, deployment and any change to `ecosystem-v1`
+
+## 1. Executive disposition
+
+The repository design package now contains:
+- accepted foundational Identity / Account / Workspace decisions;
+- accepted shared-ownership security decisions D-01—D-08;
+- a logical relational and security blueprint;
+- an Account / Workspace / Membership lifecycle proposal;
+- a consolidated role-to-capability and resource-boundary proposal;
+- a documented source audit of the checked-in migration set and legacy Principal ownership.
+
+This is sufficient to begin a final architecture acceptance review. It is **not** sufficient to author physical schema or migrations because the deployed database catalog has not been obtained and reconciled.
+
+### Current status
+
+| Area | Disposition | Evidence / next condition |
+|---|---|---|
+| Canonical Principal | Repository baseline established | `auth.users.id`; no second CONNECTOR Principal |
+| Account / Workspace domain rules | Foundational decisions accepted | WP-17.2A.1 and acceptance record |
+| Security invariants D-01—D-08 | Accepted | WP-17.2A.5 and acceptance addendum |
+| Relational model | Logical design only | WP-17.2A.2; physical names/types catalog-dependent |
+| Lifecycle model | Design baseline; detailed vocabulary remains proposed | WP-17.2A.6; final acceptance required |
+| Capability/resource model | Consolidated proposal; detailed mappings await explicit acceptance | WP-17.2A.7 |
+| Checked-in migration audit | Completed for 23 repository migrations | WP-17.2A source audit |
+| Deployed database catalog | Not inspected | Authorized read-only snapshot required |
+| SQL / migration design | Blocked | Do not start until all gates below pass |
+| Durable Runtime persistence | Blocked | Shared ownership foundation and DB catalog prerequisites |
+
+## 2. What is complete and what is not
+
+### 2.1 Complete as repository design work
+
+1. WP-17.2A.1 — foundational Account / Workspace decisions.
+2. WP-17.2A.2 — logical relational model and security blueprint.
+3. WP-17.2A.3 — architecture decision acceptance record.
+4. WP-17.2A.4 — initial role/capability proposal, now superseded for review by WP-17.2A.7.
+5. WP-17.2A.5 — accepted D-01—D-08 shared-ownership decision register.
+6. WP-17.2A.6 — lifecycle model proposal.
+7. WP-17.2A.7 — consolidated role-to-capability and resource authorization proposal.
+
+### 2.2 Explicitly not complete
+
+- The detailed role-to-capability allocations in WP-17.2A.7 have not yet been explicitly accepted.
+- The exact lifecycle vocabulary, transition semantics, invitation/re-invitation behavior and membership event retention remain subject to final acceptance.
+- No authorized live catalog snapshot has been inspected.
+- No deployed-vs-repository migration drift analysis has been performed.
+- No physical relational schema, RLS design or migration plan is approved.
+- No application authorization enforcement or data backfill is implemented.
+
+## 3. Final architecture acceptance checklist
+
+The following items are the closure checklist for the design stage. Acceptance of D-01—D-08 is preserved; the remaining proposals must not be silently treated as accepted.
+
+### A. Foundational model
+
+- [x] Principal remains the authenticated identity represented by `auth.users.id`.
+- [x] One shared Account and Workspace model is used across StartTechPro.
+- [x] Workspace membership is explicit and independent from Account membership.
+- [x] Exactly one default Workspace per operational Account.
+- [x] Personal Account has exactly one designated primary Principal.
+- [x] Organization Account retains at least one active Owner.
+- [x] Initial Project transition supports one Account + one Workspace binding.
+- [x] Account-based Finance ownership migration is excluded from this package.
+
+### B. Accepted security invariants
+
+- [x] Account governance does not imply Workspace content access.
+- [x] Organization Account Owner has no automatic Workspace content membership.
+- [x] Principal closure must not orphan or cascade-delete critical resources.
+- [x] Current membership state is separate from append-only security/domain events.
+- [x] Prefer narrow direct RLS policies; helpers require justification and catalog review.
+- [x] Billing Manager has no general Finance ledger or money-movement authority.
+- [x] Workspace Admin does not inherit destructive, secrets, integration, device or high-impact CONNECTOR privileges.
+- [x] Resource authorization follows the authoritative domain and explicit scope.
+
+### C. Remaining explicit design acceptance
+
+- [ ] Accept or amend WP-17.2A.6 lifecycle state vocabularies and transition constraints.
+- [ ] Accept or amend WP-17.2A.7 Account role capability mapping.
+- [ ] Accept or amend WP-17.2A.7 Workspace role capability mapping.
+- [ ] Accept or amend privileged resource-specific capability boundaries for Projects, artifacts, devices, integrations/secrets and CONNECTOR.
+- [ ] Confirm that task creation, task cancellation, reconciliation, action approval and action execution remain distinct authorization capabilities.
+- [ ] Confirm invitation, re-invitation, expiry, suspension and revocation semantics.
+- [ ] Confirm Organization Account Owner/Workspace membership separation and protected ownership-transfer workflow.
+
+An acceptance record must identify the exact document revision/commit and any amendments. A proposal is not accepted merely because it exists in the branch or CI passes.
+
+## 4. Live database catalog gate
+
+The repository audit is not evidence of the deployed database. Before physical schema design, an authorized operator must provide a sanitized, read-only catalog snapshot from the actual target database.
+
+### 4.1 Required access properties
+
+- Read-only database principal, scoped to catalog inspection and narrowly approved aggregate metadata.
+- No service-role key, owner credential or general application credential in ChatGPT messages.
+- No user passwords, access tokens, payment data, secrets, email lists or row-level business data in the export.
+- No INSERT, UPDATE, DELETE, DDL, migration, function invocation with side effects or transaction that changes state.
+- Record database identity, server version, capture time and migration history source.
+- If a read-only access path is not approved or available, keep the gate blocked. Do not infer deployed state from repository files or CI.
+
+### 4.2 Required catalog coverage
+
+1. Database identity, PostgreSQL version, installed extensions and schemas.
+2. All relevant relations, columns, types, nullability, defaults, generated/identity properties and ownership.
+3. Primary keys, unique constraints, foreign keys, check constraints and FK delete/update actions.
+4. Index definitions and validity.
+5. RLS enabled/forced flags and complete policy expressions, roles, commands and permissive/restrictive mode.
+6. Table, column, schema, sequence and function grants; default privileges.
+7. Triggers, trigger functions, function owners, SECURITY DEFINER flags and function search_path configuration.
+8. Auth identity tables/relations, relevant FK dependencies, profile and Principal lifecycle triggers.
+9. All legacy Principal ownership references relevant to Projects, Finance, support and CONNECTOR dependencies.
+10. Migration history table and deployed migration versions/checksums, where available.
+11. Aggregate row-count estimates and orphan/duplicate diagnostics only where approved; no raw personal/business rows.
+12. Evidence of any schema objects not represented in checked-in migrations.
+
+### 4.3 Reconciliation output
+
+The catalog review must produce:
+- repository migration object vs deployed object matrix;
+- missing, additional and drifted columns/constraints/indexes/policies/triggers/functions;
+- exact legacy ownership/FK dependency graph;
+- actual RLS/grant boundary assessment;
+- discrepancies and uncertainty register;
+- explicit go/no-go recommendation for physical design.
+
+Every finding must be tagged as **verified deployed**, **verified repository**, **inferred**, or **unknown**. Inference must never be presented as deployed fact.
+
+## 5. Read-only PostgreSQL catalog query pack
+
+The following statements are an optional collection template for an authorized database operator. They are read-only SELECT statements and are **not to be executed by this work package**. Adapt only after the database owner approves the target and scope. Run under the approved read-only principal.
+
+### 5.1 Database and session identity
+
+```sql
+SELECT
+  current_database() AS database_name,
+  current_user AS inspection_role,
+  current_setting('server_version') AS server_version,
+  current_timestamp AS captured_at;
+```
+
+### 5.2 Schemas and relations
+
+```sql
+SELECT
+  n.nspname AS schema_name,
+  c.relname AS relation_name,
+  c.relkind AS relation_kind,
+  pg_get_userbyid(c.relowner) AS relation_owner,
+  c.reltuples::bigint AS estimated_rows,
+  c.relrowsecurity AS rls_enabled,
+  c.relforcerowsecurity AS rls_forced
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND n.nspname NOT LIKE 'pg_toast%'
+  AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+ORDER BY n.nspname, c.relname;
+```
+
+### 5.3 Columns, types and defaults
+
+```sql
+SELECT
+  table_schema,
+  table_name,
+  ordinal_position,
+  column_name,
+  data_type,
+  udt_schema,
+  udt_name,
+  is_nullable,
+  column_default,
+  is_identity,
+  identity_generation,
+  is_generated,
+  generation_expression
+FROM information_schema.columns
+WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+ORDER BY table_schema, table_name, ordinal_position;
+```
+
+### 5.4 Constraints and referential actions
+
+```sql
+SELECT
+  ns.nspname AS schema_name,
+  cls.relname AS table_name,
+  con.conname AS constraint_name,
+  con.contype AS constraint_type,
+  pg_get_constraintdef(con.oid, true) AS definition,
+  con.convalidated AS validated
+FROM pg_constraint con
+JOIN pg_class cls ON cls.oid = con.conrelid
+JOIN pg_namespace ns ON ns.oid = cls.relnamespace
+WHERE ns.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY ns.nspname, cls.relname, con.conname;
+```
+
+### 5.5 Indexes
+
+```sql
+SELECT
+  schemaname,
+  tablename,
+  indexname,
+  indexdef
+FROM pg_indexes
+WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY schemaname, tablename, indexname;
+```
+
+### 5.6 RLS policies
+
+```sql
+SELECT
+  schemaname,
+  tablename,
+  policyname,
+  permissive,
+  roles,
+  cmd,
+  qual,
+  with_check
+FROM pg_policies
+ORDER BY schemaname, tablename, policyname;
+```
+
+### 5.7 Triggers
+
+```sql
+SELECT
+  ns.nspname AS schema_name,
+  cls.relname AS table_name,
+  trg.tgname AS trigger_name,
+  pg_get_triggerdef(trg.oid, true) AS trigger_definition,
+  proc_ns.nspname AS function_schema,
+  proc.proname AS function_name
+FROM pg_trigger trg
+JOIN pg_class cls ON cls.oid = trg.tgrelid
+JOIN pg_namespace ns ON ns.oid = cls.relnamespace
+JOIN pg_proc proc ON proc.oid = trg.tgfoid
+JOIN pg_namespace proc_ns ON proc_ns.oid = proc.pronamespace
+WHERE NOT trg.tgisinternal
+  AND ns.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY ns.nspname, cls.relname, trg.tgname;
+```
+
+### 5.8 Function security metadata
+
+```sql
+SELECT
+  ns.nspname AS schema_name,
+  proc.proname AS function_name,
+  pg_get_userbyid(proc.proowner) AS function_owner,
+  proc.prosecdef AS security_definer,
+  proc.proconfig AS function_settings,
+  pg_get_function_identity_arguments(proc.oid) AS identity_arguments
+FROM pg_proc proc
+JOIN pg_namespace ns ON ns.oid = proc.pronamespace
+WHERE ns.nspname NOT IN ('pg_catalog', 'information_schema')
+ORDER BY ns.nspname, proc.proname;
+```
+
+Function source text should be exported only if specifically authorized and sanitized. Never export embedded credentials or secret values.
+
+### 5.9 Object grants
+
+```sql
+SELECT
+  table_schema,
+  table_name,
+  grantee,
+  privilege_type,
+  is_grantable
+FROM information_schema.table_privileges
+WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+ORDER BY table_schema, table_name, grantee, privilege_type;
+```
+
+```sql
+SELECT
+  routine_schema,
+  routine_name,
+  grantee,
+  privilege_type,
+  is_grantable
+FROM information_schema.routine_privileges
+WHERE routine_schema NOT IN ('pg_catalog', 'information_schema')
+ORDER BY routine_schema, routine_name, grantee, privilege_type;
+```
+
+### 5.10 Migration history discovery
+
+The migration-history relation name is not assumed. First identify candidate relations from the schema inventory. Export only migration identifiers, timestamps and checksums approved by the database owner; do not assume a particular migration tool or table name.
+
+## 6. Safe handling and evidence format
+
+The sanitized snapshot should be delivered as a controlled artifact or through an approved connector, not pasted as an unbounded chat transcript.
+
+Required manifest:
+- target environment label (non-secret, e.g. staging or production-read-only);
+- capture timestamp and PostgreSQL version;
+- inspection role name (not credential);
+- query-pack version and any deviations;
+- included schemas and excluded sensitive fields;
+- migration-history source;
+- operator attestation that collection was read-only;
+- checksum of the snapshot artifact.
+
+Before analysis, verify that the snapshot contains no secrets or row-level personal/business data. If it does, stop and request a sanitized replacement.
+
+## 7. Post-catalog work sequence
+
+Once explicit design decisions and catalog evidence are available:
+
+1. Reconcile the deployed catalog with all checked-in migrations and prior source audit.
+2. Resolve physical naming, UUID/type, FK, index and RLS design without changing legacy ownership semantics accidentally.
+3. Finalize Account/Workspace/Membership constraints and lifecycle enforcement.
+4. Design additive, resumable and idempotent Personal Account + default Workspace provisioning/backfill.
+5. Design Project scope binding and legacy authorization parity checks.
+6. Design tenant isolation and RLS negative tests using real grants/policies.
+7. Prepare a separate migration implementation package with rollback/reconciliation plan.
+8. Obtain explicit approval for that package before any SQL/DDL or data mutation.
+9. Only after the shared ownership foundation is physically established and verified, resume WP-17.2B durable Task Runtime persistence.
+
+## 8. Stop conditions
+
+Stop and keep physical design blocked if:
+- deployed catalog access is unavailable or unauthorized;
+- catalog export omits RLS policies, grants, FK actions or relevant triggers;
+- deployed objects differ materially from repository migrations without an explained migration record;
+- legacy ownership dependencies are incomplete;
+- any proposed FK or cascade may delete/orphan legacy Projects or Finance resources;
+- Account/Workspace access depends on caller-controlled identity or scope;
+- cross-tenant isolation cannot be proven;
+- detailed capability/lifecycle proposals have not been accepted;
+- any query or collection process requires privileged credentials or changes database state.
+
+## 9. Repository safety and final disposition
+
+- All work remains on `connector/architecture-foundation`.
+- `ecosystem-v1` remains protected and untouched.
+- No additional branch or pull request is required for this design gate.
+- No live database connection was made by this work package.
+- No query in Section 5 was executed.
+- No SQL/DDL, migration, backfill, application route, RLS policy, Finance operation, provider, Local Agent or deployment was changed.
+
+**WP-17.2A.8 disposition:** repository-side architecture readiness and catalog acquisition requirements are documented. The WP-17.2A design stage can be closed only after explicit acceptance of remaining design proposals and successful deployed-catalog reconciliation. Until then, physical Account/Workspace schema and WP-17.2B persistence remain blocked.
