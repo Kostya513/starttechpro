@@ -70,7 +70,7 @@ export function validateExecutionPlan(plan:ExecutionPlan):readonly StepId[] {
  try { identifier(plan.id,"PlanId"); identifier(plan.taskId,"TaskId"); timestamp(plan.createdAt); if(plan.activatedAt!==undefined) timestamp(plan.activatedAt); }
  catch { throw new DomainError("INVALID_PLAN","Invalid ExecutionPlan identity or timestamp"); }
  if(!Number.isSafeInteger(plan.version)||plan.version<1||!Number.isSafeInteger(plan.schemaVersion)||plan.schemaVersion<1||
-    !/^[a-f0-9]{32,128}$/i.test(plan.provenanceDigest)) throw new DomainError("INVALID_PLAN","Invalid ExecutionPlan contract");
+    typeof plan.provenanceDigest!=="string"||!/^[a-f0-9]{32,128}$/i.test(plan.provenanceDigest)) throw new DomainError("INVALID_PLAN","Invalid ExecutionPlan contract");
  assertDenseArray(plan.steps,"ExecutionPlan Steps must be a dense data array");
  assertDenseArray(plan.topologicalOrder,"ExecutionPlan topological order must be a dense data array");
  if(plan.activatedAt!==undefined&&plan.activatedAt<plan.createdAt) throw new DomainError("INVALID_TIMESTAMP","Plan activation cannot precede creation");
@@ -98,7 +98,7 @@ export function createExecutionPlan(input: Omit<ExecutionPlan,"topologicalOrder"
  if(!Number.isSafeInteger(input.version)||input.version<1||!Number.isSafeInteger(input.schemaVersion)||input.schemaVersion<1) throw new DomainError("INVALID_PLAN","Plan version and schema version must be positive integers");
  const order=validatePlanGraph(input.steps);
  for (const step of input.steps) if (step.status !== "pending") throw new DomainError("INVALID_PLAN","New Plan Steps must begin in pending state");
- if(!/^[a-f0-9]{32,128}$/i.test(input.provenanceDigest)) throw new DomainError("INVALID_PLAN","Invalid planning provenance digest");
+ if(typeof input.provenanceDigest!=="string"||!/^[a-f0-9]{32,128}$/i.test(input.provenanceDigest)) throw new DomainError("INVALID_PLAN","Invalid planning provenance digest");
  const steps=Object.freeze(input.steps.map(s=>Object.freeze({
   id:s.id,key:s.key,required:s.required,dependsOn:Object.freeze([...s.dependsOn]),postconditions:Object.freeze([...s.postconditions]),status:"pending" as const
  })));
