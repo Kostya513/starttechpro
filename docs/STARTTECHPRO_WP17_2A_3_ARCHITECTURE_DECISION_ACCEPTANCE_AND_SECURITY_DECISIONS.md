@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.3  
-**Status:** PRIMARY DOMAIN DECISIONS ACCEPTED; SECONDARY SECURITY DECISIONS PROPOSED  
+**Status:** FOUNDATIONAL AND SECURITY DESIGN DECISIONS ACCEPTED; PHYSICAL IMPLEMENTATION CATALOG-GATED  
 **Branch:** `connector/architecture-foundation`  
 **Baseline:** `f0d211ecc1a6df6ae86f8cf7e83d391042d71a8f`  
 **Authority:** explicit user approval in the project conversation on 2026-12-19  
