@@ -618,24 +618,19 @@ Migration 023 has not been deployed to live Supabase. No live user, wallet, paym
 
 **Next:** WP-15C — deterministic, versioned calculation engine and evidence validation.
 
-## 16. WP-15C — deterministic calculation engine design
+## 16. WP-15C — deterministic calculation engine (implemented and accepted)
 
-**Detailed design:** `docs/STARTTECHPRO_WP15C_DETERMINISTIC_CALCULATION_ENGINE_DESIGN.md`  
-**Status:** audit complete; design proposal ready for owner approval. No WP-15C code has been implemented.
+**Design:** `docs/STARTTECHPRO_WP15C_DETERMINISTIC_CALCULATION_ENGINE_DESIGN.md`  
+**Implementation acceptance:** `docs/STARTTECHPRO_WP15C_IMPLEMENTATION_AND_CI_ACCEPTANCE.md`  
+**Status:** implemented; CI accepted on tested code HEAD `f27780fed68407fde08ac12182a7b72b1f86db39`.  
+**CI:** [run #50470942670](https://github.com/Kostya513/starttechpro/actions/runs/50470942670).
 
-The repository audit found that legacy `calculateAITokenCost` and storefront AI pricing use floating-point calculations and default rates for unknown models. `processWhiteLabelRoyalty` accepts caller-supplied revenue, reads mutable license terms and immediately debits the wallet. None of these functions is an authoritative FOL source or calculator. They remain outside the new engine.
+The internal `@starttechpro/financial-engine` workspace package now provides pure deterministic calculation and normalized evidence validation. It uses canonical decimal strings, BigInt/rational arithmetic, explicit rounding, PostgreSQL numeric boundaries, canonical JSON/SHA-256 digests, a closed source/event/schema registry, exact-one approved policy resolution and a closed v1 calculator registry.
 
-Proposed implementation is an isolated `@starttechpro/financial-engine` workspace package with no database, provider, network, wallet or UI dependencies. It provides:
-- strict normalized evidence validation through a closed source/event/schema registry;
-- exact-one approved pricing-policy resolution by source, obligation type, currency and half-open effective interval;
-- a closed, versioned calculator registry (`unit_rate.v1`, `percentage_of_basis.v1`, `fixed_amount.v1`);
-- decimal-string inputs, BigInt/rational arithmetic, explicit rounding modes and overflow protection;
-- canonical JSON, policy/snapshot SHA-256 digest and reproducible output;
-- typed fail-closed errors for unknown schema, metric, unit, policy, calculator, engine version or currency.
+Implemented calculators: `unit_rate.v1`, `percentage_of_basis.v1`, `fixed_amount.v1`. V1 remains RUB-only, uses two minor-unit decimal places and caps quantity precision at eight fractional digits. Unknown policy, schema, unit, calculator, engine version or currency fails closed. Fifteen dedicated regression tests and all repository CI checks passed.
 
-V1 calculation currency is restricted to RUB/two decimal places. Quantity precision is capped at eight decimal places to match WP-15B `numeric(24,8)`. No floating-point financial input is accepted. Only per-line rounding is supported in v1; complex tiered pricing, tax/VAT, FX and other commercial formulas remain excluded.
+The engine returns typed calculation results only. It does not persist obligations, execute settlement, call Finance RPCs or move money. The policy/evidence SHA-256 digest is an integrity checksum, not a digital signature or proof of external-provider authenticity. Trusted policy loading and authenticated source adapters remain required before production obligation creation.
 
-WP-15C does not seed or approve tariffs, activate AI Usage or White Label, modify legacy billing, create source adapters, write obligations, call Finance RPCs, move money, add workers or deploy migrations. It is a pure calculation/evidence layer. If implementation reveals a necessary database approval or integrity change, that must be separately designed and approved before SQL changes.
+No approved tariff was seeded. AI Usage and White Label adapters remain disabled. Legacy billing behavior remains unchanged. No migration, live database, production account, wallet, payment, refund or external provider was changed or contacted.
 
-**Next:** owner review and approval of the WP-15C design before implementation.
-
+**Next:** separately design the trusted server-side policy/evidence boundary and the writer that passes only engine-produced typed results to WP-15B `create_financial_obligation`. Commercial policy approval and settlement remain independent gates.
