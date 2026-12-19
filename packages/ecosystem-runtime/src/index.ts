@@ -1,6 +1,7 @@
 export * from "./primitives.js";
 export * from "./errors.js";
 export * from "./json-value.js";
+export * from "./idempotency.js";
 export * from "./task.js";
 export * from "./task-state-machine.js";
 export * from "./execution-plan.js";
