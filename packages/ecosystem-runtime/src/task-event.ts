@@ -1,7 +1,7 @@
 import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
-import { assertTaskScopeUnchanged, createTask, validateTaskAggregate, type Task, type TaskScope } from "./task.js";
-import { activateTaskPlan, transitionTask, type TaskTransition } from "./task-state-machine.js";
+import { assertTaskScopeUnchanged, createTask, TASK_STATES, validateTaskAggregate, type Task, type TaskScope } from "./task.js";
+import { activateTaskPlan, allowedTaskTransitions, transitionTask, type TaskTransition } from "./task-state-machine.js";
 import type { ExecutionPlan } from "./execution-plan.js";
 import { identifier, timestamp, type CorrelationId, type CausationId, type Sequence, type TaskEventId, type TaskId, type Timestamp } from "./primitives.js";
 
@@ -9,12 +9,55 @@ export interface TaskEvent { readonly id:TaskEventId; readonly taskId:TaskId; re
 export interface TaskEventContext { readonly actorType:"principal"|"system"|"service"; readonly actorReference:string; readonly occurredAt:Timestamp; readonly correlationId:CorrelationId; readonly causationId?:CausationId; }
 export interface TaskEventIntent { readonly taskId:TaskId; readonly type:string; readonly schemaVersion:number; readonly actorType:"principal"|"system"|"service"; readonly actorReference:string; readonly occurredAt:Timestamp; readonly correlationId:CorrelationId; readonly causationId?:CausationId; readonly payload:JsonValue; readonly classification:"internal"; readonly aggregateRevision:number; }
 
+function eventPayloadRecord(payload:JsonValue,keys:readonly string[]):Record<string,JsonValue> {
+ if(payload===null||typeof payload!=="object"||Array.isArray(payload)) throw new DomainError("INVALID_VALUE","Task event payload must be an object");
+ const actual=Object.keys(payload).sort(), expected=[...keys].sort();
+ if(actual.length!==expected.length||actual.some((key,index)=>key!==expected[index])) throw new DomainError("INVALID_VALUE","Task event payload fields do not match its versioned contract");
+ return payload as Record<string,JsonValue>;
+}
+function eventPayloadString(value:JsonValue|undefined,label:string):string {
+ if(typeof value!=="string"||!value.trim()) throw new DomainError("INVALID_VALUE","Invalid Task event "+label);
+ return value;
+}
+function validateTaskEventPayload(type:string,schemaVersion:number,payload:JsonValue,aggregateRevision:number,occurredAt:Timestamp):void {
+ if(schemaVersion!==1) throw new DomainError("INVALID_VALUE","Unsupported Task event schema version");
+ if(type==="task.created") {
+  const p=eventPayloadRecord(payload,["accountId","workspaceId","projectId","requestDigest","requestReference","status"]);
+  identifier(eventPayloadString(p.accountId,"account reference"),"AccountId");
+  for(const key of ["workspaceId","projectId"] as const) if(p[key]!==null) identifier(eventPayloadString(p[key],key+" reference"),key==="workspaceId"?"WorkspaceId":"ProjectId");
+  if(typeof p.requestDigest!=="string"||!/^[a-f0-9]{32,128}$/i.test(p.requestDigest)) throw new DomainError("INVALID_VALUE","Invalid Task creation event digest");
+  if(p.requestReference!==null&&(typeof p.requestReference!=="string"||!p.requestReference.trim()||p.requestReference.length>256||/[\\u0000-\\u001f]/.test(p.requestReference))) throw new DomainError("INVALID_VALUE","Invalid Task creation event request reference");
+  if(p.status!=="requested"||aggregateRevision!==0) throw new DomainError("INVALID_VALUE","Task creation event must describe the initial aggregate state");
+  return;
+ }
+ if(type==="task.status_changed") {
+  const p=eventPayloadRecord(payload,["from","to","revision","reason"]);
+  const from=eventPayloadString(p.from,"previous status"),to=eventPayloadString(p.to,"next status");
+  if(!TASK_STATES.includes(from as typeof TASK_STATES[number])||!TASK_STATES.includes(to as typeof TASK_STATES[number])||from===to||!allowedTaskTransitions(from as typeof TASK_STATES[number]).includes(to as typeof TASK_STATES[number])) throw new DomainError("INVALID_VALUE","Task status event describes an invalid transition");
+  if(!Number.isSafeInteger(p.revision)||Number(p.revision)<1||p.revision!==aggregateRevision) throw new DomainError("INVALID_VALUE","Task status event revision must match its aggregate revision");
+  const reason=eventPayloadString(p.reason,"transition reason");
+  if(reason.length>512||/[\\u0000-\\u001f]/.test(reason)) throw new DomainError("INVALID_VALUE","Invalid Task transition reason");
+  return;
+ }
+ if(type==="task.plan_activated") {
+  const p=eventPayloadRecord(payload,["planId","planVersion","activatedAt","revision"]);
+  identifier(eventPayloadString(p.planId,"Plan reference"),"PlanId");
+  if(!Number.isSafeInteger(p.planVersion)||Number(p.planVersion)<1) throw new DomainError("INVALID_VALUE","Invalid Task event Plan version");
+  const activatedAt=eventPayloadString(p.activatedAt,"Plan activation timestamp");
+  timestamp(activatedAt);
+  if(activatedAt!==occurredAt||!Number.isSafeInteger(p.revision)||Number(p.revision)<1||p.revision!==aggregateRevision) throw new DomainError("INVALID_VALUE","Plan activation event timestamp or revision is inconsistent");
+  return;
+ }
+ throw new DomainError("INVALID_VALUE","Unsupported Task event type");
+}
+
 export function validateTaskEventIntent(intent:TaskEventIntent):TaskEventIntent {
  identifier(intent.taskId,"TaskId"); identifier(intent.actorReference,"ActorReference"); identifier(intent.correlationId,"CorrelationId");
  if(intent.causationId!==undefined) identifier(intent.causationId,"CausationId");
  if(!/^[a-z][a-z0-9_.-]{1,127}$/.test(intent.type)||!Number.isSafeInteger(intent.schemaVersion)||intent.schemaVersion<1||!["principal","system","service"].includes(intent.actorType)||intent.classification!=="internal"||!Number.isSafeInteger(intent.aggregateRevision)||intent.aggregateRevision<0) throw new DomainError("INVALID_VALUE","Invalid Task event intent envelope");
  try { timestamp(intent.occurredAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task event intent timestamp"); }
  validateJsonValue(intent.payload);
+ validateTaskEventPayload(intent.type,intent.schemaVersion,intent.payload,intent.aggregateRevision,intent.occurredAt);
  return Object.freeze({...intent,payload:freezeJsonValue(intent.payload)});
 }
 
@@ -95,6 +138,7 @@ export function validateTaskEvent(event:TaskEvent, previousSequence:number, prev
  timestamp(event.occurredAt); timestamp(event.recordedAt);
  if(event.recordedAt<event.occurredAt) throw new DomainError("INVALID_TIMESTAMP","Recorded timestamp precedes occurrence");
  validateJsonValue(event.payload);
+ validateTaskEventPayload(event.type,event.schemaVersion,event.payload,event.aggregateRevision,event.occurredAt);
  const payload=freezeJsonValue(event.payload);
  return Object.freeze({...event,payload});
 }
