@@ -1,7 +1,55 @@
 import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
+import { assertTaskScopeUnchanged, createTask, type Task, type TaskScope } from "./task.js";
+import { transitionTask, type TaskTransition } from "./task-state-machine.js";
 import { identifier, timestamp, type CorrelationId, type CausationId, type Sequence, type TaskEventId, type TaskId, type Timestamp } from "./primitives.js";
+
 export interface TaskEvent { readonly id:TaskEventId; readonly taskId:TaskId; readonly sequence:Sequence; readonly type:string; readonly schemaVersion:number; readonly actorType:"principal"|"system"|"service"; readonly actorReference:string; readonly occurredAt:Timestamp; readonly recordedAt:Timestamp; readonly correlationId:CorrelationId; readonly causationId?:CausationId; readonly payload:JsonValue; readonly classification:"public"|"internal"|"sensitive"; readonly aggregateRevision:number; }
+export interface TaskEventContext { readonly actorType:"principal"|"system"|"service"; readonly actorReference:string; readonly occurredAt:Timestamp; readonly correlationId:CorrelationId; readonly causationId?:CausationId; }
+export interface TaskEventIntent { readonly taskId:TaskId; readonly type:string; readonly schemaVersion:number; readonly actorType:"principal"|"system"|"service"; readonly actorReference:string; readonly occurredAt:Timestamp; readonly correlationId:CorrelationId; readonly causationId?:CausationId; readonly payload:JsonValue; readonly classification:"internal"; readonly aggregateRevision:number; }
+
+export function validateTaskEventIntent(intent:TaskEventIntent):TaskEventIntent {
+ identifier(intent.taskId,"TaskId"); identifier(intent.actorReference,"ActorReference"); identifier(intent.correlationId,"CorrelationId");
+ if(intent.causationId!==undefined) identifier(intent.causationId,"CausationId");
+ if(!/^[a-z][a-z0-9_.-]{1,127}$/.test(intent.type)||!Number.isSafeInteger(intent.schemaVersion)||intent.schemaVersion<1||!["principal","system","service"].includes(intent.actorType)||intent.classification!=="internal"||!Number.isSafeInteger(intent.aggregateRevision)||intent.aggregateRevision<0) throw new DomainError("INVALID_VALUE","Invalid Task event intent envelope");
+ try { timestamp(intent.occurredAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task event intent timestamp"); }
+ validateJsonValue(intent.payload);
+ return Object.freeze({...intent,payload:freezeJsonValue(intent.payload)});
+}
+
+export function createTaskCreatedEventIntent(task:Task,context:TaskEventContext):TaskEventIntent {
+ if(context.occurredAt!==task.createdAt) throw new DomainError("INVALID_TIMESTAMP","Task creation event must use the aggregate creation timestamp");
+ return validateTaskEventIntent({
+  taskId:task.id,type:"task.created",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
+  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId?{causationId:context.causationId}:{}),
+  payload:{accountId:task.accountId,workspaceId:task.workspaceId??null,projectId:task.projectId??null,requestDigest:task.requestDigest,requestReference:task.requestReference??null,status:task.status},
+  classification:"internal",aggregateRevision:task.revision
+ });
+}
+
+export function createTaskTransitionEventIntent(before:Task,after:Task,reason:string,context:TaskEventContext):TaskEventIntent {
+ assertTaskScopeUnchanged(before,after);
+ if(after.id!==before.id||after.revision!==before.revision+1||after.status===before.status||after.updatedAt!==context.occurredAt||!reason.trim()||reason.length>512) throw new DomainError("INVALID_VALUE","Task transition event must match one valid aggregate revision");
+ return validateTaskEventIntent({
+  taskId:after.id,type:"task.status_changed",schemaVersion:1,actorType:context.actorType,actorReference:context.actorReference,
+  occurredAt:context.occurredAt,correlationId:context.correlationId,...(context.causationId?{causationId:context.causationId}:{}),
+  payload:{from:before.status,to:after.status,revision:after.revision,reason},
+  classification:"internal",aggregateRevision:after.revision
+ });
+}
+
+export function createTaskWithEventIntent(scope:TaskScope,context:Omit<TaskEventContext,"occurredAt">):Readonly<{task:Task;eventIntent:TaskEventIntent}> {
+ const task=createTask(scope);
+ const eventIntent=createTaskCreatedEventIntent(task,{...context,occurredAt:task.createdAt});
+ return Object.freeze({task,eventIntent});
+}
+
+export function transitionTaskWithEventIntent(task:Task,command:TaskTransition,context:Omit<TaskEventContext,"occurredAt">):Readonly<{task:Task;eventIntent:TaskEventIntent}> {
+ const next=transitionTask(task,command);
+ const eventIntent=createTaskTransitionEventIntent(task,next,command.reason,{...context,occurredAt:command.at});
+ return Object.freeze({task:next,eventIntent});
+}
+
 export function validateTaskEvent(event:TaskEvent, previousSequence:number):TaskEvent {
  if(!Number.isSafeInteger(previousSequence)||previousSequence<0||!Number.isSafeInteger(event.sequence)||event.sequence!==previousSequence+1) throw new DomainError("INVALID_EVENT_SEQUENCE","Task event sequence must be contiguous and positive");
  identifier(event.id,"TaskEventId"); identifier(event.taskId,"TaskId"); identifier(event.actorReference,"ActorReference");
