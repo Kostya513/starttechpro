@@ -13,7 +13,8 @@ export function transitionTask(task: Task, command: TaskTransition): Task {
   if (task.revision !== command.expectedRevision) throw new DomainError("STALE_REVISION","Task revision does not match");
   if (TERMINAL_TASK_STATES.includes(task.status)) throw new DomainError("TERMINAL_MUTATION","Terminal Task cannot change");
   if (!transitions[task.status].includes(command.to)) throw new DomainError("INVALID_TRANSITION",`Cannot transition ${task.status} to ${command.to}`);
-  if (command.to === "partially_succeeded" && task.status === "cancelling" && command.reconciliationVerified !== true) throw new DomainError("INVALID_RECONCILIATION","Partial success requires verified reconciliation");
+  if (command.at < task.updatedAt) throw new DomainError("INVALID_TIMESTAMP","Task timestamp cannot move backwards");
+  if (command.to === "partially_succeeded" && command.reconciliationVerified !== true) throw new DomainError("INVALID_RECONCILIATION","Partial success requires verified reconciliation");
   if (!command.reason.trim()) throw new DomainError("INVALID_VALUE","Transition reason is required");
   const terminal = TERMINAL_TASK_STATES.includes(command.to);
   const next: Task = Object.freeze({...task,status:command.to,revision:(task.revision+1) as Revision,updatedAt:command.at,...(terminal?{terminalAt:command.at,terminalReason:command.reason}:{})});
