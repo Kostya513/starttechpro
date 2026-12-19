@@ -34,7 +34,7 @@ export function validateTaskAggregate(task: Task): Task {
   try { timestamp(task.createdAt); timestamp(task.updatedAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task aggregate timestamp"); }
   if(task.updatedAt<task.createdAt || !/^[a-f0-9]{32,128}$/i.test(task.requestDigest))
     throw new DomainError("INVALID_VALUE","Invalid Task creation or update contract");
-  if(task.requestReference!==undefined&&(typeof task.requestReference!=="string"||!task.requestReference.trim()||task.requestReference.length>256||/[\\u0000-\\u001f]/.test(task.requestReference)))
+  if(task.requestReference!==undefined&&(typeof task.requestReference!=="string"||!task.requestReference.trim()||task.requestReference.length>256||/[\u0000-\u001f]/.test(task.requestReference)))
     throw new DomainError("INVALID_VALUE","Invalid Task request reference");
   if(!TASK_STATES.includes(task.status)||!Number.isSafeInteger(task.revision)||task.revision<0||!Number.isSafeInteger(task.lastEventSequence)||task.lastEventSequence<0)
     throw new DomainError("INVALID_VALUE","Invalid Task state, revision, or event sequence");
