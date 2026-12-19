@@ -4,6 +4,7 @@ const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const task=()=>createTask({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
 const requiredStep:any={id:"s1",key:"required",required:true,dependsOn:[],postconditions:["proof"],status:"succeeded"};
+const event:any={id:"e-1",taskId:"task-1",sequence:1,type:"task.created",schemaVersion:1,actorType:"system",actorReference:"runtime",occurredAt:ts,recordedAt:ts,correlationId:"c-1",payload:{nested:{ok:true}},classification:"internal",aggregateRevision:0};
 describe("Ecosystem Runtime pure domain",()=>{
  it("validates identifiers and canonical UTC timestamps",()=>{expect(()=>identifier(" bad","TaskId")).toThrow();expect(timestamp("2026-12-19T10:00:00Z")).toBe(ts);expect(()=>timestamp("19/12/2026")).toThrow();});
  it("creates immutable task and checks revision transitions",()=>{const t=task();expect(Object.isFrozen(t)).toBe(true);expect(transitionTask(t,{to:"planning",expectedRevision:0,at:ts,reason:"accepted"}).revision).toBe(1);expect(()=>transitionTask(t,{to:"succeeded",expectedRevision:0,at:ts,reason:"done"})).toThrow(DomainError);});
@@ -21,5 +22,26 @@ describe("Ecosystem Runtime pure domain",()=>{
  });
  it("classifies idempotent replay and rejects key reuse with a different digest",()=>{const base:any={accountId:id("a-1","AccountId"),principalId:id("p-1","PrincipalId"),key:id("key-1","IdempotencyKey"),requestDigest:"a".repeat(64)};expect(classifyIdempotencyRequest(base)).toBe("new");expect(classifyIdempotencyRequest(base,base)).toBe("replay");expect(()=>classifyIdempotencyRequest({...base,requestDigest:"b".repeat(64)},base)).toThrow(DomainError);expect(classifyIdempotencyRequest({...base,principalId:id("p-2","PrincipalId")},base)).toBe("new");});
  it("requires sequential attempt ordinals and legal transitions",()=>{const a:any={id:"at-1",taskId:"task-1",planId:"plan-1",planVersion:1,stepId:"step-1",ordinal:1,status:"created",createdAt:ts,updatedAt:ts};expect(recordAttempt(a,[]).ordinal).toBe(1);expect(()=>recordAttempt({...a,id:"at-2",ordinal:3},[a])).toThrow();expect(transitionAttempt(a,"leased",ts).status).toBe("leased");});
- it("validates event sequence and JSON-safe payload",()=>{const e:any={id:"e-1",taskId:"task-1",sequence:1,type:"task.created",schemaVersion:1,actorType:"system",actorReference:"runtime",occurredAt:ts,recordedAt:ts,correlationId:"c-1",payload:{ok:true},classification:"internal",aggregateRevision:0};expect(validateTaskEvent(e,0).sequence).toBe(1);expect(()=>validateTaskEvent({...e,sequence:3},0)).toThrow();const cyclic:any={};cyclic.self=cyclic;expect(()=>validateTaskEvent({...e,payload:cyclic},0)).toThrow();});
+ it("validates task event actor, correlation, sequence, schema and classification",()=>{
+  expect(validateTaskEvent(event,0).sequence).toBe(1);
+  expect(()=>validateTaskEvent({...event,sequence:3},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,actorType:"root"},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,actorReference:""},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,correlationId:"bad id"},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,causationId:"bad id"},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,classification:"secret"},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,aggregateRevision:-1},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,recordedAt:timestamp("2026-12-19T09:59:59Z")},0)).toThrow();
+ });
+ it("bounds JSON payloads and returns a detached deeply frozen snapshot",()=>{
+  const validated=validateTaskEvent(event,0);
+  expect(Object.isFrozen(validated.payload)).toBe(true);
+  expect(Object.isFrozen((validated.payload as any).nested)).toBe(true);
+  expect(Object.isFrozen(event.payload)).toBe(false);
+  expect(()=>validateTaskEvent({...event,payload:{value:undefined}},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,payload:{value:Number.NaN}},0)).toThrow();
+  let deep:any={value:true};for(let i=0;i<10;i++)deep={nested:deep};
+  expect(()=>validateTaskEvent({...event,payload:deep},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,payload:Object.create({inherited:true})},0)).toThrow();
+ });
 });
