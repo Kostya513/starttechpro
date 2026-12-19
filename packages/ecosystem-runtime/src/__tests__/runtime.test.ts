@@ -30,7 +30,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(evaluateTaskOutcome([failedRequired,successfulOptional],{postconditionsVerified:{proof:true},reconciliationVerified:true})).toBe("partially_succeeded");
   expect(()=>evaluateTaskOutcome([failedRequired,successfulOptional],{postconditionsVerified:{proof:false},reconciliationVerified:true})).toThrow();
   expect(()=>evaluateTaskOutcome([failedRequired,{...successfulOptional,status:"pending"}],{postconditionsVerified:{proof:true},reconciliationVerified:true})).toThrow();
-  expect(()=>evaluateTaskOutcome([failedRequired,{...successfulOptional,postconditions:[]}],{postconditionsVerified:{proof:true},reconciliationVerified:true})).toThrow();
+  expect(()=>evaluateTaskOutcome([failedRequired,{...successfulOptional,postconditions:["unverified-proof"]}],{postconditionsVerified:{proof:true},reconciliationVerified:true})).toThrow();
   expect(()=>evaluateTaskOutcome([{...requiredStep,status:"pending"}],{postconditionsVerified:{proof:true}})).toThrow();
  });
  it("classifies idempotent replay and rejects key reuse with a different digest",()=>{const base:any={accountId:id("a-1","AccountId"),principalId:id("p-1","PrincipalId"),key:id("key-1","IdempotencyKey"),requestDigest:"a".repeat(64)};expect(classifyIdempotencyRequest(base)).toBe("new");expect(classifyIdempotencyRequest(base,base)).toBe("replay");expect(()=>classifyIdempotencyRequest({...base,requestDigest:"b".repeat(64)},base)).toThrow(DomainError);expect(classifyIdempotencyRequest({...base,principalId:id("p-2","PrincipalId")},base)).toBe("new");});
