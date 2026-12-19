@@ -34,7 +34,7 @@ function validateTaskEventPayload(type:string,schemaVersion:number,payload:JsonV
   const p=eventPayloadRecord(payload,["from","to","revision","reason"]);
   const from=eventPayloadString(p.from,"previous status"),to=eventPayloadString(p.to,"next status");
   if(!TASK_STATES.includes(from as typeof TASK_STATES[number])||!TASK_STATES.includes(to as typeof TASK_STATES[number])||from===to||!allowedTaskTransitions(from as typeof TASK_STATES[number]).includes(to as typeof TASK_STATES[number])) throw new DomainError("INVALID_VALUE","Task status event describes an invalid transition");
-  if(!Number.isSafeInteger(p.revision)||Number(p.revision)<1||p.revision!==aggregateRevision) throw new DomainError("INVALID_VALUE","Task status event revision must match its aggregate revision");
+  if(typeof p.revision!=="number"||!Number.isSafeInteger(p.revision)||p.revision<1||p.revision!==aggregateRevision) throw new DomainError("INVALID_VALUE","Task status event revision must match its aggregate revision");
   const reason=eventPayloadString(p.reason,"transition reason");
   if(reason.length>512||/[\u0000-\u001f]/.test(reason)) throw new DomainError("INVALID_VALUE","Invalid Task transition reason");
   return;
@@ -42,10 +42,10 @@ function validateTaskEventPayload(type:string,schemaVersion:number,payload:JsonV
  if(type==="task.plan_activated") {
   const p=eventPayloadRecord(payload,["planId","planVersion","activatedAt","revision"]);
   identifier(eventPayloadString(p.planId,"Plan reference"),"PlanId");
-  if(!Number.isSafeInteger(p.planVersion)||Number(p.planVersion)<1) throw new DomainError("INVALID_VALUE","Invalid Task event Plan version");
+  if(typeof p.planVersion!=="number"||!Number.isSafeInteger(p.planVersion)||p.planVersion<1) throw new DomainError("INVALID_VALUE","Invalid Task event Plan version");
   const activatedAt=eventPayloadString(p.activatedAt,"Plan activation timestamp");
   timestamp(activatedAt);
-  if(activatedAt!==occurredAt||!Number.isSafeInteger(p.revision)||Number(p.revision)<1||p.revision!==aggregateRevision) throw new DomainError("INVALID_VALUE","Plan activation event timestamp or revision is inconsistent");
+  if(activatedAt!==occurredAt||typeof p.revision!=="number"||!Number.isSafeInteger(p.revision)||p.revision<1||p.revision!==aggregateRevision) throw new DomainError("INVALID_VALUE","Plan activation event timestamp or revision is inconsistent");
   return;
  }
  throw new DomainError("INVALID_VALUE","Unsupported Task event type");
