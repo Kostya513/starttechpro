@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.1  
-**Status:** ARCHITECTURE BASELINE ACCEPTED — physical schema and implementation remain separately gated  
+**Status:** ACCEPTED AND BINDING ARCHITECTURE BASELINE — physical schema and implementation remain separately gated  
 **Branch:** `connector/architecture-foundation`  
 **Baseline:** WP-17.2A repository-source audit at `25d597254b66a6924d84ce3bdc7657c2fe85fab6`  
 **Depends on:** accepted WP-16.2; WP-17.2 design; verified target-database catalog before physical schema work  
@@ -311,7 +311,7 @@ Concurrency tests must use independent database sessions. Sequential unit tests 
 
 ## 10. Open decisions submitted for explicit approval
 
-The following are recommendations, not silently finalized requirements:
+Historical decision snapshot — the following recommendations were subsequently accepted and are now binding under the acceptance record below:
 
 1. **Workspace membership:** independent explicit membership (recommended) rather than automatic access inherited from Account membership.
 2. **Account roles:** owner, admin, billing_manager, member; exact capabilities to be mapped to policy actions.
@@ -324,7 +324,7 @@ The following are recommendations, not silently finalized requirements:
 
 ## 11. Exit criteria and current disposition
 
-WP-17.2A.1 design is ready for architecture review when the above decisions are accepted or amended. It is not a physical-schema approval.
+The logical WP-17.2A.1 design is accepted. It is not a physical-schema or implementation approval.
 
 Still blocked:
 - actual deployed database catalog verification;
@@ -337,4 +337,23 @@ Still blocked:
 
 No SQL, application code, live database, financial record, provider, external infrastructure or production environment is modified by this design package.
 
-**Decision requested:** approve or amend the eight decisions in Section 10. After approval, the next work is a catalog-dependent physical schema and security plan; implementation remains a separate authorization gate.
+**Historical decision request:** the eight decisions in Section 10 have since been accepted and are binding. This superseding status is recorded below; physical design and implementation remain separate authorization gates.
+
+
+## 12. Final acceptance and supersession reconciliation — 2026-12-19
+
+The eight foundational decisions in Section 10 are **ACCEPTED AND BINDING**. The original recommendation language and decision request are retained as historical process context only; they are not pending decisions.
+
+The accepted decisions are:
+1. Explicit independent Workspace membership; Account membership does not automatically grant Workspace content access.
+2. Account roles: owner, admin, billing_manager, member.
+3. Workspace roles: owner, admin, editor, contributor, viewer.
+4. Exactly one default Workspace per Account.
+5. At the first transition stage, at most one Account and one Workspace binding per legacy Project.
+6. Exactly one designated primary Principal for each Personal Account; that Principal is Account owner and default Workspace owner.
+7. Every Organization Account retains at least one active owner.
+8. Finance remains under existing legacy/domain ownership; Account billing is a separate future decision.
+
+These decisions are read together with accepted D-01—D-08 (WP-17.2A.5), the accepted lifecycle baseline (WP-17.2A.6), and the normative capability/resource authorization baseline (WP-17.2A.7).
+
+Physical schema details remain blocked pending authorized catalog evidence and separate design/implementation approval. This document does not authorize SQL/DDL, migrations, backfill, application enforcement, live database access or mutation, Finance changes, provider activation, Local Agent/Computer Use activation, deployment or changes to ecosystem-v1.
