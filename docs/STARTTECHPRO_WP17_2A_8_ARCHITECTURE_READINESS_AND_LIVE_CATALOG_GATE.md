@@ -14,11 +14,11 @@ The repository design package now contains:
 - accepted foundational Identity / Account / Workspace decisions;
 - accepted shared-ownership security decisions D-01—D-08;
 - a logical relational and security blueprint;
-- an Account / Workspace / Membership lifecycle proposal;
-- a consolidated role-to-capability and resource-boundary proposal;
+- the accepted Account / Workspace / Membership lifecycle baseline;
+- the accepted normative role-to-capability and resource-boundary baseline;
 - a documented source audit of the checked-in migration set and legacy Principal ownership.
 
-The architecture acceptance review is complete: WP-17.2A.6 and WP-17.2A.7 were explicitly accepted and recorded in WP-17.2A.3. The repository design package is ready for deployed-catalog reconciliation. It is **not** sufficient to author physical schema or migrations because the deployed database catalog has not been obtained and reconciled.
+The architecture acceptance review is complete: WP-17.2A.6 and WP-17.2A.7 were explicitly accepted and recorded in WP-17.2A.3. The repository design package is ready for evidence-based catalog reconciliation. It is **not** sufficient to author physical schema or migrations because the deployed database catalog has not been obtained and reconciled.
 
 ### Current status
 
@@ -44,8 +44,8 @@ The architecture acceptance review is complete: WP-17.2A.6 and WP-17.2A.7 were e
 3. WP-17.2A.3 — architecture decision acceptance record.
 4. WP-17.2A.4 — initial role/capability proposal, now superseded for review by WP-17.2A.7.
 5. WP-17.2A.5 — accepted D-01—D-08 shared-ownership decision register.
-6. WP-17.2A.6 — lifecycle model proposal.
-7. WP-17.2A.7 — consolidated role-to-capability and resource authorization proposal.
+6. WP-17.2A.6 — accepted lifecycle architecture baseline.
+7. WP-17.2A.7 — accepted normative role-to-capability and resource authorization baseline.
 
 ### 2.2 Explicitly not complete
 
@@ -93,7 +93,13 @@ The following checklist records the accepted design baseline. Acceptance of D-01
 
 The exact accepted document revisions and scope are recorded in WP-17.2A.3. Acceptance does not substitute for deployed-catalog evidence or authorize physical implementation.
 
-## 4. Live database catalog gate
+## 4. Live database catalog gate — export only, no ChatGPT provider connection
+
+This gate does **not** authorize or require ChatGPT to connect to Supabase, create a Supabase integration, receive credentials, create cloud resources or operate a live database connection. Supabase is a legacy implementation dependency only, not the selected target infrastructure. The accepted infrastructure decision is recorded in ADR-001 and the CONNECTOR Master Architecture: no new Supabase/Firebase/Yandex Cloud or other infrastructure connection now; future Yandex services require a separate technology study and approval.
+
+For this work package, the only acceptable catalog evidence is a sanitized, read-only export independently collected by an authorized database operator through an already approved administrative process and supplied as a file. If such an export is unavailable or not authorized, the gate remains blocked. No ChatGPT connector or direct database connection will be created to obtain it.
+
+
 
 The repository audit is not evidence of the deployed database. Before physical schema design, an authorized operator must provide a sanitized, read-only catalog snapshot from the actual target database.
 
