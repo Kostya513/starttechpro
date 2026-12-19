@@ -120,6 +120,13 @@ describe("Ecosystem Runtime pure domain",()=>{
  });
  it("validates task event actor, correlation, sequence, schema and classification",()=>{
   expect(validateTaskEvent(event,0).sequence).toBe(1);expect(validateTaskEvent({...event,aggregateRevision:1},0,0).aggregateRevision).toBe(1);expect(()=>validateTaskEvent({...event,aggregateRevision:0},1,1)).toThrow(DomainError);expect(()=>validateTaskEvent(event,1,-1)).toThrow(DomainError);
+  const statusChanged={...event,type:"task.status_changed",aggregateRevision:1,payload:{from:"requested",to:"planning",revision:1,reason:"begin planning"}};
+  expect(validateTaskEvent(statusChanged,1,0).aggregateRevision).toBe(1);
+  expect(()=>validateTaskEvent({...statusChanged,payload:{...statusChanged.payload,to:"running"}},1,0)).toThrow(DomainError);
+  expect(()=>validateTaskEvent({...statusChanged,payload:{...statusChanged.payload,revision:2}},1,0)).toThrow(DomainError);
+  const planActivated={...event,type:"task.plan_activated",aggregateRevision:1,payload:{planId:"plan-1",planVersion:1,activatedAt:ts,revision:1}};
+  expect(validateTaskEvent(planActivated,1,0).type).toBe("task.plan_activated");
+  expect(()=>validateTaskEvent({...planActivated,payload:{...planActivated.payload,activatedAt:timestamp("2026-12-19T09:59:59Z")}},1,0)).toThrow(DomainError);
   expect(()=>validateTaskEvent({...event,sequence:3},0)).toThrow();
   expect(()=>validateTaskEvent({...event,actorType:"root"},0)).toThrow();
   expect(()=>validateTaskEvent({...event,actorReference:""},0)).toThrow();
