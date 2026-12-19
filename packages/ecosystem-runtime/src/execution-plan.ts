@@ -33,6 +33,8 @@ export function validatePlanGraph(steps: readonly PlanStep[]): readonly StepId[]
   return Object.freeze(order as StepId[]);
 }
 export function createExecutionPlan(input: Omit<ExecutionPlan,"topologicalOrder"|"activatedAt">): ExecutionPlan {
+  // TypeScript omits activatedAt only at compile time; reject runtime injection too.
+  if (Object.prototype.hasOwnProperty.call(input, "activatedAt")) throw new DomainError("INVALID_PLAN", "A Plan can only be activated through activateExecutionPlan");
   identifier(input.id,"PlanId"); identifier(input.taskId,"TaskId");
   try { timestamp(input.createdAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Plan creation timestamp"); }
   if(!Number.isSafeInteger(input.version)||input.version<1||!Number.isSafeInteger(input.schemaVersion)||input.schemaVersion<1) throw new DomainError("INVALID_PLAN","Plan version and schema version must be positive integers");
