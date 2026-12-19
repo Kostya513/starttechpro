@@ -260,7 +260,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateJsonValue(new Date())).toThrow(DomainError);
   const sparse:any[]=[]; sparse.length=2; sparse[1]="present";
   expect(()=>validateJsonValue(sparse)).toThrow(DomainError);
-  const decorated:any[]=["valid"]; decorated.extra=true;
+  const decorated:any[]=["valid"]; (decorated as any).extra=true;
   expect(()=>validateJsonValue(decorated)).toThrow(DomainError);
   const symbolArray:any[]=["valid"]; (symbolArray as any)[Symbol("extra")]=true;
   expect(()=>validateJsonValue(symbolArray)).toThrow(DomainError);
