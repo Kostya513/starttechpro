@@ -48,7 +48,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>transitionTask(task(),hiddenField as any)).toThrow(DomainError);
   const missingField={to:"planning",expectedRevision:0,at:ts} as any;
   expect(()=>transitionTask(task(),missingField)).toThrow(DomainError);
-  expect(()=>transitionTask(task(),Object.create({reason:"inherited",...valid}))).toThrow(DomainError);
+  expect(()=>transitionTask(task(),Object.create(valid))).toThrow(DomainError);
   expect(()=>transitionTask(task(),{...valid,approvalVerified:"yes"} as any)).toThrow(DomainError);
   expect(()=>transitionTask(task(),{...valid,reconciliationVerified:1} as any)).toThrow(DomainError);
  });
