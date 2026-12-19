@@ -59,6 +59,15 @@ jobs:
       - name: Financial ledger regression tests
         run: npm run --workspace @starttechpro/financial-ledger test
 
+      - name: Ecosystem runtime type validation
+        run: npm run --workspace @starttechpro/ecosystem-runtime typecheck
+
+      - name: Ecosystem runtime unit tests
+        run: npm run --workspace @starttechpro/ecosystem-runtime test
+
+      - name: Build ecosystem runtime workspace dependency
+        run: npm run --workspace @starttechpro/ecosystem-runtime build
+
       - name: TypeScript validation
         run: npm run typecheck
 
