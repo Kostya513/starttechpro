@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.8  
-**Status:** READINESS PACKAGE — REPOSITORY DESIGN CONSOLIDATED; LIVE CATALOG AND EXPLICIT ACCEPTANCE GATES OPEN  
+**Status:** ARCHITECTURE ACCEPTANCE COMPLETE — LIVE CATALOG GATE OPEN  
 **Branch:** `connector/architecture-foundation`  
 **Baseline:** WP-17.2A.1—WP-17.2A.7  
 **Purpose:** define the exact conditions to close the shared Identity / Account / Workspace architecture-preparation stage and safely begin physical design  
@@ -18,7 +18,7 @@ The repository design package now contains:
 - a consolidated role-to-capability and resource-boundary proposal;
 - a documented source audit of the checked-in migration set and legacy Principal ownership.
 
-This is sufficient to begin a final architecture acceptance review. It is **not** sufficient to author physical schema or migrations because the deployed database catalog has not been obtained and reconciled.
+The architecture acceptance review is complete: WP-17.2A.6 and WP-17.2A.7 were explicitly accepted and recorded in WP-17.2A.3. The repository design package is ready for deployed-catalog reconciliation. It is **not** sufficient to author physical schema or migrations because the deployed database catalog has not been obtained and reconciled.
 
 ### Current status
 
@@ -28,8 +28,8 @@ This is sufficient to begin a final architecture acceptance review. It is **not*
 | Account / Workspace domain rules | Foundational decisions accepted | WP-17.2A.1 and acceptance record |
 | Security invariants D-01—D-08 | Accepted | WP-17.2A.5 and acceptance addendum |
 | Relational model | Logical design only | WP-17.2A.2; physical names/types catalog-dependent |
-| Lifecycle model | Design baseline; detailed vocabulary remains proposed | WP-17.2A.6; final acceptance required |
-| Capability/resource model | Consolidated proposal; detailed mappings await explicit acceptance | WP-17.2A.7 |
+| Lifecycle model | Accepted architecture baseline | WP-17.2A.6 and WP-17.2A.3 acceptance addendum |
+| Capability/resource model | Accepted normative design baseline | WP-17.2A.7 and WP-17.2A.3 acceptance addendum |
 | Checked-in migration audit | Completed for 23 repository migrations | WP-17.2A source audit |
 | Deployed database catalog | Not inspected | Authorized read-only snapshot required |
 | SQL / migration design | Blocked | Do not start until all gates below pass |
@@ -49,8 +49,8 @@ This is sufficient to begin a final architecture acceptance review. It is **not*
 
 ### 2.2 Explicitly not complete
 
-- The detailed role-to-capability allocations in WP-17.2A.7 have not yet been explicitly accepted.
-- The exact lifecycle vocabulary, transition semantics, invitation/re-invitation behavior and membership event retention remain subject to final acceptance.
+- The detailed lifecycle and capability/resource design baselines have been explicitly accepted and recorded in WP-17.2A.3.
+- Physical details that depend on the deployed catalog, existing RLS, grants, or actual application behavior remain subject to evidence-based reconciliation.
 - No authorized live catalog snapshot has been inspected.
 - No deployed-vs-repository migration drift analysis has been performed.
 - No physical relational schema, RLS design or migration plan is approved.
@@ -58,7 +58,7 @@ This is sufficient to begin a final architecture acceptance review. It is **not*
 
 ## 3. Final architecture acceptance checklist
 
-The following items are the closure checklist for the design stage. Acceptance of D-01—D-08 is preserved; the remaining proposals must not be silently treated as accepted.
+The following checklist records the accepted design baseline. Acceptance of D-01—D-08 and WP-17.2A.6/.7 is preserved; catalog-dependent physical details remain open.
 
 ### A. Foundational model
 
@@ -82,17 +82,16 @@ The following items are the closure checklist for the design stage. Acceptance o
 - [x] Workspace Admin does not inherit destructive, secrets, integration, device or high-impact CONNECTOR privileges.
 - [x] Resource authorization follows the authoritative domain and explicit scope.
 
-### C. Remaining explicit design acceptance
+### C. Accepted lifecycle and authorization design baseline
 
-- [ ] Accept or amend WP-17.2A.6 lifecycle state vocabularies and transition constraints.
-- [ ] Accept or amend WP-17.2A.7 Account role capability mapping.
-- [ ] Accept or amend WP-17.2A.7 Workspace role capability mapping.
-- [ ] Accept or amend privileged resource-specific capability boundaries for Projects, artifacts, devices, integrations/secrets and CONNECTOR.
-- [ ] Confirm that task creation, task cancellation, reconciliation, action approval and action execution remain distinct authorization capabilities.
-- [ ] Confirm invitation, re-invitation, expiry, suspension and revocation semantics.
-- [ ] Confirm Organization Account Owner/Workspace membership separation and protected ownership-transfer workflow.
+- [x] WP-17.2A.6 lifecycle state vocabulary, transition constraints, ownership continuity and membership lifecycle semantics accepted.
+- [x] WP-17.2A.7 Account and Workspace role-to-capability mappings accepted as the normative design baseline.
+- [x] Privileged resource-specific capability boundaries for Projects, artifacts, devices, integrations/secrets and CONNECTOR accepted.
+- [x] Task creation, cancellation, reconciliation, action approval and action execution remain distinct authorization capabilities.
+- [x] Invitation, re-invitation, expiry, suspension and revocation semantics accepted as part of the lifecycle baseline.
+- [x] Organization Account Owner / Workspace membership separation and protected ownership-transfer workflow accepted.
 
-An acceptance record must identify the exact document revision/commit and any amendments. A proposal is not accepted merely because it exists in the branch or CI passes.
+The exact accepted document revisions and scope are recorded in WP-17.2A.3. Acceptance does not substitute for deployed-catalog evidence or authorize physical implementation.
 
 ## 4. Live database catalog gate
 
