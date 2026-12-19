@@ -33,7 +33,7 @@ export function validateJsonValue(value: unknown, maxDepth = 8, maxNodes = 512):
       }
       for (const key of keys) {
         if (key === "length") continue;
-        if (typeof key !== "string" || !/^(0|[1-9]\\d*)$/.test(key)) {
+        if (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key)) {
           throw new DomainError("INVALID_VALUE", "Invalid JSON array property");
         }
         const index = Number(key);
