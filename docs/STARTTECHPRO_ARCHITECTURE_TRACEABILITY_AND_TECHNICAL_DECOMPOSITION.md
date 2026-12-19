@@ -619,3 +619,87 @@ The architecture is directionally consistent when the existing customer/project 
 The most important immediate engineering action is not to build more AI UI. It is to remove unsafe cross-domain coupling and close P0 safety/consent/retention gaps, then establish shared identity/authorization and customer/project lifecycles. In parallel, preserve the billing/refund invariants. Only then should the durable CONNECTOR cloud runtime and paired Local Agent/Computer Use vertical slice become the next implementation workstream.
 
 **StartTechPro remains one ecosystem. CONNECTOR remains one of its foundational internal capabilities.**
+
+
+## 16. Current architecture and implementation reconciliation — 2026-12-19
+
+**Authority:** this section is the current status addendum. Where the original 18 December repository snapshot or its open-decision table conflicts with this section or with the accepted WP-17.2A decision records, the later accepted records and this addendum govern. Historical observations remain useful as dated evidence and are not silently rewritten as if they had been made later.
+
+### 16.1. Repository and branch state
+
+The current GitHub repository state was rechecked on 2026-12-19:
+
+- `ecosystem-v1` remains the default/source branch and is protected from all work in this stream.
+- `connector/architecture-foundation` is the only working branch for this implementation stream.
+- Exactly two branches are present: `ecosystem-v1` and `connector/architecture-foundation`.
+- Draft PR #1 and Draft PR #2 are both closed; both targeted `ecosystem-v1`. There is no open PR for this work.
+- No merge to `ecosystem-v1` is authorized or implied by the work recorded here. Do not create another branch or PR unless a separately justified and explicitly approved integration step requires it.
+
+### 16.2. Authoritative migration inventory
+
+The subsequent WP-17.2A repository-source audit enumerated and reviewed **all 23 checked-in migrations, 001–023**, rather than the 16-migration snapshot available when the original sections were written. The additional migrations are:
+
+| Migration | Subject |
+|---|---|
+| 017 | Audit-log RPC hardening |
+| 018 | Identity, trust and consent foundation |
+| 019 | RPC trust-boundary hardening |
+| 020 | Atomic Project-version creation |
+| 021 | Principal account-closure foundation |
+| 022 | Principal-lifecycle privileged guards |
+| 023 | Financial-obligation ledger foundation |
+
+The earlier 16-migration table is a historical snapshot, not the current complete inventory. The complete 23-file inventory and its source findings are recorded in `docs/CONNECTOR_WP17_2A_IDENTITY_ACCOUNT_WORKSPACE_SCHEMA_AUDIT.md`.
+
+The repository-source finding remains precise: no canonical physical `accounts`, `account_memberships`, `workspaces`, `workspace_memberships` or `project_scope_bindings` definitions were found in the checked-in migration set. This does **not** establish the state of any deployed database.
+
+### 16.3. Accepted shared ownership and authorization decisions
+
+The following later work packages have been accepted as the binding architecture baseline:
+
+- WP-17.2A.1 — shared Identity / Account / Workspace foundation decisions.
+- WP-17.2A.2 — logical relational model and security blueprint.
+- WP-17.2A.3 — architecture decision acceptance record.
+- WP-17.2A.5 — D-01 through D-08 shared-ownership decision register.
+- WP-17.2A.6 — Account, Workspace and membership lifecycle model.
+- WP-17.2A.7 — normative capability and resource authorization model.
+- WP-17.2A.8 — architecture readiness and live-catalog gate.
+
+The accepted model requires explicit Workspace membership; Account membership or Account administration does not automatically grant Workspace content access. Account roles are owner, admin, billing_manager and member. Workspace roles are owner, admin, editor, contributor and viewer. Each Account has exactly one default Workspace. A Personal Account has exactly one designated primary Principal; an Organization Account must retain at least one active owner. Account provisioning atomically establishes its owner membership and default Workspace ownership. Initial legacy Project scope mapping is one Account plus one Workspace, and a mapping does not itself grant access.
+
+The accepted security decisions also preserve Principal identity as the current authenticated actor, prohibit implicit role-to-content access, keep Finance ledger/wallet/refund/payout/transfer/investment authority outside generic Account or Workspace roles, and require explicit resource authority and current lifecycle checks. The original open statuses for D-02 through D-04 and related shared-ownership questions are superseded by the accepted WP-17.2A records; they must not be treated as unresolved design choices.
+
+See the accepted records for their full normative rules:
+- `docs/STARTTECHPRO_WP17_2A_1_SHARED_IDENTITY_ACCOUNT_WORKSPACE_FOUNDATION_DESIGN.md`
+- `docs/STARTTECHPRO_WP17_2A_2_SHARED_OWNERSHIP_RELATIONAL_SECURITY_BLUEPRINT.md`
+- `docs/STARTTECHPRO_WP17_2A_3_ARCHITECTURE_DECISION_ACCEPTANCE_AND_SECURITY_DECISIONS.md`
+- `docs/STARTTECHPRO_WP17_2A_5_SHARED_OWNERSHIP_DECISION_REGISTER.md`
+- `docs/STARTTECHPRO_WP17_2A_6_ACCOUNT_WORKSPACE_MEMBERSHIP_LIFECYCLE_MODEL.md`
+- `docs/STARTTECHPRO_WP17_2A_7_NORMATIVE_CAPABILITY_RESOURCE_AUTHORIZATION_MODEL.md`
+- `docs/STARTTECHPRO_WP17_2A_8_ARCHITECTURE_READINESS_AND_LIVE_CATALOG_GATE.md`
+
+### 16.4. CONNECTOR runtime implementation status
+
+- WP-16.2 shared domain/runtime architecture: accepted design baseline.
+- WP-17.1 pure domain runtime in `packages/ecosystem-runtime`: implemented and CI-verified. Its implementation/acceptance record is `docs/CONNECTOR_WP17_1_IMPLEMENTATION_AND_CI_VERIFICATION_RECORD.md`.
+- WP-17.2 durable runtime design: accepted as a design baseline, with implementation split into separately gated stages.
+- WP-17.2A architecture: accepted. Its only remaining exit prerequisite is reconciliation of an authorized, sanitized, read-only catalog export from the actual target database against the checked-in migration history.
+- WP-17.2B persistence foundation: blocked until the catalog reconciliation and physical ownership/security prerequisites are satisfied and the implementation gate is separately approved.
+- WP-17.2C lease, outbox and recovery; WP-17.2D authenticated application adapters: not yet implemented.
+
+The latest CI verification for the WP-17.1 acceptance record completed successfully on commit `eec037d6f5fc8737a5c4e326a7acb0df6aa58da6` (run `50536278941`). The master-architecture evidence correction completed CI successfully on commit `6aebec5a3804f8e44d268a0bb0ebd31476ed3e0c` (run `50536576707`). CI validates the repository and its isolated test harness; it is not evidence of live database or production state.
+
+### 16.5. Non-negotiable execution constraints
+
+1. Do not modify, merge into or repurpose `ecosystem-v1`.
+2. Do not create a new Supabase connection, integration, credential flow or live database session. Existing Supabase-specific code is a legacy repository dependency to be assessed in a separately approved transition; it is not authorization to add a provider integration.
+3. Do not introduce Firebase, Yandex Cloud or another external infrastructure resource without separate research and explicit approval. Yandex remains a strategic direction, not an approved provider deployment.
+4. Do not rewrite the existing financial core. It remains the sole source of truth for money movement and financial history.
+5. Do not create Account/Workspace DDL, migrations, backfill or CONNECTOR persistence tables before the catalog gate and separate implementation approval.
+6. The only acceptable deployed-catalog evidence for the current gate is an authorized, sanitized, read-only export collected by the database operator through an already approved administrative process and supplied as a file. Do not paste credentials or secrets into chat.
+
+### 16.6. Current next action and exit criteria
+
+The immediate next action is to obtain and reconcile the sanitized read-only deployed catalog export using the operator query pack in WP-17.2A.8. The reconciliation must cover schemas/relations, columns/types, constraints/FKs, indexes, RLS policies, triggers, function security metadata, grants/default privileges, extensions and migration history. Record every difference from the 23 checked-in migrations and resolve ownership/security drift before finalizing physical schema.
+
+If this evidence is unavailable or cannot be collected through an authorized process, WP-17.2A remains **architecture accepted / live-catalog gate blocked**, and WP-17.2B remains blocked. Repository-only analysis may continue, but it cannot be represented as deployed-catalog verification or used to bypass the gate.
