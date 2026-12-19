@@ -9,6 +9,29 @@ export interface TaskEvent { readonly id:TaskEventId; readonly taskId:TaskId; re
 export interface TaskEventContext { readonly actorType:"principal"|"system"|"service"; readonly actorReference:string; readonly occurredAt:Timestamp; readonly correlationId:CorrelationId; readonly causationId?:CausationId; }
 export interface TaskEventIntent { readonly taskId:TaskId; readonly type:string; readonly schemaVersion:number; readonly actorType:"principal"|"system"|"service"; readonly actorReference:string; readonly occurredAt:Timestamp; readonly correlationId:CorrelationId; readonly causationId?:CausationId; readonly payload:JsonValue; readonly classification:"internal"; readonly aggregateRevision:number; }
 
+const TASK_EVENT_FIELDS=new Set(["id","taskId","sequence","type","schemaVersion","actorType","actorReference","occurredAt","recordedAt","correlationId","causationId","payload","classification","aggregateRevision"]);
+const TASK_EVENT_INTENT_FIELDS=new Set(["taskId","type","schemaVersion","actorType","actorReference","occurredAt","correlationId","causationId","payload","classification","aggregateRevision"]);
+const TASK_EVENT_CONTEXT_FIELDS=new Set(["actorType","actorReference","occurredAt","correlationId","causationId"]);
+const TASK_EVENT_PARTIAL_CONTEXT_FIELDS=new Set(["actorType","actorReference","correlationId","causationId"]);
+function assertEventRecord(value:unknown,allowed:ReadonlySet<string>,required:readonly string[],message:string):void {
+ if(value===null||typeof value!=="object"||Array.isArray(value)) throw new DomainError("INVALID_VALUE",message);
+ const prototype=Object.getPrototypeOf(value);
+ if(prototype!==Object.prototype&&prototype!==null) throw new DomainError("INVALID_VALUE",message);
+ const keys=Reflect.ownKeys(value);
+ for(const key of keys) {
+  if(typeof key!=="string"||!allowed.has(key)) throw new DomainError("INVALID_VALUE",message);
+  const descriptor=Object.getOwnPropertyDescriptor(value,key);
+  if(!descriptor||!("value" in descriptor)||!descriptor.enumerable) throw new DomainError("INVALID_VALUE",message);
+ }
+ for(const key of required) if(!Object.prototype.hasOwnProperty.call(value,key)) throw new DomainError("INVALID_VALUE",message);
+}
+function assertTaskEventContext(context:TaskEventContext):void {
+ assertEventRecord(context,TASK_EVENT_CONTEXT_FIELDS,["actorType","actorReference","occurredAt","correlationId"],"Invalid Task event context record");
+}
+function assertPartialTaskEventContext(context:Omit<TaskEventContext,"occurredAt">):void {
+ assertEventRecord(context,TASK_EVENT_PARTIAL_CONTEXT_FIELDS,["actorType","actorReference","correlationId"],"Invalid Task event context record");
+}
+
 function eventPayloadRecord(payload:JsonValue,keys:readonly string[]):Record<string,JsonValue> {
  if(payload===null||typeof payload!=="object"||Array.isArray(payload)) throw new DomainError("INVALID_VALUE","Task event payload must be an object");
  const actual=Object.keys(payload).sort(), expected=[...keys].sort();
@@ -52,6 +75,7 @@ function validateTaskEventPayload(type:string,schemaVersion:number,payload:JsonV
 }
 
 export function validateTaskEventIntent(intent:TaskEventIntent):TaskEventIntent {
+ assertEventRecord(intent,TASK_EVENT_INTENT_FIELDS,["taskId","type","schemaVersion","actorType","actorReference","occurredAt","correlationId","payload","classification","aggregateRevision"],"Invalid Task event intent record");
  identifier(intent.taskId,"TaskId"); identifier(intent.actorReference,"ActorReference"); identifier(intent.correlationId,"CorrelationId");
  if(intent.causationId!==undefined) identifier(intent.causationId,"CausationId");
  if(!/^[a-z][a-z0-9_.-]{1,127}$/.test(intent.type)||!Number.isSafeInteger(intent.schemaVersion)||intent.schemaVersion<1||!["principal","system","service"].includes(intent.actorType)||intent.classification!=="internal"||!Number.isSafeInteger(intent.aggregateRevision)||intent.aggregateRevision<0) throw new DomainError("INVALID_VALUE","Invalid Task event intent envelope");
@@ -62,6 +86,7 @@ export function validateTaskEventIntent(intent:TaskEventIntent):TaskEventIntent 
 }
 
 export function createTaskCreatedEventIntent(task:Task,context:TaskEventContext):TaskEventIntent {
+ assertTaskEventContext(context);
  validateTaskAggregate(task);
  if(context.occurredAt!==task.createdAt) throw new DomainError("INVALID_TIMESTAMP","Task creation event must use the aggregate creation timestamp");
  return validateTaskEventIntent({
@@ -73,6 +98,7 @@ export function createTaskCreatedEventIntent(task:Task,context:TaskEventContext)
 }
 
 export function createTaskTransitionEventIntent(before:Task,after:Task,reason:string,context:TaskEventContext,reconciliationVerified=false,approvalVerified=false):TaskEventIntent {
+ assertTaskEventContext(context);
  assertTaskScopeUnchanged(before,after);
  const command:TaskTransition={
   to:after.status,expectedRevision:before.revision,at:context.occurredAt,reason,
@@ -95,6 +121,7 @@ export function createTaskTransitionEventIntent(before:Task,after:Task,reason:st
 
 
 export function createTaskPlanActivatedEventIntent(before:Task,after:Task,plan:ExecutionPlan,context:TaskEventContext):TaskEventIntent {
+ assertTaskEventContext(context);
  const expected=activateTaskPlan(before,plan,before.revision,context.occurredAt);
  const actualEntries=Object.entries(after).sort(([a],[b])=>a.localeCompare(b));
  const expectedEntries=Object.entries(expected).sort(([a],[b])=>a.localeCompare(b));
@@ -108,24 +135,28 @@ export function createTaskPlanActivatedEventIntent(before:Task,after:Task,plan:E
  });
 }
 export function activateTaskPlanWithEventIntent(task:Task,plan:ExecutionPlan,context:TaskEventContext):Readonly<{task:Task;eventIntent:TaskEventIntent}> {
+ assertTaskEventContext(context);
  const next=activateTaskPlan(task,plan,task.revision,context.occurredAt);
  const eventIntent=createTaskPlanActivatedEventIntent(task,next,plan,context);
  return Object.freeze({task:next,eventIntent});
 }
 
 export function createTaskWithEventIntent(scope:TaskScope,context:Omit<TaskEventContext,"occurredAt">):Readonly<{task:Task;eventIntent:TaskEventIntent}> {
+ assertPartialTaskEventContext(context);
  const task=createTask(scope);
  const eventIntent=createTaskCreatedEventIntent(task,{...context,occurredAt:task.createdAt});
  return Object.freeze({task,eventIntent});
 }
 
 export function transitionTaskWithEventIntent(task:Task,command:TaskTransition,context:Omit<TaskEventContext,"occurredAt">):Readonly<{task:Task;eventIntent:TaskEventIntent}> {
+ assertPartialTaskEventContext(context);
  const next=transitionTask(task,command);
  const eventIntent=createTaskTransitionEventIntent(task,next,command.reason,{...context,occurredAt:command.at},command.reconciliationVerified===true,command.approvalVerified===true);
  return Object.freeze({task:next,eventIntent});
 }
 
 export function validateTaskEvent(event:TaskEvent, previousSequence:number, previousAggregateRevision?:number):TaskEvent {
+ assertEventRecord(event,TASK_EVENT_FIELDS,["id","taskId","sequence","type","schemaVersion","actorType","actorReference","occurredAt","recordedAt","correlationId","payload","classification","aggregateRevision"],"Invalid Task event record");
  if(!Number.isSafeInteger(previousSequence)||previousSequence<0||!Number.isSafeInteger(event.sequence)||event.sequence!==previousSequence+1) throw new DomainError("INVALID_EVENT_SEQUENCE","Task event sequence must be contiguous and positive");
  if(previousAggregateRevision!==undefined&&(!Number.isSafeInteger(previousAggregateRevision)||previousAggregateRevision<0||!Number.isSafeInteger(event.aggregateRevision)||event.aggregateRevision<previousAggregateRevision)) throw new DomainError("INVALID_VALUE","Task event aggregate revision cannot move backwards");
  identifier(event.id,"TaskEventId"); identifier(event.taskId,"TaskId"); identifier(event.actorReference,"ActorReference");
