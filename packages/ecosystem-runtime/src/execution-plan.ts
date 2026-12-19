@@ -47,5 +47,6 @@ export function activateExecutionPlan(plan: ExecutionPlan, previousVersion?: num
   if(previousVersion===undefined ? plan.version!==1 : (!Number.isSafeInteger(previousVersion)||previousVersion<1||plan.version!==previousVersion+1)) throw new DomainError("INVALID_PLAN","Plan version must increase monotonically");
   if(!at) throw new DomainError("INVALID_VALUE","Activation timestamp required");
   try { timestamp(at); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Plan activation timestamp"); }
+  if(at<plan.createdAt) throw new DomainError("INVALID_TIMESTAMP","Plan activation cannot precede creation");
   return Object.freeze({...plan,activatedAt:at});
 }
