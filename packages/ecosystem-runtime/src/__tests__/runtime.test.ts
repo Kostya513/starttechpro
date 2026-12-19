@@ -10,6 +10,13 @@ const plan=(version=1,planId="plan-1")=>createExecutionPlan({id:id(planId,"PlanI
 const actor={actorType:"principal" as const,actorReference:"p-1",correlationId:id("c-1","CorrelationId")};
 describe("Ecosystem Runtime pure domain",()=>{
  it("validates identifiers and canonical UTC timestamps",()=>{expect(()=>identifier(" bad","TaskId")).toThrow();expect(timestamp("2026-12-19T10:00:00Z")).toBe(ts);expect(()=>timestamp("19/12/2026")).toThrow();});
+ it("rejects non-string identifiers and timestamps without coercion",()=>{
+  let coercionCalls=0;
+  const coercible={toString(){coercionCalls+=1;return "valid-identifier";}};
+  expect(()=>identifier(coercible as any,"TaskId")).toThrow(TypeError);
+  expect(()=>timestamp(coercible as any)).toThrow(TypeError);
+  expect(coercionCalls).toBe(0);
+ });
  it("creates immutable task and checks revision transitions",()=>{const t=task();expect(Object.isFrozen(t)).toBe(true);expect(transitionTask(t,{to:"planning",expectedRevision:0,at:ts,reason:"accepted"}).revision).toBe(1);expect(()=>transitionTask(t,{to:"succeeded",expectedRevision:0,at:ts,reason:"done"})).toThrow(DomainError);expect(()=>createTask({...({} as any),id:"bad id"})).toThrow();expect(()=>createTask({...scope(),terminalAt:ts} as any)).toThrow(DomainError);expect(()=>createTask({...scope(),activePlanId:"plan-1"} as any)).toThrow(DomainError);});
  it("validates Task aggregate envelopes before transitions and Plan binding",()=>{
   const valid=task();
