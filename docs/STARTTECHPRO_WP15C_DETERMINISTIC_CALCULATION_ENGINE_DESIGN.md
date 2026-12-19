@@ -2,12 +2,15 @@
 ## Audit findings, architecture contract and implementation plan
 
 **Work package:** WP-15C  
-**Status:** DESIGN PROPOSAL — implementation not started; owner approval required  
+**Status:** IMPLEMENTED — CI ACCEPTED; see implementation acceptance record  
 **Repository:** `Kostya513/starttechpro`  
 **Target branch:** `connector/architecture-foundation`  
-**Audited branch HEAD:** `26eb5674269525011b4146c4af728d773d138aef`  
+**Audited branch HEAD:** `886efeaf644c1399ef6e054e3706e9982dac264d`  
 **Protected branch HEAD at audit:** `d7bca75a154b37de539e799d5b9df7c3b164d2f4`  
-**Previous accepted package:** WP-15B, migration 023, CI run [#50405758979](https://github.com/Kostya513/starttechpro/actions/runs/50405758979)
+**Previous accepted package:** WP-15B, migration 023, CI run [#50405758979](https://github.com/Kostya513/starttechpro/actions/runs/50405758979)  
+**Implementation acceptance:** `docs/STARTTECHPRO_WP15C_IMPLEMENTATION_AND_CI_ACCEPTANCE.md`  
+**Tested implementation HEAD:** `f27780fed68407fde08ac12182a7b72b1f86db39`  
+**Successful CI:** [#50470942670](https://github.com/Kostya513/starttechpro/actions/runs/50470942670)
 
 ---
 
@@ -362,4 +365,4 @@ WP-15C is accepted only when:
 - no financial side effect or production service was contacted;
 - code and test results are recorded in an acceptance document.
 
-**Current disposition:** audit complete; design proposal ready for owner review. Implementation has not started.
+**Final disposition:** WP-15C.2 is implemented and accepted by CI. The acceptance is limited to the pure deterministic calculation/evidence-validation library. No approved tariff, provider adapter, obligation writer, settlement, live migration or production activation was introduced. See `docs/STARTTECHPRO_WP15C_IMPLEMENTATION_AND_CI_ACCEPTANCE.md`.
