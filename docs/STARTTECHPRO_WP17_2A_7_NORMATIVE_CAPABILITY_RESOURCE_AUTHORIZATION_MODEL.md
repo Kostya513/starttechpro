@@ -317,11 +317,11 @@ All work remains confined to `connector/architecture-foundation`.
 
 - Foundational Account / Workspace decisions WP-17.2A.1: **ACCEPTED**.
 - D-01—D-08 WP-17.2A.5: **ACCEPTED**.
-- Lifecycle design WP-17.2A.6: **DESIGN BASELINE; physical implementation pending catalog and separate acceptance**.
-- This WP-17.2A.7 capability/resource model: **CONSOLIDATED DESIGN PROPOSAL — READY FOR ARCHITECTURAL REVIEW AND ACCEPTANCE**.
-- WP-17.2A.4: **HISTORICAL INPUT; this WP-17.2A.7 document is the current consolidated proposal and supersedes it for review**.
-- Physical schema / SQL: **BLOCKED pending authorized deployed-catalog snapshot and reconciliation**.
-- Durable Task Runtime persistence: **BLOCKED until shared ownership foundation is physically established and separately accepted**.
+- Lifecycle design WP-17.2A.6: **ACCEPTED AS ARCHITECTURE BASELINE**.
+- This WP-17.2A.7 capability/resource model: **ACCEPTED AS NORMATIVE DESIGN BASELINE**.
+- WP-17.2A.4: **HISTORICAL INPUT; not a competing authorization baseline**.
+- Physical schema / RLS / grants / SQL: **BLOCKED** pending authorized deployed-catalog reconciliation and separate implementation approval.
+- Durable Task Runtime persistence: **BLOCKED** until shared ownership foundation is physically established, reconciled and separately approved.
 - No application or production permissions are activated by this document.
 
 ## 15. Acceptance and supersession addendum — 2026-12-19
