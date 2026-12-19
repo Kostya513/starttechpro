@@ -20,7 +20,18 @@ export function resolvePolicy(candidates: FinancialPricingPolicy[], input: {
   );
   if (matching.length === 0) throw new FinancialEngineError("POLICY_NOT_FOUND", "No approved effective policy matches the calculation request");
   if (matching.length !== 1) throw new FinancialEngineError("POLICY_AMBIGUOUS", "More than one approved policy matches the calculation request");
+
   const policy = matching[0];
+  assertCanonicalTimestamp(policy.effectiveFrom);
+  if (policy.effectiveUntil !== null) {
+    assertCanonicalTimestamp(policy.effectiveUntil);
+    if (policy.effectiveUntil <= policy.effectiveFrom) {
+      throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Policy effective interval must be non-empty");
+    }
+  }
+  if (!Number.isSafeInteger(policy.version) || policy.version <= 0 || !policy.id || !policy.code) {
+    throw new FinancialEngineError("INVALID_POLICY_PARAMETERS", "Policy identity and version are invalid");
+  }
   if (policy.engineVersion !== ENGINE_VERSION) {
     throw new FinancialEngineError("ENGINE_VERSION_UNSUPPORTED", "Policy requires an unsupported calculation engine version");
   }
