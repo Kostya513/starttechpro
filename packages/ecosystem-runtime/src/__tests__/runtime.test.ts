@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { identifier,timestamp,createTask,createTaskWithEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
+import { identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
@@ -14,6 +14,9 @@ describe("Ecosystem Runtime pure domain",()=>{
  it("validates Task aggregate envelopes before transitions and Plan binding",()=>{
   const valid=task();
   expect(validateTaskAggregate(valid)).toBe(valid);
+  expect(validateTaskAggregate({...valid,requestReference:"workflow-2026"} as any).requestReference).toBe("workflow-2026");
+  expect(()=>validateTaskAggregate({...valid,requestReference:"bad\\u0001reference"} as any)).toThrow(DomainError);
+  expect(()=>createTaskCreatedEventIntent({...valid,revision:-1} as any,{actorType:"system",actorReference:"runtime",occurredAt:ts,correlationId:id("c-1","CorrelationId")})).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,revision:-1} as any)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,lastEventSequence:-1} as any)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,activePlanId:id("plan-1","PlanId")} as any)).toThrow(DomainError);
