@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.4  
-**Status:** DESIGN PROPOSAL — NOT YET ACCEPTED  
+**Status:** HISTORICAL DESIGN INPUT — superseded by accepted normative WP-17.2A.7  
 **Branch:** `connector/architecture-foundation`  
 **Baseline:** `f0f547b862323abf78863d71d40370f06454942c`  
 **Scope:** define a consistent capability model for the eight accepted WP-17.2A.1 domain decisions  
@@ -10,7 +10,7 @@
 
 ## 1. Purpose and governing rules
 
-This document translates the accepted Account and Workspace role sets into a proposed capability model. It is a design artifact, not an authorization implementation and not a grant of production permissions.
+This document records the original drafting-stage role-to-capability proposal. Its role mappings and resource-authorization content were subsequently consolidated, reviewed and accepted in WP-17.2A.7 as the normative design baseline. This document is retained for historical traceability only; it is not a competing policy source, an authorization implementation or a grant of production permissions.
 
 The following rules are normative design constraints:
 
@@ -148,9 +148,9 @@ Every protected request should be evaluated in a deterministic order:
 
 Any failed or ambiguous step denies access. Service-role or trusted internal execution paths must be separately authenticated, narrowly scoped and audited; they must not become a general bypass.
 
-## 7. Decisions still requiring explicit acceptance or amendment
+## 7. Historical drafting-stage proposals — superseded
 
-The following are proposals, not accepted decisions:
+The following list records the original proposal state at the time this document was drafted. The relevant governance and lifecycle decisions were later accepted in WP-17.2A.5 and WP-17.2A.6; the consolidated capability and resource authorization baseline was accepted in WP-17.2A.7. This historical list must not be read as reopening those decisions.
 
 1. **Account Owner/Admin and Workspace membership:** permit governance administration without implicit content access; require explicit auditable self-enrollment.
 2. **Organization Owner content access:** no automatic content membership; explicit WorkspaceMembership is required.
@@ -186,6 +186,11 @@ If deployed catalog evidence is unavailable, DDL and migration remain blocked.
 - **WP-17.2A.1:** eight primary domain decisions accepted.
 - **WP-17.2A.2:** logical relational/security blueprint retained as design baseline.
 - **WP-17.2A.3:** acceptance record committed.
-- **WP-17.2A.4:** role-to-capability matrix prepared as a proposal; awaits review.
+- **WP-17.2A.4:** historical design input; superseded by the accepted normative WP-17.2A.7 baseline.
 - **Physical schema / SQL:** blocked on secondary decision closure and authorized deployed-catalog evidence.
 - **WP-17.2 persistence:** remains blocked until shared Account/Workspace ownership is physically established and accepted.
+
+
+## 11. Final supersession status — 2026-12-19
+
+WP-17.2A.7 is the accepted normative capability and resource authorization baseline. The accepted WP-17.2A.5 D-01—D-08 decisions and WP-17.2A.6 lifecycle model remain binding. This WP-17.2A.4 document is retained solely as historical design input. Its earlier proposal and pending-acceptance wording is superseded and must not be treated as current status. No physical schema, SQL/DDL, migration, backfill, application enforcement, live database access or mutation, Finance change, provider activation or deployment is authorized by this historical document. The deployed-catalog gate and separate implementation approvals remain mandatory.
