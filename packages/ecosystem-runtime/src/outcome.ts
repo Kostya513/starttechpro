@@ -9,38 +9,69 @@ export interface OutcomeEvidence {
 
 const TERMINAL_STEP_STATUSES = new Set(["succeeded", "failed", "skipped", "cancelled"]);
 const STEP_FIELDS = new Set(["id", "key", "required", "dependsOn", "postconditions", "status"]);
+const EVIDENCE_FIELDS = new Set(["postconditionsVerified", "reconciliationVerified"]);
+
+function validateDataRecord(
+  value: unknown,
+  allowedFields: ReadonlySet<string>,
+  message: string
+): asserts value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new DomainError("INVALID_VALUE", message);
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new DomainError("INVALID_VALUE", message);
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== "string" || !allowedFields.has(key)) {
+      throw new DomainError("INVALID_VALUE", message);
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw new DomainError("INVALID_VALUE", message);
+    }
+  }
+}
+
+function validateDenseArray(value: unknown, message: string): asserts value is readonly unknown[] {
+  if (!Array.isArray(value)) throw new DomainError("INVALID_VALUE", message);
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== value.length + 1 || !keys.includes("length")) {
+    throw new DomainError("INVALID_VALUE", message);
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !descriptor.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, "value")) {
+      throw new DomainError("INVALID_VALUE", message);
+    }
+  }
+}
 
 function validateOutcomeSteps(steps: readonly PlanStep[]): void {
-  if (!Array.isArray(steps) || steps.length === 0) {
+  validateDenseArray(steps, "Task outcome Steps must be a dense data array");
+  if (steps.length === 0) {
     throw new DomainError("INVALID_VALUE", "Task outcome requires at least one Step");
   }
   for (const step of steps) {
-    if (!step || typeof step !== "object" || Array.isArray(step) ||
-        Reflect.ownKeys(step).some(key => typeof key !== "string" || !STEP_FIELDS.has(key))) {
-      throw new DomainError("INVALID_VALUE", "Task outcome contains an invalid Step envelope");
-    }
+    validateDataRecord(step, STEP_FIELDS, "Task outcome contains an invalid Step envelope");
+    validateDenseArray(step.dependsOn, "Step dependencies must be a dense data array");
+    validateDenseArray(step.postconditions, "Step postconditions must be a dense data array");
   }
   validatePlanGraph(steps);
 }
 
 function validateOutcomeEvidence(evidence: OutcomeEvidence): void {
-  const evidenceFields = new Set(["postconditionsVerified", "reconciliationVerified"]);
-  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence) ||
-      (Object.getPrototypeOf(evidence) !== Object.prototype && Object.getPrototypeOf(evidence) !== null) ||
-      Reflect.ownKeys(evidence).some(key => typeof key !== "string" || !evidenceFields.has(key))) {
-    throw new DomainError("INVALID_VALUE", "Task outcome evidence has an invalid envelope");
-  }
+  validateDataRecord(evidence, EVIDENCE_FIELDS, "Task outcome evidence has an invalid envelope");
   if (evidence.reconciliationVerified !== undefined && typeof evidence.reconciliationVerified !== "boolean") {
     throw new DomainError("INVALID_VALUE", "Reconciliation evidence must be boolean");
   }
   const map = evidence.postconditionsVerified;
-  if (!map || typeof map !== "object" || Array.isArray(map) ||
-      (Object.getPrototypeOf(map) !== Object.prototype && Object.getPrototypeOf(map) !== null)) {
-    throw new DomainError("INVALID_VALUE", "Postcondition evidence must be a plain record");
-  }
+  validateDataRecord(map, new Set(Reflect.ownKeys(map ?? {}).filter((key): key is string => typeof key === "string")), "Postcondition evidence must be a plain data record");
   for (const key of Reflect.ownKeys(map)) {
+    const descriptor = Object.getOwnPropertyDescriptor(map, key);
     if (typeof key !== "string" || !key.trim() || key.length > 256 || /[\u0000-\u001f]/.test(key) ||
-        typeof map[key] !== "boolean") {
+        !descriptor || typeof descriptor.value !== "boolean") {
       throw new DomainError("INVALID_VALUE", "Postcondition evidence entries must have bounded keys and boolean values");
     }
   }
