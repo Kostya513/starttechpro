@@ -91,7 +91,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>recordAttempt({...laterAttempt,status:"running"},[],rebound,laterRunnablePlan)).toThrow(DomainError);
   expect(()=>recordAttempt({...laterAttempt,failureCode:"failed"},[],rebound,laterRunnablePlan)).toThrow(DomainError);
   expect(()=>recordAttempt({...laterAttempt,taskId:id("task-2","TaskId")},[],rebound,laterRunnablePlan)).toThrow();
-  expect(transitionAttempt(a,"leased",ts).status).toBe("leased");expect(()=>transitionAttempt({...a,status:"forged"} as any,"leased",ts)).toThrow(DomainError);expect(()=>transitionAttempt({...a,updatedAt:"invalid"} as any,"leased",ts)).toThrow(DomainError);expect(()=>transitionAttempt(a,"forged" as any,ts)).toThrow(DomainError);expect(()=>transitionAttempt({...a,diagnosticReference:"\\n"} as any,"leased",ts)).toThrow(DomainError);
+  expect(transitionAttempt(a,"leased",ts).status).toBe("leased");expect(()=>transitionAttempt({...a,status:"forged"} as any,"leased",ts)).toThrow(DomainError);expect(()=>transitionAttempt({...a,updatedAt:"invalid"} as any,"leased",ts)).toThrow(DomainError);expect(()=>transitionAttempt(a,"forged" as any,ts)).toThrow(DomainError);expect(()=>transitionAttempt({...a,diagnosticReference:""} as any,"leased",ts)).toThrow(DomainError);
  });
  it("validates task event actor, correlation, sequence, schema and classification",()=>{
   expect(validateTaskEvent(event,0).sequence).toBe(1);expect(validateTaskEvent({...event,aggregateRevision:1},0,0).aggregateRevision).toBe(1);expect(()=>validateTaskEvent({...event,aggregateRevision:0},1,1)).toThrow(DomainError);expect(()=>validateTaskEvent(event,1,-1)).toThrow(DomainError);
