@@ -22,8 +22,22 @@ export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], task:Ta
  return Object.freeze({...attempt});
 }
 const transitions:Record<AttemptStatus,readonly AttemptStatus[]>={created:["leased","cancelled","abandoned"],leased:["running","cancelled","abandoned"],running:["succeeded","failed","timed_out","cancelled","abandoned"],succeeded:[],failed:[],timed_out:[],cancelled:[],abandoned:[]};
+function validateAttemptEnvelope(attempt:Attempt):void {
+ try {
+  identifier(attempt.id,"AttemptId"); identifier(attempt.taskId,"TaskId"); identifier(attempt.planId,"PlanId"); identifier(attempt.stepId,"StepId");
+  timestamp(attempt.createdAt); timestamp(attempt.updatedAt);
+ } catch { throw new DomainError("INVALID_VALUE","Invalid Attempt identity or timestamp"); }
+ if(!Number.isSafeInteger(attempt.planVersion)||attempt.planVersion<1||!Number.isSafeInteger(attempt.ordinal)||attempt.ordinal<1||
+    !ATTEMPT_STATUSES.includes(attempt.status)||attempt.updatedAt<attempt.createdAt)
+  throw new DomainError("INVALID_VALUE","Invalid Attempt lifecycle envelope");
+ if(attempt.failureCode!==undefined&&(typeof attempt.failureCode!=="string"||!attempt.failureCode.trim()||attempt.failureCode.length>128||/[\\u0000-\\u001f]/.test(attempt.failureCode)))
+  throw new DomainError("INVALID_VALUE","Invalid Attempt failure code");
+ if(attempt.diagnosticReference!==undefined&&(typeof attempt.diagnosticReference!=="string"||!attempt.diagnosticReference.trim()||attempt.diagnosticReference.length>256||/[\\u0000-\\u001f]/.test(attempt.diagnosticReference)))
+  throw new DomainError("INVALID_VALUE","Invalid Attempt diagnostic reference");
+}
 export function transitionAttempt(attempt:Attempt,to:AttemptStatus,at:Timestamp):Attempt {
- if(!transitions[attempt.status].includes(to)) throw new DomainError("INVALID_TRANSITION","Invalid Attempt transition");
+ validateAttemptEnvelope(attempt);
+ if(!ATTEMPT_STATUSES.includes(to)||!transitions[attempt.status].includes(to)) throw new DomainError("INVALID_TRANSITION","Invalid Attempt transition");
  try { timestamp(at); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Attempt transition timestamp"); }
  if(at<attempt.updatedAt) throw new DomainError("INVALID_TIMESTAMP","Attempt timestamp cannot move backwards");
  return Object.freeze({...attempt,status:to,updatedAt:at});
