@@ -381,6 +381,15 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateExecutionPlan({...activated,topologicalOrder:[id("wrong-step","StepId")]} as any)).toThrow(DomainError);
  });
 
+ it("rejects non-string ExecutionPlan provenance digests without coercion",()=>{
+  let coercionCalls=0;
+  const coercibleDigest={toString(){coercionCalls+=1;return "c".repeat(64);}};
+  const base=plan();
+  expect(()=>validateExecutionPlan({...base,provenanceDigest:coercibleDigest} as any)).toThrow(DomainError);
+  expect(coercionCalls).toBe(0);
+  expect(()=>createExecutionPlan({id:base.id,taskId:base.taskId,version:base.version,schemaVersion:base.schemaVersion,createdAt:base.createdAt,steps:base.steps,provenanceDigest:coercibleDigest} as any)).toThrow(DomainError);
+  expect(coercionCalls).toBe(0);
+ });
  it("strictly validates Attempt records and prior history without invoking accessors",()=>{
   const a:any={id:id("at-strict","AttemptId"),taskId:id("task-1","TaskId"),planId:id("plan-1","PlanId"),planVersion:1,stepId:id("step-1","StepId"),ordinal:1,status:"created",createdAt:ts,updatedAt:ts};
   const planning=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
