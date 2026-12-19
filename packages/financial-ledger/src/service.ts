@@ -147,7 +147,7 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
 
   const policies = await repository.findApprovedPolicies({
     sourceDomain: adapter.sourceDomain,
-    obligationType: context.obligationType,
+    obligationType: adapter.obligationType,
     currency: "RUB",
     occurredAt: sourceEvent.occurredAt,
   });
@@ -182,7 +182,7 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
       calculated.lines.some((line) => line.sourceEventId !== sourceEvent.id)) {
     throw new Error("ENGINE_RESULT_INTEGRITY_FAILURE");
   }
-  const parties = context.direction === "principal_owes_platform"
+  const parties = adapter.direction === "principal_owes_platform"
     ? {
         debtor_type: "principal" as const, debtor_principal_id: context.principalId,
         creditor_type: "platform" as const, creditor_principal_id: null,
@@ -199,13 +199,13 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
     calculationDigest: calculated.digest,
     principalId: context.principalId,
     projectId: context.projectId,
-    direction: context.direction,
+    direction: adapter.direction,
     obligationType: context.obligationType,
     currency: calculated.currency,
   });
   const created = await repository.createObligation({
     obligation_key: obligationKey,
-    obligation_type: context.obligationType,
+    obligation_type: adapter.obligationType,
     source_domain: adapter.sourceDomain,
     debtor_type: parties.debtor_type,
     debtor_principal_id: parties.debtor_principal_id,

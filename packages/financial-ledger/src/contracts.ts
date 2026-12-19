@@ -26,6 +26,8 @@ export interface TrustedSourceAdapter<TCommand> {
   readonly sourceDomain: string;
   readonly eventType: string;
   readonly schemaVersion: string;
+  readonly obligationType: string;
+  readonly direction: "principal_owes_platform" | "platform_owes_principal";
   readonly verificationMethod: FinancialVerificationMethod;
   verifyAndNormalize(command: TCommand): Promise<TrustedSourceEventDraft>;
 }
@@ -104,8 +106,6 @@ export interface FinancialLedgerRepository {
 export interface FinancialLedgerCommandContext {
   principalId: string;
   projectId: string | null;
-  obligationType: string;
-  direction: "principal_owes_platform" | "platform_owes_principal";
   correlationId: string;
 }
 

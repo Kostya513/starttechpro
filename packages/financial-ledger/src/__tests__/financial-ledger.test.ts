@@ -66,6 +66,8 @@ const adapter: TrustedSourceAdapter<{ usage: string }> = {
   sourceDomain: "platform",
   eventType: "metered_usage",
   schemaVersion: "1",
+  obligationType: "usage",
+  direction: "principal_owes_platform",
   verificationMethod: "internal_transaction",
   async verifyAndNormalize(command) {
     return {
@@ -133,7 +135,7 @@ describe("trusted financial ledger orchestration", () => {
     const repository = new MemoryRepository();
     const result = await calculateAndCreateFinancialObligation({
       adapter, command: { usage: "2.5" },
-      context: { principalId, projectId, obligationType: "usage", direction: "principal_owes_platform", correlationId },
+      context: { principalId, projectId, correlationId },
       repository,
     });
     expect(result).toMatchObject({ status: "created", obligationStatus: "open" });
@@ -153,7 +155,7 @@ describe("trusted financial ledger orchestration", () => {
     });
     const result = await calculateAndCreateFinancialObligation({
       adapter, command: { usage: "0.1" },
-      context: { principalId, projectId, obligationType: "usage", direction: "principal_owes_platform", correlationId },
+      context: { principalId, projectId, correlationId },
       repository,
     });
     expect(result.status).toBe("no_charge");
@@ -170,7 +172,7 @@ describe("trusted financial ledger orchestration", () => {
     };
     await expect(calculateAndCreateFinancialObligation({
       adapter: forged, command: { usage: "1" },
-      context: { principalId, projectId, obligationType: "usage", direction: "principal_owes_platform", correlationId },
+      context: { principalId, projectId, correlationId },
       repository,
     })).rejects.toThrow("SOURCE_OWNERSHIP_MISMATCH");
     expect(repository.recordCalls).toHaveLength(0);
@@ -185,7 +187,7 @@ describe("trusted financial ledger orchestration", () => {
     };
     await expect(calculateAndCreateFinancialObligation({
       adapter, command: { usage: "1" },
-      context: { principalId, projectId, obligationType: "usage", direction: "principal_owes_platform", correlationId },
+      context: { principalId, projectId, correlationId },
       repository,
     })).rejects.toThrow("PERSISTED_SOURCE_EVENT_MISMATCH");
     expect(repository.createCalls).toHaveLength(0);
@@ -200,7 +202,7 @@ describe("trusted financial ledger orchestration", () => {
     };
     await expect(calculateAndCreateFinancialObligation({
       adapter, command: { usage: "1" },
-      context: { principalId, projectId, obligationType: "usage", direction: "principal_owes_platform", correlationId },
+      context: { principalId, projectId, correlationId },
       repository,
     })).rejects.toThrow();
     expect(repository.createCalls).toHaveLength(0);
@@ -211,7 +213,7 @@ describe("trusted financial ledger orchestration", () => {
     repository.policy = { ...approvedPolicy(), status: "draft" };
     await expect(calculateAndCreateFinancialObligation({
       adapter, command: { usage: "1" },
-      context: { principalId, projectId, obligationType: "usage", direction: "principal_owes_platform", correlationId },
+      context: { principalId, projectId, correlationId },
       repository,
     })).rejects.toThrow("POLICY_NOT_APPROVED_OR_INVALID");
     expect(repository.createCalls).toHaveLength(0);
@@ -221,7 +223,7 @@ describe("trusted financial ledger orchestration", () => {
     const repository = new MemoryRepository();
     await expect(calculateAndCreateFinancialObligation({
       adapter, command: { usage: "1" },
-      context: { principalId, projectId: "08400000-0000-4000-8000-000000000002", obligationType: "usage", direction: "principal_owes_platform", correlationId },
+      context: { principalId, projectId: "08400000-0000-4000-8000-000000000002", correlationId },
       repository,
     })).rejects.toThrow("SOURCE_OWNERSHIP_MISMATCH");
     expect(repository.recordCalls).toHaveLength(0);
