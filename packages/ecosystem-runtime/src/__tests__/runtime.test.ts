@@ -245,6 +245,16 @@ describe("Ecosystem Runtime pure domain",()=>{
   const decoratedPostconditions:any=["proof"];
   Object.defineProperty(decoratedPostconditions,"extra",{value:"unexpected",enumerable:false});
   expect(()=>evaluateTaskOutcome([{...requiredStep,postconditions:decoratedPostconditions}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+
+  for (const invalidMap of [null, 42, "invalid", true, ["proof"]]) {
+   expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:invalidMap} as any)).toThrow(DomainError);
+  }
+  const customPrototypeArray:any[]=[requiredStep];
+  Object.setPrototypeOf(customPrototypeArray,{custom:true});
+  expect(()=>evaluateTaskOutcome(customPrototypeArray,{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+  const customDependencyPrototype:any[]=[];
+  Object.setPrototypeOf(customDependencyPrototype,{custom:true});
+  expect(()=>evaluateTaskOutcome([{...requiredStep,dependsOn:customDependencyPrototype}],{postconditionsVerified:{proof:true}})).toThrow(DomainError);
  });
 
 
