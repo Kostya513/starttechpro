@@ -193,3 +193,16 @@ No credentials or secrets should be pasted into chat. If an approved read-only c
 - Role-to-capability matrix WP-17.2A.4: **proposal; must be reconciled with accepted D-01 through D-08**.
 - Physical schema / SQL: **blocked** pending decision closure and authorized deployed-catalog evidence.
 - Durable Task Runtime persistence: **blocked** until shared Account / Workspace ownership is physically established and accepted.
+
+
+## 8. Acceptance and supersession addendum — 2026-12-19
+
+The D-01—D-08 recommendations in this register were explicitly accepted. Their status is **ACCEPTED AND BINDING**, not pending recommendations. The accepted decisions are recorded in the WP-17.2A.3 Architecture Decision Acceptance Record.
+
+The earlier Sections 4, 5 and 7 preserve the original decision-process snapshot. Where they say that D-01—D-08 remain recommendations or require future acceptance, that wording is superseded by this addendum and the WP-17.2A.3 acceptance record.
+
+The subsequent architecture baselines are also accepted:
+- WP-17.2A.6 — Account, Workspace and Membership Lifecycle Model.
+- WP-17.2A.7 — Consolidated Capability and Resource Authorization Model.
+
+WP-17.2A.8 is the current readiness and live-catalog gate. No physical schema, migration, backfill, live database mutation, application enforcement, Finance change or deployment is authorized by acceptance of these design decisions.
