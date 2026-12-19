@@ -5,7 +5,7 @@ const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
 const task=()=>createTask(scope());
 const requiredStep:any={id:"s1",key:"required",required:true,dependsOn:[],postconditions:["proof"],status:"succeeded"};
-const event:any={id:"e-1",taskId:"task-1",sequence:1,type:"task.created",schemaVersion:1,actorType:"system",actorReference:"runtime",occurredAt:ts,recordedAt:ts,correlationId:"c-1",payload:{nested:{ok:true}},classification:"internal",aggregateRevision:0};
+const event:any={id:"e-1",taskId:"task-1",sequence:1,type:"task.created",schemaVersion:1,actorType:"system",actorReference:"runtime",occurredAt:ts,recordedAt:ts,correlationId:"c-1",payload:{accountId:"a-1",workspaceId:null,projectId:null,requestDigest:"a".repeat(64),requestReference:null,status:"requested"},classification:"internal",aggregateRevision:0};
 const plan=(version=1,planId="plan-1")=>createExecutionPlan({id:id(planId,"PlanId"),taskId:id("task-1","TaskId"),version:version as any,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("step-1","StepId"),status:"pending"}],provenanceDigest:"c".repeat(64)});
 const actor={actorType:"principal" as const,actorReference:"p-1",correlationId:id("c-1","CorrelationId")};
 describe("Ecosystem Runtime pure domain",()=>{
@@ -132,9 +132,12 @@ describe("Ecosystem Runtime pure domain",()=>{
  it("bounds JSON payloads and returns a detached deeply frozen snapshot",()=>{
   const validated=validateTaskEvent(event,0);
   expect(Object.isFrozen(validated.payload)).toBe(true);
-  expect(Object.isFrozen((validated.payload as any).nested)).toBe(true);
   expect(Object.isFrozen(event.payload)).toBe(false);
   expect(()=>validateTaskEvent({...event,payload:{value:undefined}},0)).toThrow();
+  expect(()=>validateTaskEvent({...event,payload:{...event.payload,unexpected:true}},0)).toThrow(DomainError);
+  expect(()=>validateTaskEvent({...event,type:"task.unknown"},0)).toThrow(DomainError);
+  expect(()=>validateTaskEvent({...event,schemaVersion:2},0)).toThrow(DomainError);
+  expect(()=>validateTaskEvent({...event,aggregateRevision:1},0)).toThrow(DomainError);
   expect(()=>validateTaskEvent({...event,payload:{value:Number.NaN}},0)).toThrow();
   let deep:any={value:true};for(let i=0;i<10;i++)deep={nested:deep};
   expect(()=>validateTaskEvent({...event,payload:deep},0)).toThrow();
