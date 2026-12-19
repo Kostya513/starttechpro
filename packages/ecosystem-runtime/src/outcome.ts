@@ -39,7 +39,7 @@ function validateOutcomeEvidence(evidence: OutcomeEvidence): void {
     throw new DomainError("INVALID_VALUE", "Postcondition evidence must be a plain record");
   }
   for (const key of Reflect.ownKeys(map)) {
-    if (typeof key !== "string" || !key.trim() || key.length > 256 || /[\\u0000-\\u001f]/.test(key) ||
+    if (typeof key !== "string" || !key.trim() || key.length > 256 || /[\u0000-\u001f]/.test(key) ||
         typeof map[key] !== "boolean") {
       throw new DomainError("INVALID_VALUE", "Postcondition evidence entries must have bounded keys and boolean values");
     }
