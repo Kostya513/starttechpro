@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { validateJsonValue, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
+import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
@@ -289,5 +289,53 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateJsonValue([], -1, 512)).toThrow(DomainError);
   expect(()=>validateJsonValue([], 8, 0)).toThrow(DomainError);
  });
+ it("strictly validates ExecutionPlan and Step data records without invoking accessors",()=>{
+  const base=plan();
+  expect(validateExecutionPlan(base)).toEqual(["step-1"]);
+
+  let planGetterCalls=0;
+  const getterPlan=Object.defineProperty({...base},"version",{get(){planGetterCalls+=1;return 1;},enumerable:true});
+  expect(()=>validateExecutionPlan(getterPlan as any)).toThrow(DomainError);
+  expect(planGetterCalls).toBe(0);
+  expect(()=>validateExecutionPlan({...base,[Symbol("extra")]:true} as any)).toThrow(DomainError);
+  expect(()=>validateExecutionPlan({...base,unexpected:true} as any)).toThrow(DomainError);
+  expect(()=>validateExecutionPlan(Object.defineProperty({...base},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
+
+  let stepGetterCalls=0;
+  const getterStep=Object.defineProperty({...base.steps[0]},"status",{get(){stepGetterCalls+=1;return "pending";},enumerable:true});
+  expect(()=>createExecutionPlan({...base,steps:[getterStep]} as any)).toThrow(DomainError);
+  expect(stepGetterCalls).toBe(0);
+  expect(()=>createExecutionPlan({...base,steps:[{...base.steps[0],[Symbol("extra")]:true}]} as any)).toThrow(DomainError);
+  expect(()=>createExecutionPlan({...base,steps:[{...base.steps[0],unexpected:true}]} as any)).toThrow(DomainError);
+  expect(()=>createExecutionPlan({...base,steps:[Object.defineProperty({...base.steps[0]},"hidden",{value:true,enumerable:false})]} as any)).toThrow(DomainError);
+
+  const sparseSteps:any[]=[]; sparseSteps.length=1;
+  expect(()=>createExecutionPlan({...base,steps:sparseSteps} as any)).toThrow(DomainError);
+  const decoratedSteps:any=[base.steps[0]]; decoratedSteps.extra=true;
+  expect(()=>createExecutionPlan({...base,steps:decoratedSteps} as any)).toThrow(DomainError);
+  const symbolSteps:any[]=[base.steps[0]]; (symbolSteps as any)[Symbol("extra")]=true;
+  expect(()=>createExecutionPlan({...base,steps:symbolSteps} as any)).toThrow(DomainError);
+
+  const sparseDependencies:any[]=[]; sparseDependencies.length=1;
+  expect(()=>createExecutionPlan({...base,steps:[{...base.steps[0],dependsOn:sparseDependencies}]} as any)).toThrow(DomainError);
+  const decoratedPostconditions:any=["proof"]; (decoratedPostconditions as any).extra="unexpected";
+  expect(()=>createExecutionPlan({...base,steps:[{...base.steps[0],postconditions:decoratedPostconditions}]} as any)).toThrow(DomainError);
+  const symbolDependencies:any[]=[]; (symbolDependencies as any)[Symbol("extra")]=true;
+  expect(()=>createExecutionPlan({...base,steps:[{...base.steps[0],dependsOn:symbolDependencies}]} as any)).toThrow(DomainError);
+
+  let dependencyGetterCalls=0;
+  const getterDependencies=Object.defineProperty([],"0",{get(){dependencyGetterCalls+=1;return "step-1";},enumerable:true,configurable:true});
+  getterDependencies.length=1;
+  expect(()=>createExecutionPlan({...base,steps:[{...base.steps[0],dependsOn:getterDependencies}]} as any)).toThrow(DomainError);
+  expect(dependencyGetterCalls).toBe(0);
+
+  const activated=activateExecutionPlan(base,undefined,ts);
+  const sparseOrder:any[]=[]; sparseOrder.length=1;
+  expect(()=>validateExecutionPlan({...activated,topologicalOrder:sparseOrder} as any)).toThrow(DomainError);
+  const decoratedOrder:any=[...activated.topologicalOrder]; decoratedOrder.extra=true;
+  expect(()=>validateExecutionPlan({...activated,topologicalOrder:decoratedOrder} as any)).toThrow(DomainError);
+  expect(()=>validateExecutionPlan({...activated,topologicalOrder:[id("wrong-step","StepId")]} as any)).toThrow(DomainError);
+ });
+
 
 });
