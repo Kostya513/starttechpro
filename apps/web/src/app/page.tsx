@@ -1,0 +1,284 @@
+import Link from "next/link"
+
+const releasedProjects = [
+  {
+    id: "geopulse",
+    title: "Геопульс",
+    subtitle: "Концепция образовательной экосистемы",
+    description: "Концепция образовательной экосистемы, связывающей географические объекты с контекстными знаниями о природе, праве, экономике и культуре.",
+    category: "EdTech / GovTech",
+    status: "Концепция",
+    gradient: "from-[#40E0D0] to-[#1E90FF]",
+    link: "/projects/geopulse",
+  },
+  {
+    id: "buildverse",
+    title: "BUILDVERSE",
+    subtitle: "Концепция Construction OS",
+    description: "Концепция цифровой среды для строительных проектов: данные, процессы, участники и документация на протяжении жизненного цикла объекта.",
+    category: "PropTech / Industrial",
+    status: "Концепция",
+    gradient: "from-[#D4AF37] to-[#7E2FE0]",
+    link: "/projects/buildverse",
+  },
+  {
+    id: "prompt-studio",
+    title: "Prompt Studio",
+    subtitle: "Концепция B2B-инфраструктуры AI-заказов",
+    description: "Концепция стандартизированного процесса заказа, оценки и приёмки кастомных AI-решений между бизнесом и исполнителями.",
+    category: "AI Infrastructure / B2B",
+    status: "Концепция",
+    gradient: "from-[#BA55D3] to-[#3498db]",
+    link: "/projects/prompt-studio",
+  },
+]
+
+const devProjects = [
+  {
+    id: "synergymind",
+    title: "SynergyMind",
+    subtitle: "Концепция инструментов командной работы",
+    description: "Концепция инструментов для фасилитации обсуждений, совместного принятия решений и синтеза командных идей.",
+    status: "Концепция",
+    link: "/projects/synergymind",
+  },
+  {
+    id: "connectsphere",
+    title: "ConnectSphere",
+    subtitle: "Концепция доступных коммуникаций",
+    description: "Концепция коммуникационных инструментов с акцентом на доступность, языковое разнообразие и адаптацию интерфейсов.",
+    status: "Концепция",
+    link: "/projects/connectsphere",
+  },
+  {
+    id: "groweasy",
+    title: "GrowEasy",
+    subtitle: "Концепция AI-инструментов для малого бизнеса",
+    description: "Концепция вспомогательных AI-инструментов для маркетинговых и операционных задач малого бизнеса.",
+    status: "Концепция",
+    link: "/projects/groweasy",
+  },
+  {
+    id: "learnsphere",
+    title: "LearnSphere",
+    subtitle: "Концепция многоязычного обучения",
+    description: "Концепция образовательной среды с многоязычным контентом и персонализированными учебными сценариями.",
+    status: "Концепция",
+    link: "/projects/learnsphere",
+  },
+  {
+    id: "greenpulse",
+    title: "GreenPulse",
+    subtitle: "Концепция инструментов устойчивого бизнеса",
+    description: "Концепция инструментов для работы с экологическими показателями и устойчивыми бизнес-практиками.",
+    status: "Концепция",
+    link: "/projects/greenpulse",
+  },
+]
+
+export default function Home() {
+  return (
+    <div className="relative min-h-screen">
+      {/* Hero-блок */}
+      <section className="relative flex min-h-screen items-center justify-center overflow-hidden px-6 pt-24">
+        <div className="relative z-10 mx-auto max-w-5xl text-center">
+          <h1 className="mb-6 text-5xl font-bold leading-tight tracking-tight md:text-6xl lg:text-7xl font-manrope text-white">
+            Цифровые продукты. Созданные интеллектом.
+          </h1>
+
+          <p className="mx-auto mb-10 max-w-3xl text-xl text-gray-400 font-inter">
+            StartTechPro — Цифровая студия для создания и развития продуктов для проектирования, разработки и сопровождения бизнес-сервисов. Объединяем инженерную экспертизу, прозрачный процесс и контроль качества на каждом этапе.
+          </p>
+
+          <div className="flex animate-fade-in items-center justify-center gap-4 flex-wrap">
+            <Link href="/contacts" className="bg-gradient-to-r from-violet-600 to-cyan-600 rounded-full px-8 py-3 text-base font-medium text-white font-manrope transition-all hover:opacity-90 inline-flex items-center gap-2">
+              Начать проект
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+              </svg>
+            </Link>
+            <Link href="/ecosystem" className="bg-transparent border border-violet-500/30 rounded-full px-8 py-3 text-base font-medium text-white font-manrope transition-all hover:bg-white/5">
+              Исследовать экосистему
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Архитекторы Этичного Будущего — 4 блока ценностей */}
+      <section className="px-6 py-24">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-16 text-center">
+            <h2 className="mb-4 text-4xl font-bold md:text-5xl shimmer-text font-manrope">Архитекторы Этичного Будущего</h2>
+            <p className="mx-auto max-w-4xl text-lg text-gray-400 font-inter">
+              Мы создаём цифровые решения для конкретных задач бизнеса: с понятными требованиями, ответственными решениями, прозрачной стоимостью и проверяемым результатом.
+            </p>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <div className="premium-card animate-fade-in">
+              <div className="flex flex-col items-center text-center relative z-10">
+                <h3 className="text-xl font-semibold text-white font-manrope mb-3">Этичный ИИ</h3>
+                <p className="text-sm text-gray-400 font-inter leading-relaxed">Мы используем AI-инструменты как вспомогательный механизм. Важные решения, проверка результата и ответственность за поставку остаются за специалистами. Мы не заявляем о независимом аудите моделей, пока он не проведён и не подтверждён.</p>
+              </div>
+            </div>
+            <div className="premium-card animate-fade-in">
+              <div className="flex flex-col items-center text-center relative z-10">
+                <h3 className="text-xl font-semibold text-white font-manrope mb-3">Универсальный дизайн</h3>
+                <p className="text-sm text-gray-400 font-inter leading-relaxed">При проектировании интерфейсов ориентируемся на доступность, понятную навигацию и адаптивность. Конкретные требования доступности фиксируются в задаче и проверяются в рамках QA.</p>
+              </div>
+            </div>
+            <div className="premium-card animate-fade-in">
+              <div className="flex flex-col items-center text-center relative z-10">
+                <h3 className="text-xl font-semibold text-white font-manrope mb-3">Архитектура интеллекта</h3>
+                <p className="text-sm text-gray-400 font-inter leading-relaxed">AI помогает специалистам на этапах анализа, проектирования, разработки и проверки. Автоматизированные агенты и внешние интеграции внедряются поэтапно; сгенерированный результат не считается принятым без человеческой проверки.</p>
+              </div>
+            </div>
+            <div className="premium-card animate-fade-in">
+              <div className="flex flex-col items-center text-center relative z-10">
+                <h3 className="text-xl font-semibold text-white font-manrope mb-3">Со-создание</h3>
+                <p className="text-sm text-gray-400 font-inter leading-relaxed">Права на исходный код, дизайн, данные и результаты работ определяются договором для каждого проекта. Мы заранее согласуем, что передаётся заказчику и какие сторонние компоненты имеют отдельные лицензии.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Продуктовые направления и концепции */}
+      <section className="border-t border-[#7E2FE0]/30 px-6 py-24">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-16 text-center">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/[0.05] border border-violet-500/30 px-4 py-2 font-manrope font-medium text-white text-sm">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#40E0D0]" />
+              Концепции
+            </div>
+            <h2 className="mb-4 text-4xl font-bold md:text-5xl text-white font-manrope">
+              Продуктовые{" "}
+              <span className="shimmer-text">продукты</span>
+            </h2>
+            <p className="mx-auto max-w-2xl text-gray-400 font-inter">
+              Ниже представлены продуктовые направления и концепции. Они не являются заявлением о публичном коммерческом релизе или доступности работающих систем.
+            </p>
+          </div>
+
+          <div className="grid gap-8 md:grid-cols-3">
+            {releasedProjects.map((project) => (
+              <Link key={project.id} href={project.link} className="group">
+                <div className="premium-card transition-all duration-300 hover:scale-[1.02] h-full flex flex-col">
+                  <div className="flex items-center justify-between mb-4">
+                    <span className="text-xs px-3 py-1 rounded-full bg-white/[0.05] border border-violet-500/30 font-manrope font-medium text-[#40E0D0]">{project.status}</span>
+                  </div>
+                  <div className="mb-2 text-xs font-semibold text-[#40E0D0] tracking-wider uppercase font-manrope">{project.category}</div>
+                  <h3 className="text-2xl font-bold text-white font-manrope mb-1">{project.title}</h3>
+                  <p className="text-sm text-[#D4AF37] font-inter mb-4">{project.subtitle}</p>
+                  <p className="text-sm text-gray-400 font-inter leading-relaxed flex-1">{project.description}</p>
+                  <div className="mt-6 flex items-center gap-2 text-sm text-[#D4AF37] group-hover:text-[#7E2FE0] transition-colors font-manrope">
+                    <span>Подробнее</span>
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                    </svg>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Исследовательские направления */}
+      <section className="border-t border-[#7E2FE0]/30 px-6 py-24">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-16 text-center">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/[0.05] border border-violet-500/30 px-4 py-2 font-manrope font-medium text-white text-sm">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-[#D4AF37]" />
+              Исследование и концепции
+            </div>
+            <h2 className="mb-4 text-4xl font-bold md:text-5xl text-white font-manrope">
+              Проекты в{" "}
+              <span className="shimmer-text">разработке</span>
+            </h2>
+            <p className="mx-auto max-w-2xl text-gray-400 font-inter">
+              Исследовательские направления. Текущая степень реализации каждого проекта должна подтверждаться отдельной демонстрацией или отчётом.
+            </p>
+          </div>
+
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {devProjects.map((project) => (
+              <Link key={project.id} href={project.link} className="group">
+                <div className="premium-card transition-all duration-300 hover:scale-[1.02] h-full flex flex-col">
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-xs px-3 py-1 rounded-full bg-white/[0.05] border border-violet-500/30 font-manrope font-medium text-[#D4AF37]">{project.status}</span>
+                  </div>
+                  <h3 className="text-lg font-bold text-white font-manrope mb-1">{project.title}</h3>
+                  <p className="text-xs text-[#D4AF37]/80 font-inter mb-3">{project.subtitle}</p>
+                  <p className="text-sm text-gray-400 font-inter leading-relaxed flex-1 mb-4">{project.description}</p>
+                  <div className="mt-3 flex items-center gap-2 text-xs text-[#D4AF37] group-hover:text-[#7E2FE0] transition-colors font-manrope">
+                    <span>Подробнее</span>
+                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+                    </svg>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Экосистема */}
+      <section id="ecosystem" className="border-t border-[#7E2FE0]/30 px-6 py-24">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-16 text-center">
+            <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/[0.05] border border-violet-500/30 px-4 py-2 font-manrope font-medium text-white text-sm">
+              Экосистема
+            </div>
+            <h2 className="mb-4 text-4xl font-bold md:text-5xl text-white font-manrope">
+              Как мы создаём <span className="shimmer-text">решения</span>
+            </h2>
+            <p className="mx-auto max-w-2xl text-gray-400 font-inter">
+              Процесс сочетает работу специалистов и AI-инструментов. Состав команды и уровень автоматизации зависят от задачи; выпуск выполняется только после проверки.
+            </p>
+          </div>
+          <div className="grid gap-6 md:grid-cols-3">
+            {[
+              { step: "01", title: "Диагностика задачи", desc: "Собираем бизнес-контекст, пользователей, ограничения и критерии результата; сроки диагностики зависят от сложности задачи." },
+              { step: "02", title: "Производство", desc: "Специалисты проектируют и реализуют решение, используя AI для ускорения отдельных этапов и сохраняя review изменений." },
+              { step: "03", title: "Запуск и сопровождение", desc: "Готовим контролируемый выпуск и план сопровождения. Автоматический деплой и мониторинг подключаются только при наличии подтверждённых интеграций." },
+            ].map((item) => (
+              <div key={item.step} className="premium-card transition-all hover:bg-white/[0.06] animate-fade-in">
+                <div className="mb-4 text-4xl font-bold shimmer-text font-manrope">{item.step}</div>
+                <h3 className="mb-3 text-xl font-semibold text-white font-manrope">{item.title}</h3>
+                <p className="text-sm leading-relaxed text-gray-400 font-inter">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* CTA-секция */}
+      <section className="border-t border-[#7E2FE0]/30 px-6 py-24">
+        <div className="mx-auto max-w-3xl text-center">
+          <h2 className="mb-6 text-4xl font-bold md:text-5xl text-white font-manrope">
+            Будущее технологий с <span className="shimmer-text">StartTechPro</span>
+          </h2>
+          <p className="mb-10 text-lg text-gray-400 font-inter">
+            Присоединяйтесь к нашей миссии: создавайте этичные и инновационные решения для бизнеса и общества. Вдохновляйтесь, пишите нам и творите прогресс.
+          </p>
+          <div className="flex items-center justify-center gap-4 flex-wrap">
+            <Link href="/contacts" className="bg-gradient-to-r from-violet-600 to-cyan-600 inline-flex items-center gap-2 rounded-full px-8 py-3 text-base font-medium text-white font-manrope transition-all hover:opacity-90">
+              Связаться с нами
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+              </svg>
+            </Link>
+            <Link href="/partners" className="bg-gradient-to-r from-violet-600 to-cyan-600 inline-flex items-center gap-2 rounded-full px-8 py-3 text-base font-medium text-white font-manrope transition-all hover:opacity-90">
+              Стать партнёром
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" />
+              </svg>
+            </Link>
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+}
