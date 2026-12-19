@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.1  
-**Status:** DESIGN PROPOSAL — architecture decisions submitted for review; no schema or implementation authorized  
+**Status:** ARCHITECTURE BASELINE ACCEPTED — physical schema and implementation remain separately gated  
 **Branch:** `connector/architecture-foundation`  
 **Baseline:** WP-17.2A repository-source audit at `25d597254b66a6924d84ce3bdc7657c2fe85fab6`  
 **Depends on:** accepted WP-16.2; WP-17.2 design; verified target-database catalog before physical schema work  
