@@ -5,10 +5,22 @@ export type TaskStatus = typeof TASK_STATES[number];
 export const TERMINAL_TASK_STATES: readonly TaskStatus[] = ["succeeded","partially_succeeded","failed","cancelled","expired"];
 export interface TaskScope { readonly id: TaskId; readonly principalId: PrincipalId; readonly accountId: AccountId; readonly workspaceId?: WorkspaceId; readonly projectId?: ProjectId; readonly createdAt: Timestamp; readonly requestDigest: string; readonly requestReference?: string; }
 export interface Task extends TaskScope { readonly status: TaskStatus; readonly revision: Revision; readonly activePlanId?: PlanId; readonly activePlanVersion?: PlanVersion; readonly lastEventSequence: number; readonly updatedAt: Timestamp; readonly terminalAt?: Timestamp; readonly terminalReason?: string; }
+function assertDataRecord(value:unknown,allowed:ReadonlySet<string>,required:readonly string[],message:string):asserts value is Record<string,unknown> {
+  if(!value||typeof value!=="object"||Array.isArray(value)) throw new DomainError("INVALID_VALUE",message);
+  const prototype=Object.getPrototypeOf(value);
+  if(prototype!==Object.prototype&&prototype!==null) throw new DomainError("INVALID_VALUE",message);
+  const keys=Reflect.ownKeys(value);
+  if(keys.some(key=>typeof key!=="string"||!allowed.has(key))) throw new DomainError("INVALID_VALUE",message);
+  for(const key of required) if(!Object.prototype.hasOwnProperty.call(value,key)) throw new DomainError("INVALID_VALUE",message);
+  for(const key of keys as string[]) {
+    const descriptor=Object.getOwnPropertyDescriptor(value,key);
+    if(!descriptor||!descriptor.enumerable||!("value" in descriptor)) throw new DomainError("INVALID_VALUE",message);
+  }
+}
 function validateIdentifier(value:string,name:string):void { try { identifier(value,name); } catch { throw new DomainError("INVALID_VALUE", "Invalid " + name); } }
 export function createTask(scope: TaskScope): Task {
   const allowed = new Set(["id","principalId","accountId","workspaceId","projectId","createdAt","requestDigest","requestReference"]);
-  if (Reflect.ownKeys(scope).some(key => typeof key !== "string" || !allowed.has(key))) throw new DomainError("INVALID_VALUE","Task creation accepts scope fields only");
+  assertDataRecord(scope,allowed,["id","principalId","accountId","createdAt","requestDigest"],"Task creation accepts only plain data scope fields");
   validateIdentifier(scope.id,"TaskId"); validateIdentifier(scope.principalId,"PrincipalId"); validateIdentifier(scope.accountId,"AccountId");
   if(scope.workspaceId!==undefined) validateIdentifier(scope.workspaceId,"WorkspaceId");
   if(scope.projectId!==undefined) validateIdentifier(scope.projectId,"ProjectId");
@@ -26,8 +38,7 @@ export function createTask(scope: TaskScope): Task {
 }
 export function validateTaskAggregate(task: Task): Task {
   const allowed = new Set(["id","principalId","accountId","workspaceId","projectId","createdAt","requestDigest","requestReference","status","revision","activePlanId","activePlanVersion","lastEventSequence","updatedAt","terminalAt","terminalReason"]);
-  if (!task || typeof task !== "object" || Reflect.ownKeys(task).some(key => typeof key !== "string" || !allowed.has(key)))
-    throw new DomainError("INVALID_VALUE","Invalid Task aggregate envelope");
+  assertDataRecord(task,allowed,["id","principalId","accountId","createdAt","requestDigest","status","revision","lastEventSequence","updatedAt"],"Invalid Task aggregate envelope");
   validateIdentifier(task.id,"TaskId"); validateIdentifier(task.principalId,"PrincipalId"); validateIdentifier(task.accountId,"AccountId");
   if(task.workspaceId!==undefined) validateIdentifier(task.workspaceId,"WorkspaceId");
   if(task.projectId!==undefined) validateIdentifier(task.projectId,"ProjectId");
