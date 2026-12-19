@@ -10,7 +10,25 @@ const transitions: Record<TaskStatus, readonly TaskStatus[]> = {
  cancelling:["cancelled","failed","partially_succeeded"], succeeded:[], partially_succeeded:[], failed:[], cancelled:[], expired:[]
 };
 export interface TaskTransition { readonly to: TaskStatus; readonly expectedRevision: number; readonly at: Timestamp; readonly reason: string; readonly reconciliationVerified?: boolean; readonly approvalVerified?: boolean; }
+const TASK_TRANSITION_FIELDS=new Set(["to","expectedRevision","at","reason","reconciliationVerified","approvalVerified"]);
+function assertTaskTransitionRecord(value:unknown):asserts value is TaskTransition {
+  const message="Invalid Task transition command record";
+  if(value===null||typeof value!=="object"||Array.isArray(value)) throw new DomainError("INVALID_VALUE",message);
+  const prototype=Object.getPrototypeOf(value);
+  if(prototype!==Object.prototype&&prototype!==null) throw new DomainError("INVALID_VALUE",message);
+  const keys=Reflect.ownKeys(value);
+  for(const key of keys) {
+    if(typeof key!=="string"||!TASK_TRANSITION_FIELDS.has(key)) throw new DomainError("INVALID_VALUE",message);
+    const descriptor=Object.getOwnPropertyDescriptor(value,key);
+    if(!descriptor||!("value" in descriptor)||!descriptor.enumerable) throw new DomainError("INVALID_VALUE",message);
+  }
+  for(const key of ["to","expectedRevision","at","reason"]) if(!Object.prototype.hasOwnProperty.call(value,key)) throw new DomainError("INVALID_VALUE",message);
+  const record=value as Record<string,unknown>;
+  if((record.reconciliationVerified!==undefined&&typeof record.reconciliationVerified!=="boolean")||
+     (record.approvalVerified!==undefined&&typeof record.approvalVerified!=="boolean")) throw new DomainError("INVALID_VALUE",message);
+}
 export function transitionTask(task: Task, command: TaskTransition): Task {
+  assertTaskTransitionRecord(command);
   validateTaskAggregate(task);
   if (!Number.isSafeInteger(command.expectedRevision)||command.expectedRevision<0||task.revision !== command.expectedRevision) throw new DomainError("STALE_REVISION","Task revision does not match");
   if (TERMINAL_TASK_STATES.includes(task.status)) throw new DomainError("TERMINAL_MUTATION","Terminal Task cannot change");
