@@ -108,8 +108,12 @@ export interface MeteredUsagePayload {
 }
 
 export function assertCanonicalTimestamp(value: string): void {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) ||
-      new Date(value).toISOString() !== value) {
+  try {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value) ||
+        new Date(value).toISOString() !== value) {
+      throw new Error("not canonical");
+    }
+  } catch {
     throw new FinancialEngineError("INVALID_REQUEST", "Timestamp must be canonical UTC ISO-8601 with millisecond precision");
   }
 }
