@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.6  
-**Status:** LIFECYCLE DESIGN PROPOSAL — no physical implementation authorized  
+**Status:** ACCEPTED LIFECYCLE ARCHITECTURE BASELINE — no physical implementation authorized  
 **Branch:** `connector/architecture-foundation`  
 **Decision baseline:** WP-17.2A.1 and accepted WP-17.2A.5 D-01—D-08  
 **Scope:** define lifecycle vocabulary, invariants, transitions and security effects for shared Account / Workspace / Membership domains  
