@@ -1,8 +1,8 @@
-# WP-17.2A.7 — Normative Capability and Resource Authorization Model
+# WP-17.2A.7 — Consolidated Capability and Resource Authorization Model
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-17.2A.7  
-**Status:** ARCHITECTURE BASELINE — CONSOLIDATES ACCEPTED D-01—D-08; PHYSICAL ENFORCEMENT NOT AUTHORIZED  
+**Status:** CONSOLIDATED DESIGN PROPOSAL — D-01—D-08 ACCEPTED; DETAILED ROLE MAPPINGS AWAIT ACCEPTANCE  
 **Branch:** `connector/architecture-foundation`  
 **Supersedes for current design decisions:** WP-17.2A.4 proposal (retained as historical design input)  
 **Depends on:** WP-17.2A.1, WP-17.2A.3 acceptance addendum, WP-17.2A.5 accepted decision register, WP-17.2A.6 lifecycle model  
@@ -10,7 +10,7 @@
 
 ## 1. Purpose and authority
 
-This document consolidates the accepted Account / Workspace governance decisions and defines the normative design baseline for role-to-capability resolution and resource authorization.
+This document consolidates the accepted Account / Workspace governance decisions and proposes a unified role-to-capability and resource-authorization baseline for architectural review. D-01—D-08 are accepted and binding. The detailed role mappings and capability allocations in this work package are a proposal until explicitly accepted; they must not be treated as production permissions.
 
 The eight D-01—D-08 decisions were explicitly accepted. This document does not reopen them. It translates them into capability families, role mappings, resource boundaries, and authorization rules that later physical schema and application designs must preserve.
 
@@ -318,8 +318,8 @@ All work remains confined to `connector/architecture-foundation`.
 - Foundational Account / Workspace decisions WP-17.2A.1: **ACCEPTED**.
 - D-01—D-08 WP-17.2A.5: **ACCEPTED**.
 - Lifecycle design WP-17.2A.6: **DESIGN BASELINE; physical implementation pending catalog and separate acceptance**.
-- This WP-17.2A.7 capability/resource model: **NORMATIVE ARCHITECTURE BASELINE FOR SUBSEQUENT DESIGN**.
-- WP-17.2A.4: **HISTORICAL PROPOSAL; use this WP-17.2A.7 document as the current consolidated capability baseline**.
+- This WP-17.2A.7 capability/resource model: **CONSOLIDATED DESIGN PROPOSAL — READY FOR ARCHITECTURAL REVIEW AND ACCEPTANCE**.
+- WP-17.2A.4: **HISTORICAL INPUT; this WP-17.2A.7 document is the current consolidated proposal and supersedes it for review**.
 - Physical schema / SQL: **BLOCKED pending authorized deployed-catalog snapshot and reconciliation**.
 - Durable Task Runtime persistence: **BLOCKED until shared ownership foundation is physically established and separately accepted**.
 - No application or production permissions are activated by this document.
