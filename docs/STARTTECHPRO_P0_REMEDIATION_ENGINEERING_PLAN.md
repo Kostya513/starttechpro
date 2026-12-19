@@ -1354,3 +1354,15 @@ The database policy parameter envelope is `{ calculatorId, roundingMode, values 
 **WP-16.1 audit:** completed; see `docs/CONNECTOR_WP16_1_CURRENT_STATE_AND_INTEGRATION_AUDIT.md` (audited HEAD `ad8b7acc5f350b0db4a404717cb305ed48ea38c1`). The audit confirms that CONNECTOR is architecturally positioned inside StartTechPro but no durable Core/Task Runtime, Model Router, governed Agent Registry, Policy/Tool Gateway, Local Agent or Computer Use runtime has been implemented. Existing `packages/orchestrator` is a mixed legacy/demo package and must not be promoted wholesale.
 
 **Next:** WP-16.2 — consolidate and technically approve canonical runtime contracts, shared domain ownership, state machines, policy/approval boundaries, device/command contracts, migration strategy, test gates and first hybrid vertical slice. WP-16.2 is design/plan only; no runtime code or migration before its technical plan is reviewed and approved.
+
+
+## 29. WP-16.2 — CONNECTOR Core & Runtime contract consolidation (PROPOSED)
+
+**Technical plan:** `docs/CONNECTOR_WP16_2_CORE_RUNTIME_CONTRACT_CONSOLIDATION_AND_TECHNICAL_PLAN.md`  
+**Basis:** WP-16.1 read-only audit at `c91fcf1dd35473213ed115343800e483087f7765`.
+
+The plan reconciles the conflicting canonical-model and P0 ERD table names, shared Identity/Account/Workspace ownership, Task state vocabulary, policy/approval names, artifact/device ownership, application ports, event/idempotency/lease semantics and the first hybrid vertical slice. It proposes the internal package boundary `packages/ecosystem-runtime`, with a later `packages/local-agent-runtime` after a desktop OS spike.
+
+**Status:** design proposal only; awaiting explicit technical approval. No runtime code, migration, route, provider, device or external infrastructure is authorized by WP-16.2 itself.
+
+**Approval scope:** canonical ownership/naming, task/step/attempt/device-command state machines, shared policy/approval boundary, application ports, first hybrid vertical slice and phased implementation gates. Any physical schema, migration, external provider, OS or infrastructure activation requires its own review and approval.
