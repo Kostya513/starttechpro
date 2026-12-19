@@ -44,6 +44,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Verify Ecosystem Runtime architecture boundary
+        run: node .github/scripts/verify-ecosystem-runtime-boundary.mjs
+
       - name: Financial engine type validation
         run: npm run --workspace @starttechpro/financial-engine typecheck
 
