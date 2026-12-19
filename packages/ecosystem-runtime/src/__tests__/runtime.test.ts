@@ -40,6 +40,9 @@ describe("Ecosystem Runtime pure domain",()=>{
   const activePlan=activateExecutionPlan(plan(),undefined,ts);
   const bound=activateTaskPlan(planning,activePlan,planning.revision,ts);
   expect(bound.activePlanId).toBe(activePlan.id);expect(bound.activePlanVersion).toBe(1);expect(bound.revision).toBe(2);
+  expect(()=>activateTaskPlan(planning,{...activePlan,version:0} as any,planning.revision,ts)).toThrow(DomainError);
+  expect(()=>activateTaskPlan(planning,{...activePlan,createdAt:timestamp("2026-12-19T10:00:01Z")} as any,planning.revision,ts)).toThrow(DomainError);
+  expect(()=>activateTaskPlan(planning,{...activePlan,id:"invalid plan id"} as any,planning.revision,ts)).toThrow(DomainError);
   const withIntent=activateTaskPlanWithEventIntent(planning,activePlan,{actorType:"system",actorReference:"runtime",occurredAt:ts,correlationId:id("c-1","CorrelationId")});
   expect(withIntent.eventIntent.type).toBe("task.plan_activated");
   const runnablePlan={...activePlan,steps:[transitionStep(transitionStep(activePlan.steps[0],"ready",[]),"queued",[])]};
