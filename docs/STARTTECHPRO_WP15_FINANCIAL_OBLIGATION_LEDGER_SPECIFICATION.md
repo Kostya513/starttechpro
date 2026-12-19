@@ -653,3 +653,18 @@ Existing AI Usage and White Label functions remain untrusted for FOL input. Exis
 No policy approval, commercial tariff, AI Usage/White Label/YooKassa adapter, settlement, wallet operation, worker, live migration or production activation is included. The complete technical sequence and acceptance tests are in the audit document.
 
 **Next:** obtain approval for WP-15D.2 implementation plan before changing code or database schema.
+
+
+## 18. WP-15D.2 — trusted integration foundation (implemented and accepted)
+
+**Acceptance:** `docs/STARTTECHPRO_WP15D2_IMPLEMENTATION_AND_CI_ACCEPTANCE.md`  
+**Accepted code HEAD:** `586d3e65f6716b1d036718aa73a7017ebb0b8053`  
+**CI:** [Run #50480112044 — successful](https://github.com/Kostya513/starttechpro/actions/runs/50480112044).
+
+Implemented `packages/financial-ledger` with a static allowlist registry keyed by exact source domain, event type and schema version; adapter-owned obligation type/direction/verification metadata; strict approved-policy row mapping and digest verification; source-event persistence/read-back; separate database ledger and engine evidence digests; explicit sourceEventId calculation-line mapping; and a single engine-result-only obligation writer to the existing FOL RPC. The Portal Supabase repository adapter is server-only and uses the existing service-role client and narrow RPCs.
+
+The database policy parameter projection is defined as `{ calculatorId, roundingMode, values }`; the mapper rejects unknown envelope fields, non-approved policies, invalid effective timestamps and digest mismatch. The source-event read-back is compared with the digest recomputed from the trusted adapter draft and persisted ID, so altered evidence fails before obligation creation.
+
+CI passed package tests/type validation, repository-wide TypeScript, unit tests, lint, production build and disposable PostgreSQL migrations 001–023 with all existing security, financial, concurrency and project-version suites.
+
+**Boundary:** no production source adapter, approved tariff, policy authoring workflow, legacy billing migration, settlement, wallet/payment operation, worker, public API or live deployment was activated. WP-15D.2 is an accepted integration foundation only; commercial and production billing gates remain open.

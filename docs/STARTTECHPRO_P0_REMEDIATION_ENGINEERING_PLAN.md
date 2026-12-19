@@ -1330,11 +1330,11 @@ A pre-existing time-dependent fixture in the FOL concurrency script was made det
 **Next:** WP-15D — trusted policy repository reader, authenticated source-adapter boundary and engine-result-only writer to WP-15B `create_financial_obligation`. AI Usage and White Label remain separate gated work packages.
 
 
-### WP-15D.1 — trusted FOL integration audit (COMPLETE; implementation awaits approval)
+### WP-15D.1 — trusted FOL integration audit (COMPLETE)
 
 **Audit record:** `docs/STARTTECHPRO_WP15D1_TRUSTED_FOL_INTEGRATION_AUDIT.md`  
 **Audited HEAD:** `63e2e2e9fad68d795a569cb5501b2d3b223f9c2a`  
-**Status:** read-only audit complete; WP-15D.2 technical plan proposed.
+**Status:** read-only audit complete; WP-15D.2 subsequently approved, implemented and accepted.
 
 Key findings:
 - WP-15C has no runtime consumer or obligation writer.
@@ -1345,8 +1345,10 @@ Key findings:
 - WP-15C calculation lines need an explicit sourceEventId field; parsing it from lineKey is prohibited.
 - Existing AI Usage and White Label billing inputs are caller-supplied and not trusted evidence. Existing YooKassa/subscription/partner commission settlement must not be duplicated in FOL without a separate accounting migration plan.
 
-**Proposed WP-15D.2:** shared `packages/financial-ledger` orchestration ports, server-only Supabase adapter, strict approved-policy reader, trusted source-adapter interface, source-event persistence/read-back and one calculate-and-create operation that forwards only engine-derived values to WP-15B. Add golden digest, mapping, adversarial, idempotency and disposable PostgreSQL integration tests.
+**WP-15D.2 implementation and acceptance:** see `docs/STARTTECHPRO_WP15D2_IMPLEMENTATION_AND_CI_ACCEPTANCE.md`. The shared `packages/financial-ledger` package, static trusted-adapter registry, server-only Supabase adapter, strict approved-policy mapper, dual-digest verification, persisted source-event read-back and engine-result-only obligation writer are implemented and accepted on HEAD `586d3e65f6716b1d036718aa73a7017ebb0b8053`; CI [#50480112044](https://github.com/Kostya513/starttechpro/actions/runs/50480112044) passed.
 
-**Exclusions:** no commercial policy approval or tariff seeding, no AI Usage/White Label/YooKassa production adapter, no legacy billing redirection, no settlement or money movement, no worker/cron, no production deployment. Any required SQL change must be proposed as a separate additive migration before implementation.
+The database policy parameter envelope is `{ calculatorId, roundingMode, values }`. Every calculation line now has explicit `sourceEventId`. The source event's database digest and engine digest remain distinct; read-back evidence is checked against the trusted adapter draft before the obligation RPC.
 
-**Next:** obtain explicit approval for WP-15D.2 implementation before changing application code or database schema.
+**Scope limits remain:** no production source adapter, approved commercial policy, tariff seed, policy approval workflow, AI Usage/White Label/YooKassa billing integration, legacy billing redirection, settlement, wallet/payment operation, worker/cron, public API or production deployment. No migration was needed or added; no live Supabase or production data was changed.
+
+**Next:** WP-16.1 — read-only CONNECTOR Core & Runtime implementation audit and integration gap analysis. Reconcile current code with the approved CONNECTOR architecture, identify reusable components and missing runtime contracts, and define a sequenced implementation plan before building the runtime.
