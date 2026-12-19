@@ -156,7 +156,7 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
     requestSchemaVersion: "1",
     calculationEngineVersion: "1.0.0",
     sourceDomain: adapter.sourceDomain,
-    obligationType: context.obligationType,
+    obligationType: adapter.obligationType,
     businessOccurredAt: sourceEvent.occurredAt,
     currency: "RUB",
     principalId: context.principalId,
@@ -200,7 +200,7 @@ export async function calculateAndCreateFinancialObligation<TCommand>(input: {
     principalId: context.principalId,
     projectId: context.projectId,
     direction: adapter.direction,
-    obligationType: context.obligationType,
+    obligationType: adapter.obligationType,
     currency: calculated.currency,
   });
   const created = await repository.createObligation({
