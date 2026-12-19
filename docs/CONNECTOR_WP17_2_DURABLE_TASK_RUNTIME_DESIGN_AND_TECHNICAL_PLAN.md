@@ -408,7 +408,7 @@ Whether runtime persistence should use SECURITY INVOKER functions under a truste
 
 All migrations are additive. Historical migrations are never edited.
 
-Proposed sequence after approval:
+Proposed gated implementation sequence:
 1. Re-run complete schema/catalog and security inventory; confirm current branch head and migration baseline.
 2. Resolve the shared Account/Workspace prerequisite as a separate reviewed package if absent.
 3. Finalize runtime ERD, constraints, indexes, composite FKs, grants and RLS.
