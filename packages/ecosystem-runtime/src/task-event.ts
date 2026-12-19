@@ -26,7 +26,7 @@ function validateTaskEventPayload(type:string,schemaVersion:number,payload:JsonV
   identifier(eventPayloadString(p.accountId,"account reference"),"AccountId");
   for(const key of ["workspaceId","projectId"] as const) if(p[key]!==null) identifier(eventPayloadString(p[key],key+" reference"),key==="workspaceId"?"WorkspaceId":"ProjectId");
   if(typeof p.requestDigest!=="string"||!/^[a-f0-9]{32,128}$/i.test(p.requestDigest)) throw new DomainError("INVALID_VALUE","Invalid Task creation event digest");
-  if(p.requestReference!==null&&(typeof p.requestReference!=="string"||!p.requestReference.trim()||p.requestReference.length>256||/[\\u0000-\\u001f]/.test(p.requestReference))) throw new DomainError("INVALID_VALUE","Invalid Task creation event request reference");
+  if(p.requestReference!==null&&(typeof p.requestReference!=="string"||!p.requestReference.trim()||p.requestReference.length>256||/[\u0000-\u001f]/.test(p.requestReference))) throw new DomainError("INVALID_VALUE","Invalid Task creation event request reference");
   if(p.status!=="requested"||aggregateRevision!==0) throw new DomainError("INVALID_VALUE","Task creation event must describe the initial aggregate state");
   return;
  }
@@ -36,7 +36,7 @@ function validateTaskEventPayload(type:string,schemaVersion:number,payload:JsonV
   if(!TASK_STATES.includes(from as typeof TASK_STATES[number])||!TASK_STATES.includes(to as typeof TASK_STATES[number])||from===to||!allowedTaskTransitions(from as typeof TASK_STATES[number]).includes(to as typeof TASK_STATES[number])) throw new DomainError("INVALID_VALUE","Task status event describes an invalid transition");
   if(!Number.isSafeInteger(p.revision)||Number(p.revision)<1||p.revision!==aggregateRevision) throw new DomainError("INVALID_VALUE","Task status event revision must match its aggregate revision");
   const reason=eventPayloadString(p.reason,"transition reason");
-  if(reason.length>512||/[\\u0000-\\u001f]/.test(reason)) throw new DomainError("INVALID_VALUE","Invalid Task transition reason");
+  if(reason.length>512||/[\u0000-\u001f]/.test(reason)) throw new DomainError("INVALID_VALUE","Invalid Task transition reason");
   return;
  }
  if(type==="task.plan_activated") {
