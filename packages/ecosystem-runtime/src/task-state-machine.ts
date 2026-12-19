@@ -1,6 +1,6 @@
 import { DomainError } from "./errors.js";
 import { TERMINAL_TASK_STATES, TASK_STATES, type Task, type TaskStatus, assertTaskScopeUnchanged } from "./task.js";
-import { timestamp, type PlanVersion, type Revision, type Timestamp } from "./primitives.js";
+import { identifier, timestamp, type PlanVersion, type Revision, type Timestamp } from "./primitives.js";
 import type { ExecutionPlan } from "./execution-plan.js";
 const transitions: Record<TaskStatus, readonly TaskStatus[]> = {
  requested:["planning","cancelled","expired","failed"], planning:["awaiting_approval","queued","waiting","failed","cancelled","expired"],
@@ -37,9 +37,19 @@ export function activateTaskPlan(task:Task, plan:ExecutionPlan, expectedRevision
     throw new DomainError("STALE_REVISION","Task revision does not match for Plan activation");
   if(task.status!=="planning"&&task.status!=="awaiting_approval")
     throw new DomainError("INVALID_TRANSITION","A Plan can only be bound while Task is planning or awaiting approval");
-  if(plan.taskId!==task.id||!plan.activatedAt||plan.activatedAt!==at)
-    throw new DomainError("INVALID_PLAN","Activated Plan must belong to this Task and match the activation timestamp");
-  try { timestamp(at); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Task Plan activation timestamp"); }
+  const activatedAt=plan.activatedAt;
+  try {
+    identifier(plan.id,"PlanId");
+    identifier(plan.taskId,"TaskId");
+    timestamp(plan.createdAt);
+    timestamp(activatedAt ?? "");
+    timestamp(at);
+  } catch {
+    throw new DomainError("INVALID_PLAN","Task Plan identity, creation time, and activation time must be valid");
+  }
+  if(!Number.isSafeInteger(plan.version)||plan.version<1||plan.taskId!==task.id||!activatedAt||activatedAt!==at)
+    throw new DomainError("INVALID_PLAN","Activated Plan must have a valid version, belong to this Task, and match the activation timestamp");
+  if(at<plan.createdAt) throw new DomainError("INVALID_TIMESTAMP","Plan activation cannot precede Plan creation");
   if(at<task.updatedAt) throw new DomainError("INVALID_TIMESTAMP","Plan activation cannot precede Task update time");
   const hasPlanId=task.activePlanId!==undefined;
   const hasPlanVersion=task.activePlanVersion!==undefined;
