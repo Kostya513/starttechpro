@@ -182,3 +182,15 @@ This acceptance authorizes the next design/reconciliation work only. It does **n
 - WP-17.2A.8 readiness and live catalog gate: **DOCUMENTED; live catalog evidence NOT YET PROVIDED OR VERIFIED**.
 - Physical schema / SQL / backfill: **BLOCKED** pending authorized read-only live catalog acquisition and reconciliation.
 - WP-17.2B durable persistence implementation: **BLOCKED** pending physical shared ownership foundation and separate implementation approval.
+
+## 13. Supersession and final acceptance reconciliation — 2026-12-19
+
+This addendum supersedes any earlier status wording in Sections 10 and 12 that described WP-17.2A.6 lifecycle decisions or WP-17.2A.7 authorization decisions as future work, proposals awaiting review, or not yet accepted.
+
+- WP-17.2A.6 lifecycle model: **ACCEPTED AS ARCHITECTURE BASELINE**.
+- WP-17.2A.7 capability and resource authorization model: **ACCEPTED AS NORMATIVE DESIGN BASELINE**.
+- WP-17.2A.4 remains historical input; WP-17.2A.7 is the consolidated normative authorization baseline.
+- WP-17.2A.8 repository readiness work is documented; authorized deployed-catalog evidence and reconciliation remain outstanding.
+- Physical schema, SQL/DDL, migration/backfill and WP-17.2B persistence remain blocked pending catalog reconciliation and their respective separate approvals.
+
+This status reconciliation changes documentation only and grants no implementation, database, deployment, provider, Finance or ecosystem-v1 permissions.
