@@ -1,17 +1,26 @@
 import { DomainError } from "./errors.js";
-import type { PlanId, PlanVersion, StepId, TaskId, Timestamp } from "./primitives.js";
+import { identifier, timestamp, type PlanId, type PlanVersion, type StepId, type TaskId, type Timestamp } from "./primitives.js";
 export type StepStatus = "pending"|"ready"|"awaiting_approval"|"queued"|"running"|"waiting"|"verifying"|"succeeded"|"failed"|"skipped"|"cancelled";
+const STEP_STATUSES: readonly StepStatus[] = ["pending","ready","awaiting_approval","queued","running","waiting","verifying","succeeded","failed","skipped","cancelled"];
 export interface PlanStep { readonly id: StepId; readonly key: string; readonly required: boolean; readonly dependsOn: readonly StepId[]; readonly postconditions: readonly string[]; readonly status: StepStatus; }
-export interface ExecutionPlan { readonly id: PlanId; readonly taskId: TaskId; readonly version: PlanVersion; readonly createdAt: Timestamp; readonly activatedAt?: Timestamp; readonly steps: readonly PlanStep[]; readonly topologicalOrder: readonly StepId[]; readonly provenanceDigest: string; }
+export interface ExecutionPlan { readonly id: PlanId; readonly taskId: TaskId; readonly version: PlanVersion; readonly schemaVersion:number; readonly createdAt: Timestamp; readonly activatedAt?: Timestamp; readonly steps: readonly PlanStep[]; readonly topologicalOrder: readonly StepId[]; readonly provenanceDigest: string; }
 export function validatePlanGraph(steps: readonly PlanStep[]): readonly StepId[] {
   if (!steps.length) throw new DomainError("INVALID_PLAN","Plan must contain at least one Step");
   const ids = new Set<string>(), keys = new Set<string>();
-  for (const step of steps) { if(ids.has(step.id)||keys.has(step.key)) throw new DomainError("INVALID_PLAN","Duplicate Step identity"); ids.add(step.id); keys.add(step.key); }
+  for (const step of steps) {
+    identifier(step.id,"StepId");
+    if(typeof step.key!=="string"||!/^[a-z][a-z0-9._-]{0,63}$/.test(step.key)||typeof step.required!=="boolean"||!STEP_STATUSES.includes(step.status)||!Array.isArray(step.dependsOn)||!Array.isArray(step.postconditions)) throw new DomainError("INVALID_PLAN","Invalid Step contract");
+    if(ids.has(step.id)||keys.has(step.key)) throw new DomainError("INVALID_PLAN","Duplicate Step identity");
+    ids.add(step.id); keys.add(step.key);
+    const postconditions=new Set<string>();
+    for(const condition of step.postconditions){if(typeof condition!=="string"||!condition.trim()||condition.length>256||postconditions.has(condition))throw new DomainError("INVALID_PLAN","Invalid or duplicate postcondition descriptor");postconditions.add(condition);}
+  }
   const indegree = new Map<string,number>(), outgoing = new Map<string,string[]>();
   for (const s of steps) { indegree.set(s.id,0); outgoing.set(s.id,[]); }
   for (const s of steps) {
     const dependencies = new Set<string>();
     for (const dep of s.dependsOn) {
+      identifier(dep,"StepId");
       if(dep===s.id || !ids.has(dep)) throw new DomainError("INVALID_DEPENDENCY","Missing or self dependency");
       if(dependencies.has(dep)) throw new DomainError("INVALID_DEPENDENCY","Duplicate dependency edge");
       dependencies.add(dep);
@@ -24,13 +33,17 @@ export function validatePlanGraph(steps: readonly PlanStep[]): readonly StepId[]
   return Object.freeze(order as StepId[]);
 }
 export function createExecutionPlan(input: Omit<ExecutionPlan,"topologicalOrder"|"activatedAt">): ExecutionPlan {
+  identifier(input.id,"PlanId"); identifier(input.taskId,"TaskId");
+  try { timestamp(input.createdAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Plan creation timestamp"); }
+  if(!Number.isSafeInteger(input.version)||input.version<1||!Number.isSafeInteger(input.schemaVersion)||input.schemaVersion<1) throw new DomainError("INVALID_PLAN","Plan version and schema version must be positive integers");
   const order=validatePlanGraph(input.steps);
   if(!/^[a-f0-9]{32,128}$/i.test(input.provenanceDigest)) throw new DomainError("INVALID_PLAN","Invalid planning provenance digest");
   return Object.freeze({...input,steps:Object.freeze(input.steps.map(s=>Object.freeze({...s,dependsOn:Object.freeze([...s.dependsOn]),postconditions:Object.freeze([...s.postconditions])}))),topologicalOrder:order});
 }
 export function activateExecutionPlan(plan: ExecutionPlan, previousVersion?: number, at?: Timestamp): ExecutionPlan {
   if(plan.activatedAt) throw new DomainError("INVALID_PLAN","Activated Plan is immutable");
-  if(previousVersion !== undefined && plan.version !== previousVersion+1) throw new DomainError("INVALID_PLAN","Plan version must increase by one");
+  if(previousVersion===undefined ? plan.version!==1 : (!Number.isSafeInteger(previousVersion)||previousVersion<1||plan.version!==previousVersion+1)) throw new DomainError("INVALID_PLAN","Plan version must increase monotonically");
   if(!at) throw new DomainError("INVALID_VALUE","Activation timestamp required");
+  try { timestamp(at); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Plan activation timestamp"); }
   return Object.freeze({...plan,activatedAt:at});
 }
