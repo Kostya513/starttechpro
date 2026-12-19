@@ -98,6 +98,33 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>evaluateTaskOutcome([requiredStep],{postconditionsVerified:{["bad"+String.fromCharCode(1)+"key"]:true}})).toThrow(DomainError);
  });
  it("classifies idempotent replay and rejects key reuse with a different digest",()=>{const base:any={accountId:id("a-1","AccountId"),principalId:id("p-1","PrincipalId"),key:id("key-1","IdempotencyKey"),requestDigest:"a".repeat(64)};expect(classifyIdempotencyRequest(base)).toBe("new");expect(classifyIdempotencyRequest(base,base)).toBe("replay");expect(()=>classifyIdempotencyRequest({...base,requestDigest:"b".repeat(64)},base)).toThrow(DomainError);expect(classifyIdempotencyRequest({...base,principalId:id("p-2","PrincipalId")},base)).toBe("new");});
+ it("rejects malformed candidate and existing idempotency identity envelopes",()=>{
+  const base:any={accountId:id("a-1","AccountId"),principalId:id("p-1","PrincipalId"),key:id("key-1","IdempotencyKey"),requestDigest:"a".repeat(64)};
+  const invalidCandidates:any[]=[
+   {...base,accountId:"bad account"},
+   {...base,principalId:"bad principal"},
+   {...base,key:"bad key"},
+   {...base,requestDigest:"not-a-digest"},
+   {...base,unexpected:true},
+   Object.create({inherited:true,...base}),
+   Object.defineProperty({...base},"key",{get(){throw new Error("getter must not run")},enumerable:true}),
+  ];
+  for(const candidate of invalidCandidates)expect(()=>classifyIdempotencyRequest(candidate)).toThrow(DomainError);
+  const symbolCandidate={...base,[Symbol("extra")]:true};
+  expect(()=>classifyIdempotencyRequest(symbolCandidate as any)).toThrow(DomainError);
+  const invalidExisting:any[]=[
+   {...base,accountId:"bad account"},
+   {...base,principalId:"bad principal"},
+   {...base,key:"bad key"},
+   {...base,requestDigest:"not-a-digest"},
+   {...base,unexpected:true},
+   Object.create({inherited:true,...base}),
+   Object.defineProperty({...base},"requestDigest",{get(){throw new Error("getter must not run")},enumerable:true}),
+  ];
+  for(const existing of invalidExisting)expect(()=>classifyIdempotencyRequest(base,existing)).toThrow(DomainError);
+  expect(classifyIdempotencyRequest({...base,requestDigest:"A".repeat(64)},base)).toBe("replay");
+  expect(classifyIdempotencyRequest({...base,accountId:id("a-2","AccountId")},base)).toBe("new");
+ });
  it("binds Plan versions to Task and rejects attempts against stale Plans",()=>{
   const a:any={id:id("at-1","AttemptId"),taskId:id("task-1","TaskId"),planId:id("plan-1","PlanId"),planVersion:1,stepId:id("step-1","StepId"),ordinal:1,status:"created",createdAt:ts,updatedAt:ts};
   const planning=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
