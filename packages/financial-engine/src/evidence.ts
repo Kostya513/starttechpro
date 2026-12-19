@@ -1,6 +1,6 @@
 import { assertCanonicalTimestamp, FinancialEngineError, NormalizedSourceEvent } from "./contracts.js";
 import { sha256Canonical } from "./canonical-json.js";
-import { parseQuantity } from "./decimal.js";
+import { parseQuantity, parseUnsignedInteger } from "./decimal.js";
 
 export interface EvidenceSchema<T extends Record<string, unknown> = Record<string, unknown>> {
   sourceDomain: string;
@@ -25,7 +25,25 @@ const usageV1: EvidenceSchema = {
   },
 };
 
-export const EVIDENCE_SCHEMAS: readonly EvidenceSchema[] = Object.freeze([usageV1]);
+const monetaryBasisV1: EvidenceSchema = {
+  sourceDomain: "platform",
+  eventType: "monetary_basis",
+  schemaVersion: "1",
+  validatePayload(payload) {
+    const allowed = ["basisMinor", "basisCode"];
+    if (Object.keys(payload).some((key) => !allowed.includes(key)) ||
+        typeof payload.basisMinor !== "string" || typeof payload.basisCode !== "string" ||
+        !/^[a-z][a-z0-9_.-]{1,63}$/.test(payload.basisCode)) {
+      throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Monetary basis payload does not match the allowlisted schema");
+    }
+    if (parseUnsignedInteger(payload.basisMinor, "basisMinor") <= 0n) {
+      throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Monetary basis must be positive");
+    }
+    return payload;
+  },
+};
+
+export const EVIDENCE_SCHEMAS: readonly EvidenceSchema[] = Object.freeze([usageV1, monetaryBasisV1]);
 
 export function evidenceDigest(event: Omit<NormalizedSourceEvent, "evidenceDigest">): string {
   return sha256Canonical({
