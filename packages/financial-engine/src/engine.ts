@@ -4,7 +4,6 @@ import {
 } from "./contracts.js";
 import { calculatePolicyLine } from "./calculators.js";
 import { canonicalJson, sha256Canonical } from "./canonical-json.js";
-import { formatQuantity } from "./decimal.js";
 import { validateSourceEvent } from "./evidence.js";
 import { resolvePolicy } from "./policy.js";
 
@@ -26,19 +25,31 @@ export function calculateFinancialObligation(request: CalculationRequest): Calcu
       policy.calculatorId !== "fixed_amount.v1") {
     throw new FinancialEngineError("CALCULATOR_UNSUPPORTED", "Calculator is not in the closed v1 registry");
   }
+  if (policy.calculatorId === "unit_rate.v1" && request.sourceEvents.some((event) => event.eventType !== "metered_usage")) {
+    throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Unit-rate calculator requires metered-usage evidence");
+  }
   if (policy.calculatorId !== "unit_rate.v1" && request.sourceEvents.some((event) => event.eventType !== "monetary_basis")) {
     throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Calculator requires a monetary-basis source event");
   }
+  const eventIds = request.sourceEvents.map((event) => event.id);
+  if (new Set(eventIds).size !== eventIds.length) {
+    throw new FinancialEngineError("INVALID_SOURCE_EVIDENCE", "Duplicate source event IDs are not allowed");
+  }
 
-  const lines = request.sourceEvents.map((event, index) => {
+  const orderedEvents = [...request.sourceEvents].sort((a, b) => a.id.localeCompare(b.id));
+  const lines = orderedEvents.map((event) => {
     validateSourceEvent(event, {
       sourceDomain: request.sourceDomain,
       principalId: request.principalId,
       projectId: request.projectId,
     });
+    if (event.occurredAt < policy.effectiveFrom ||
+        (policy.effectiveUntil !== null && event.occurredAt >= policy.effectiveUntil)) {
+      throw new FinancialEngineError("POLICY_NOT_EFFECTIVE", "Pricing policy is not effective at source event time");
+    }
     const calculated = calculatePolicyLine(policy, event.payload);
     return {
-      lineKey: event.id + ":" + index + ":" + calculated.lineKey,
+      lineKey: event.id + ":" + calculated.lineKey,
       description: calculated.description,
       quantity: calculated.quantity,
       unit: calculated.unit,
@@ -61,7 +72,7 @@ export function calculateFinancialObligation(request: CalculationRequest): Calcu
   const body = {
     engineVersion: ENGINE_VERSION,
     policy: { id: policy.id, code: policy.code, version: policy.version, digest: policy.digest },
-    sourceEventIds: request.sourceEvents.map((event) => event.id).sort(),
+    sourceEventIds: orderedEvents.map((event) => event.id),
     currency: "RUB" as const,
     minorUnitExponent: 2 as const,
     roundingMode: policy.roundingMode,
