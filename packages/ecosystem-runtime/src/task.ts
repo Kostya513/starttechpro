@@ -1,8 +1,8 @@
 import { DomainError } from "./errors.js";
 import { identifier, timestamp, type AccountId, type PrincipalId, type ProjectId, type PlanId, type PlanVersion, type Revision, type TaskId, type Timestamp, type WorkspaceId } from "./primitives.js";
-export const TASK_STATES = ["requested","planning","awaiting_approval","queued","running","waiting","verifying","retrying","cancelling","succeeded","partially_succeeded","failed","cancelled","expired"] as const;
+export const TASK_STATES = Object.freeze(["requested","planning","awaiting_approval","queued","running","waiting","verifying","retrying","cancelling","succeeded","partially_succeeded","failed","cancelled","expired"] as const);
 export type TaskStatus = typeof TASK_STATES[number];
-export const TERMINAL_TASK_STATES: readonly TaskStatus[] = ["succeeded","partially_succeeded","failed","cancelled","expired"];
+export const TERMINAL_TASK_STATES: readonly TaskStatus[] = Object.freeze(["succeeded","partially_succeeded","failed","cancelled","expired"]);
 export interface TaskScope { readonly id: TaskId; readonly principalId: PrincipalId; readonly accountId: AccountId; readonly workspaceId?: WorkspaceId; readonly projectId?: ProjectId; readonly createdAt: Timestamp; readonly requestDigest: string; readonly requestReference?: string; }
 export interface Task extends TaskScope { readonly status: TaskStatus; readonly revision: Revision; readonly activePlanId?: PlanId; readonly activePlanVersion?: PlanVersion; readonly lastEventSequence: number; readonly updatedAt: Timestamp; readonly terminalAt?: Timestamp; readonly terminalReason?: string; }
 function assertDataRecord(value:unknown,allowed:ReadonlySet<string>,required:readonly string[],message:string):asserts value is Record<string,unknown> {
