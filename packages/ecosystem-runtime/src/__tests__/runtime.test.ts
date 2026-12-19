@@ -15,7 +15,7 @@ describe("Ecosystem Runtime pure domain",()=>{
   const valid=task();
   expect(validateTaskAggregate(valid)).toBe(valid);
   expect(validateTaskAggregate({...valid,requestReference:"workflow-2026"} as any).requestReference).toBe("workflow-2026");
-  expect(()=>validateTaskAggregate({...valid,requestReference:"bad\\u0001reference"} as any)).toThrow(DomainError);
+  expect(()=>validateTaskAggregate({...valid,requestReference:"bad"+String.fromCharCode(1)+"reference"} as any)).toThrow(DomainError);
   expect(()=>createTaskCreatedEventIntent({...valid,revision:-1} as any,{actorType:"system",actorReference:"runtime",occurredAt:ts,correlationId:id("c-1","CorrelationId")})).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,revision:-1} as any)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,lastEventSequence:-1} as any)).toThrow(DomainError);
