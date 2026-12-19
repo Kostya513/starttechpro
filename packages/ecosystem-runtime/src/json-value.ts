@@ -21,10 +21,10 @@ export function validateJsonValue(value: unknown, maxDepth = 8, maxNodes = 512):
 
 /** Return a detached, recursively frozen JSON snapshot without mutating the caller's value. */
 export function freezeJsonValue(value: JsonValue): JsonValue {
-  if (Array.isArray(value)) return Object.freeze(value.map(child => freezeJsonValue(child)));
+  if (Array.isArray(value)) return Object.freeze(value.map(child => freezeJsonValue(child))) as unknown as JsonValue;
   if (value !== null && typeof value === "object") {
     const copy = Object.fromEntries(Object.entries(value).map(([key, child]) => [key, freezeJsonValue(child)]));
-    return Object.freeze(copy);
+    return Object.freeze(copy) as unknown as JsonValue;
   }
   return value;
 }
