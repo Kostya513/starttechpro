@@ -1270,13 +1270,14 @@ WP-14A is accepted as repository implementation and disposable PostgreSQL CI ver
 
 ### Implementation sequence
 
-1. WP-15B: additive SQL schema, constraints, FK RESTRICT, RLS, grants, narrow RPC and SQL security tests. No backfill or automatic settlement.
-2. WP-15C: deterministic, versioned calculation engine and evidence validation.
-3. WP-15D: AI Usage source adapter, gated by real provider runtime and approved tariffs.
-4. WP-15E: White Label revenue adapter, gated by canonical client payment evidence and approved royalty base/contract terms.
-5. WP-15F: Finance settlement integration with idempotency, reconciliation and WP-14A preservation.
-6. WP-15G: source-by-source migration of subscriptions, partner commissions and other approved domains, only after proving no double accounting.
-7. WP-15H: worker/reconciliation operations after the actual runtime/cron environment and authorization model are verified.
+1. WP-15B: additive SQL schema, constraints, FK RESTRICT, RLS, grants, narrow RPC and SQL security tests — accepted.
+2. WP-15C: deterministic, versioned calculation engine and normalized evidence validation — accepted.
+3. WP-15D: trusted policy repository reader, authenticated source-adapter boundary and engine-result-only obligation writer. This integration must not activate AI Usage or White Label.
+4. WP-15E: AI Usage source adapter, only after a real provider runtime, authenticated billable evidence and approved versioned tariffs exist.
+5. WP-15F: White Label revenue adapter, only after canonical client payment evidence, immutable license terms and an approved royalty base exist.
+6. WP-15G: Finance settlement integration with idempotency, unknown-outcome reconciliation and WP-14A lifecycle preservation.
+7. WP-15H: source-by-source migration of subscriptions, partner commissions and other approved domains, only after proving no double accounting.
+8. WP-15I: worker/reconciliation operations after the actual runtime/cron environment, authorization model and operational ownership are verified.
 
 ### Release gates and non-goals
 
@@ -1308,32 +1309,22 @@ Migration 023 is not deployed to live Supabase. No production user, financial re
 
 **Next WP:** WP-15C — deterministic, versioned calculation engine and evidence validation. WP-15C remains a pure calculation/evidence layer; it must not activate unapproved tariffs or perform wallet/payment operations.
 
-### WP-15C — deterministic calculation engine design (READY FOR APPROVAL)
+### WP-15C — deterministic calculation engine (IMPLEMENTED AND ACCEPTED)
 
-**Detailed design:** `docs/STARTTECHPRO_WP15C_DETERMINISTIC_CALCULATION_ENGINE_DESIGN.md`  
-**Audited working HEAD:** `26eb5674269525011b4146c4af728d773d138aef`  
-**Status:** audit complete; implementation not started.
+**Design:** `docs/STARTTECHPRO_WP15C_DETERMINISTIC_CALCULATION_ENGINE_DESIGN.md`  
+**Acceptance record:** `docs/STARTTECHPRO_WP15C_IMPLEMENTATION_AND_CI_ACCEPTANCE.md`  
+**Tested code HEAD:** `f27780fed68407fde08ac12182a7b72b1f86db39`  
+**CI:** [Run #50470942670 — successful](https://github.com/Kostya513/starttechpro/actions/runs/50470942670)  
+**Status:** ACCEPTED for the pure calculation and normalized evidence-validation scope.
 
-Audit confirms:
-- Legacy AI billing uses floating-point arithmetic, a mutable source-code rate map and a default rate for unknown models.
-- Legacy storefront AI pricing falls back to GPT-4o for unknown models.
-- White Label royalty accepts caller-supplied revenue, reads mutable license terms and immediately debits; it is not a trusted FOL source.
-- WP-15B persists snapshots and validates line totals, but the formula must be executed by a trusted, typed server-side engine before the obligation RPC is called.
+Implemented `packages/financial-engine` (`@starttechpro/financial-engine`) with exact decimal-string/BigInt/rational arithmetic, PostgreSQL numeric boundaries, explicit rounding modes, canonical JSON and SHA-256 digests, strict evidence validation, exact-one approved policy resolution and a closed calculator registry (`unit_rate.v1`, `percentage_of_basis.v1`, `fixed_amount.v1`).
 
-Proposed package: `packages/financial-engine` (`@starttechpro/financial-engine`), isolated from database, provider, wallet, UI and network dependencies.
+V1 is restricted to RUB/two minor-unit decimal places and quantity precision up to eight fractional digits. Unknown policy, source schema, unit, calculator, engine version or currency fails closed. Fifteen dedicated regression tests passed. CI passed dedicated package type validation/tests, repository-wide TypeScript, unit tests, lint, production build, migrations 001–023 and all existing SQL security/concurrency/payment/project-version regression tests.
 
-Proposed v1:
-1. Strict normalized evidence validators with a closed source/event/schema registry.
-2. Exact-one approved policy resolver by source domain, obligation type, currency and effective interval.
-3. Closed versioned calculators: `unit_rate.v1`, `percentage_of_basis.v1`, `fixed_amount.v1`.
-4. Decimal-string inputs and BigInt/rational arithmetic; no JavaScript floating-point money calculations.
-5. Explicit rounding modes, overflow checks, canonical JSON and SHA-256 policy/calculation digests.
-6. Typed fail-closed results for unknown evidence, metric, unit, policy, calculator, engine version or currency.
-7. Golden vectors, boundary/adversarial tests and deterministic replay tests.
+A pre-existing time-dependent fixture in the FOL concurrency script was made deterministic by setting the test policy effective start to `2026-01-01T00:00:00Z`; the full subsequent CI run passed.
 
-V1 is restricted to RUB with two decimal places and quantity precision up to eight fractional digits. Only per-line rounding is supported. No tariffs are seeded or approved.
+**Security boundary:** SHA-256 digests provide content integrity, not cryptographic authentication or proof of provider origin. The initial platform normalized schemas do not authenticate external provider events. Trusted policy loading and authenticated source adapters remain future work.
 
-WP-15C excludes AI Usage/White Label adapters, legacy billing rewrites, obligation persistence integration, Finance RPCs, wallet/payment operations, workers, production activation and live migrations. If a database-level policy approval or digest integrity change proves necessary, submit a separately scoped additive SQL proposal before implementation.
+**Not activated:** no tariffs or policies were approved/seeded; no AI Usage or White Label adapters; no legacy billing changes; no obligation writer or Finance RPC integration; no settlement, wallet/payment operation, worker, cron, live migration or production configuration change.
 
-**Next action:** owner approval of the WP-15C design, then implementation in the existing working branch.
-
+**Next:** WP-15D — trusted policy repository reader, authenticated source-adapter boundary and engine-result-only writer to WP-15B `create_financial_obligation`. AI Usage and White Label remain separate gated work packages.
