@@ -267,3 +267,21 @@ This document remains the logical relational/security blueprint. Its Sections 9 
 - WP-17.2A.8 records architecture readiness and the remaining deployed-catalog gate.
 
 The accepted lifecycle and authorization models supersede any earlier wording in this blueprint that describes those matters as undecided. This document does not establish physical deployed schema and does not authorize SQL/DDL, migrations, backfill, application enforcement, Finance changes or deployment. Physical design remains blocked until the authorized read-only live catalog is reconciled with checked-in migrations.
+
+## 11. Final acceptance and supersession reconciliation — 2026-12-19
+
+This addendum supersedes the earlier Section 9 wording that described the eight WP-17.2A.1 decisions and the related logical ownership/security choices as proposals or decisions still required before implementation. Those statements were accurate during the original drafting stage but are historical and no longer represent the accepted architecture status.
+
+The following decisions are **ACCEPTED AND BINDING** as the shared ownership architecture baseline:
+1. Workspace membership is explicit and independent; Account membership does not automatically grant Workspace content access.
+2. Account roles are owner, admin, billing_manager and member.
+3. Workspace roles are owner, admin, editor, contributor and viewer.
+4. Each Account has exactly one default Workspace.
+5. Initial Project transition uses at most one Account and one Workspace binding per legacy Project.
+6. Each Personal Account has exactly one designated primary Principal, who is its owner and default Workspace owner.
+7. Each Organization Account must retain at least one active owner.
+8. Finance ownership and ledger authority remain in the existing financial domain; Account billing is a separate future decision.
+
+The accepted D-01—D-08 decision register, WP-17.2A.6 lifecycle baseline and WP-17.2A.7 normative capability/resource authorization baseline govern the corresponding security, lifecycle and authorization details. WP-17.2A.4 remains historical input, not a competing baseline.
+
+The accepted logical model does **not** settle physical table names, column types, constraints, indexes, RLS policy expressions, grants, trigger/function implementation or backfill mechanics. Those remain subject to deployed-catalog reconciliation. No SQL/DDL, migration, backfill, live database access or mutation, application enforcement, Finance change, provider activation, Local Agent/Computer Use activation, deployment or change to `ecosystem-v1` is authorized by this addendum. WP-17.2B persistence remains blocked until authorized read-only catalog evidence is reconciled and implementation is separately approved.
