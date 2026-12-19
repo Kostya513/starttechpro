@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
+import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,createTaskPlanActivatedEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
@@ -423,6 +423,21 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateTaskEventIntent(Object.defineProperty({...validIntent},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
  });
 
+ it("validates Task aggregates before comparing event-intent transitions",()=>{
+  const before=task();
+  const transitioned=transitionTask(before,{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
+  let transitionGetterCalls=0;
+  const unsafeTransition=Object.defineProperty({...transitioned},"lastEventSequence",{get(){transitionGetterCalls+=1;return transitioned.lastEventSequence;},enumerable:true});
+  expect(()=>createTaskTransitionEventIntent(before,unsafeTransition as any,"begin planning",{...actor,occurredAt:ts})).toThrow(DomainError);
+  expect(transitionGetterCalls).toBe(0);
+
+  const activePlan=activateExecutionPlan(plan(),undefined,ts);
+  const activatedTask=activateTaskPlan(transitioned,activePlan,transitioned.revision,ts);
+  let activationGetterCalls=0;
+  const unsafeActivation=Object.defineProperty({...activatedTask},"lastEventSequence",{get(){activationGetterCalls+=1;return activatedTask.lastEventSequence;},enumerable:true});
+  expect(()=>createTaskPlanActivatedEventIntent(transitioned,unsafeActivation as any,activePlan,{...actor,occurredAt:ts})).toThrow(DomainError);
+  expect(activationGetterCalls).toBe(0);
+ });
  it("strictly validates full and partial TaskEvent contexts before reading fields",()=>{
   const fullContext={...actor,occurredAt:ts};
   expect(createTaskCreatedEventIntent(task(),fullContext).type).toBe("task.created");
