@@ -9,9 +9,14 @@ export function validatePlanGraph(steps: readonly PlanStep[]): readonly StepId[]
   for (const step of steps) { if(ids.has(step.id)||keys.has(step.key)) throw new DomainError("INVALID_PLAN","Duplicate Step identity"); ids.add(step.id); keys.add(step.key); }
   const indegree = new Map<string,number>(), outgoing = new Map<string,string[]>();
   for (const s of steps) { indegree.set(s.id,0); outgoing.set(s.id,[]); }
-  for (const s of steps) for (const dep of s.dependsOn) {
-    if(dep===s.id || !ids.has(dep)) throw new DomainError("INVALID_DEPENDENCY","Missing or self dependency");
-    indegree.set(s.id,indegree.get(s.id)!+1); outgoing.get(dep)!.push(s.id);
+  for (const s of steps) {
+    const dependencies = new Set<string>();
+    for (const dep of s.dependsOn) {
+      if(dep===s.id || !ids.has(dep)) throw new DomainError("INVALID_DEPENDENCY","Missing or self dependency");
+      if(dependencies.has(dep)) throw new DomainError("INVALID_DEPENDENCY","Duplicate dependency edge");
+      dependencies.add(dep);
+      indegree.set(s.id,indegree.get(s.id)!+1); outgoing.get(dep)!.push(s.id);
+    }
   }
   const ready = [...indegree].filter(([,n])=>n===0).map(([id])=>id).sort(), order:string[]=[];
   while(ready.length){const id=ready.shift()!;order.push(id);for(const next of outgoing.get(id)!.sort()){const n=indegree.get(next)!-1;indegree.set(next,n);if(n===0){ready.push(next);ready.sort();}}}
