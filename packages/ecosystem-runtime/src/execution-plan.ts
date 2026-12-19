@@ -33,14 +33,23 @@ export function validatePlanGraph(steps: readonly PlanStep[]): readonly StepId[]
   return Object.freeze(order as StepId[]);
 }
 export function createExecutionPlan(input: Omit<ExecutionPlan,"topologicalOrder"|"activatedAt">): ExecutionPlan {
-  // TypeScript omits activatedAt only at compile time; reject runtime injection too.
-  if (Object.prototype.hasOwnProperty.call(input, "activatedAt")) throw new DomainError("INVALID_PLAN", "A Plan can only be activated through activateExecutionPlan");
+  const allowed = new Set(["id","taskId","version","schemaVersion","createdAt","steps","provenanceDigest"]);
+  if (Reflect.ownKeys(input).some(key => typeof key !== "string" || !allowed.has(key))) throw new DomainError("INVALID_PLAN","Plan creation accepts design fields only");
   identifier(input.id,"PlanId"); identifier(input.taskId,"TaskId");
   try { timestamp(input.createdAt); } catch { throw new DomainError("INVALID_TIMESTAMP","Invalid Plan creation timestamp"); }
   if(!Number.isSafeInteger(input.version)||input.version<1||!Number.isSafeInteger(input.schemaVersion)||input.schemaVersion<1) throw new DomainError("INVALID_PLAN","Plan version and schema version must be positive integers");
   const order=validatePlanGraph(input.steps);
+  const stepFields = new Set(["id","key","required","dependsOn","postconditions","status"]);
+  for (const step of input.steps) {
+    if (Reflect.ownKeys(step).some(key => typeof key !== "string" || !stepFields.has(key))) throw new DomainError("INVALID_PLAN","Step creation contains unsupported runtime fields");
+    if (step.status !== "pending") throw new DomainError("INVALID_PLAN","New Plan Steps must begin in pending state");
+  }
   if(!/^[a-f0-9]{32,128}$/i.test(input.provenanceDigest)) throw new DomainError("INVALID_PLAN","Invalid planning provenance digest");
-  return Object.freeze({...input,steps:Object.freeze(input.steps.map(s=>Object.freeze({...s,dependsOn:Object.freeze([...s.dependsOn]),postconditions:Object.freeze([...s.postconditions])}))),topologicalOrder:order});
+  const steps=Object.freeze(input.steps.map(s=>Object.freeze({
+    id:s.id,key:s.key,required:s.required,
+    dependsOn:Object.freeze([...s.dependsOn]),postconditions:Object.freeze([...s.postconditions]),status:"pending" as const
+  })));
+  return Object.freeze({id:input.id,taskId:input.taskId,version:input.version,schemaVersion:input.schemaVersion,createdAt:input.createdAt,steps,topologicalOrder:order,provenanceDigest:input.provenanceDigest});
 }
 export function activateExecutionPlan(plan: ExecutionPlan, previousVersion?: number, at?: Timestamp): ExecutionPlan {
   if(plan.activatedAt) throw new DomainError("INVALID_PLAN","Activated Plan is immutable");
