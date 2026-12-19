@@ -1356,13 +1356,27 @@ The database policy parameter envelope is `{ calculatorId, roundingMode, values 
 **Next:** WP-16.2 — consolidate and technically approve canonical runtime contracts, shared domain ownership, state machines, policy/approval boundaries, device/command contracts, migration strategy, test gates and first hybrid vertical slice. WP-16.2 is design/plan only; no runtime code or migration before its technical plan is reviewed and approved.
 
 
-## 29. WP-16.2 — CONNECTOR Core & Runtime contract consolidation (PROPOSED)
+## 29. WP-16.2 — CONNECTOR Core & Runtime contract consolidation (APPROVED)
 
 **Technical plan:** `docs/CONNECTOR_WP16_2_CORE_RUNTIME_CONTRACT_CONSOLIDATION_AND_TECHNICAL_PLAN.md`  
 **Basis:** WP-16.1 read-only audit at `c91fcf1dd35473213ed115343800e483087f7765`.
 
 The plan reconciles the conflicting canonical-model and P0 ERD table names, shared Identity/Account/Workspace ownership, Task state vocabulary, policy/approval names, artifact/device ownership, application ports, event/idempotency/lease semantics and the first hybrid vertical slice. It proposes the internal package boundary `packages/ecosystem-runtime`, with a later `packages/local-agent-runtime` after a desktop OS spike.
 
-**Status:** design proposal only; awaiting explicit technical approval. No runtime code, migration, route, provider, device or external infrastructure is authorized by WP-16.2 itself.
+**Status:** APPROVED on 19 December 2026 as the architecture and implementation direction. No runtime code, migration, route, provider, device or external infrastructure was authorized by WP-16.2 itself.
 
 **Approval scope:** canonical ownership/naming, task/step/attempt/device-command state machines, shared policy/approval boundary, application ports, first hybrid vertical slice and phased implementation gates. Any physical schema, migration, external provider, OS or infrastructure activation requires its own review and approval.
+
+
+## 30. WP-17.1 — Ecosystem Runtime pure domain foundation (PROPOSED)
+
+**Technical plan:** docs/CONNECTOR_WP17_1_ECOSYSTEM_RUNTIME_PURE_DOMAIN_TECHNICAL_PLAN.md  
+**Architecture baseline:** approved WP-16.2; internal package packages/ecosystem-runtime.
+
+WP-17.1 proposes a pure TypeScript domain package for Task, ExecutionPlan, Step, Attempt and TaskEvent, with immutable aggregates, canonical state machines, deterministic Plan graph validation, event contracts, typed domain errors and a required-postcondition success gate.
+
+**Status:** technical implementation plan prepared; awaiting explicit approval before code changes.
+
+**Scope limits:** no database schema/migration, persistence, API, queue/worker, provider, Policy/Approval service, Tool Gateway, Account/Workspace implementation, Finance, legacy orchestrator changes, Local Agent or Computer Use. Existing ecosystem-v1 remains protected.
+
+**Next:** after approval, implement only the pure domain package, dedicated tests, architecture-boundary validation, workspace lockfile and CI integration. Durable Task Runtime is WP-17.2 and requires separate design/acceptance.

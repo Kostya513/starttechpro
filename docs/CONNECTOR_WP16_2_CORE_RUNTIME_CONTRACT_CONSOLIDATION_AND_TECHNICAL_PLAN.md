@@ -2,7 +2,7 @@
 
 **Project:** StartTechPro / CONNECTOR  
 **Work package:** WP-16.2  
-**Status:** PROPOSED FOR ARCHITECTURAL AND TECHNICAL APPROVAL — design only  
+**Status:** APPROVED — architecture and technical direction accepted; design baseline  
 **Branch:** `connector/architecture-foundation`  
 **Basis:** WP-16.1 audit at `c91fcf1dd35473213ed115343800e483087f7765`  
 **Scope:** shared ecosystem runtime contracts and first hybrid vertical slice  
@@ -273,10 +273,10 @@ Load/security/privacy/DR/support/release gates; then expand integrations and aut
 - End-to-end cloud-to-local execution and Emergency Stop.
 - Regression of existing auth, Projects, Admin Tasks, Finance, refunds, FOL and fail-closed provisioning.
 
-## 12. Acceptance decision requested
+## 12. Acceptance decision — APPROVED
 
-Approval is requested for the proposed canonical naming/ownership reconciliation, task state vocabulary, internal package boundaries, port model, first hybrid vertical slice and phased implementation sequence.
+The user approved the proposed canonical naming/ownership reconciliation, Task state vocabulary, internal package boundaries, port model, first hybrid vertical slice and phased implementation sequence on 19 December 2026.
 
-Approval of this WP-16.2 plan does **not** authorize an immediate SQL migration, production route, provider connection, Local Agent release, billing operation or production deployment. Those remain separate technical plans and acceptance gates.
+This approval accepts the architecture and implementation direction. It does **not** authorize an immediate SQL migration, production route, provider connection, Local Agent release, billing operation or production deployment. Those remain separate technical plans and acceptance gates.
 
-**Next step after approval:** prepare the WP-17.1 implementation plan for the pure `packages/ecosystem-runtime` domain/state-machine foundation. No database migration is required for that first pure-domain package.
+**Next step:** WP-17.1 — technical implementation plan for the pure packages/ecosystem-runtime domain/state-machine foundation. No database migration is required for that first pure-domain package.
