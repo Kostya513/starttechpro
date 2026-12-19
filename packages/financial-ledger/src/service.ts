@@ -11,6 +11,7 @@ import type {
   FinancialLedgerCommandResult,
   FinancialLedgerRepository,
   TrustedSourceAdapter,
+  TrustedSourceAdapterRegistry,
 } from "./contracts.js";
 
 const SERVICE_ID = "starttechpro_financial_ledger" as const;
@@ -74,12 +75,14 @@ function assertApprovedPolicyProjection(policy: FinancialPricingPolicy): void {
 }
 
 export async function calculateAndCreateFinancialObligation<TCommand>(input: {
-  adapter: TrustedSourceAdapter<TCommand>;
+  registry: TrustedSourceAdapterRegistry;
+  adapterKey: string;
   command: TCommand;
   context: FinancialLedgerCommandContext;
   repository: FinancialLedgerRepository;
 }): Promise<FinancialLedgerCommandResult> {
-  const { adapter, command, context, repository } = input;
+  const { registry, adapterKey, command, context, repository } = input;
+  const adapter = registry.resolve<TCommand>(adapterKey);
   requireUuid(context.principalId, "PRINCIPAL_ID");
   requireUuid(context.correlationId, "CORRELATION_ID");
   if (context.projectId) requireUuid(context.projectId, "PROJECT_ID");

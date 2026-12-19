@@ -122,3 +122,7 @@ export interface FinancialLedgerCommandResult {
 }
 
 export type { CalculationResult, FinancialPricingPolicy, NormalizedSourceEvent };
+
+export interface TrustedSourceAdapterRegistry {
+  resolve<TCommand>(adapterKey: string): TrustedSourceAdapter<TCommand>;
+}

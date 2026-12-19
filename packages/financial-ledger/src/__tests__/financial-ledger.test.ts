@@ -9,6 +9,8 @@ import {
   calculateAndCreateFinancialObligation,
   mapApprovedPolicyRow,
   mapPersistedSourceEventRow,
+  StaticTrustedSourceAdapterRegistry,
+  trustedSourceAdapterKey,
   type CreateFinancialObligationInput,
   type FinancialLedgerRepository,
   type PersistedSourceEvent,
@@ -130,11 +132,16 @@ describe("persisted source-event mapping", () => {
   });
 });
 
+function registryFor(selected: TrustedSourceAdapter<{ usage: string }> = adapter) {
+  return new StaticTrustedSourceAdapterRegistry([selected]);
+}
+const adapterKey = trustedSourceAdapterKey(adapter);
+
 describe("trusted financial ledger orchestration", () => {
   it("persists adapter-owned verification and creates only an engine-derived obligation", async () => {
     const repository = new MemoryRepository();
     const result = await calculateAndCreateFinancialObligation({
-      adapter, command: { usage: "2.5" },
+      registry: registryFor(), adapterKey, command: { usage: "2.5" },
       context: { principalId, projectId, correlationId },
       repository,
     });
@@ -154,7 +161,7 @@ describe("trusted financial ledger orchestration", () => {
       ...base, roundingMode: "DOWN", parameters: { unit: "unit", rateMinorPerUnit: "1" },
     });
     const result = await calculateAndCreateFinancialObligation({
-      adapter, command: { usage: "0.1" },
+      registry: registryFor(), adapterKey, command: { usage: "0.1" },
       context: { principalId, projectId, correlationId },
       repository,
     });
@@ -171,7 +178,7 @@ describe("trusted financial ledger orchestration", () => {
       },
     };
     await expect(calculateAndCreateFinancialObligation({
-      adapter: forged, command: { usage: "1" },
+      registry: registryFor(forged), adapterKey, command: { usage: "1" },
       context: { principalId, projectId, correlationId },
       repository,
     })).rejects.toThrow("SOURCE_OWNERSHIP_MISMATCH");
@@ -186,7 +193,7 @@ describe("trusted financial ledger orchestration", () => {
       return row ? { ...row, verifiedAt: null } : null;
     };
     await expect(calculateAndCreateFinancialObligation({
-      adapter, command: { usage: "1" },
+      registry: registryFor(), adapterKey, command: { usage: "1" },
       context: { principalId, projectId, correlationId },
       repository,
     })).rejects.toThrow("PERSISTED_SOURCE_EVENT_MISMATCH");
@@ -201,7 +208,7 @@ describe("trusted financial ledger orchestration", () => {
       return row ? { ...row, normalizedEvidence: { metric: "quantity", quantity: "999", unit: "unit" } } : null;
     };
     await expect(calculateAndCreateFinancialObligation({
-      adapter, command: { usage: "1" },
+      registry: registryFor(), adapterKey, command: { usage: "1" },
       context: { principalId, projectId, correlationId },
       repository,
     })).rejects.toThrow();
@@ -212,17 +219,26 @@ describe("trusted financial ledger orchestration", () => {
     const repository = new MemoryRepository();
     repository.policy = { ...approvedPolicy(), status: "draft" };
     await expect(calculateAndCreateFinancialObligation({
-      adapter, command: { usage: "1" },
+      registry: registryFor(), adapterKey, command: { usage: "1" },
       context: { principalId, projectId, correlationId },
       repository,
     })).rejects.toThrow("POLICY_NOT_APPROVED_OR_INVALID");
     expect(repository.createCalls).toHaveLength(0);
   });
 
+  it("rejects an adapter key that is not in the trusted registry", async () => {
+    const repository = new MemoryRepository();
+    await expect(calculateAndCreateFinancialObligation({
+      registry: registryFor(), adapterKey: "platform:unknown:1", command: { usage: "1" },
+      context: { principalId, projectId, correlationId }, repository,
+    })).rejects.toThrow("TRUSTED_SOURCE_ADAPTER_NOT_REGISTERED");
+    expect(repository.recordCalls).toHaveLength(0);
+  });
+
   it("rejects an invalid Principal/project scope before persistence", async () => {
     const repository = new MemoryRepository();
     await expect(calculateAndCreateFinancialObligation({
-      adapter, command: { usage: "1" },
+      registry: registryFor(), adapterKey, command: { usage: "1" },
       context: { principalId, projectId: "08400000-0000-4000-8000-000000000002", correlationId },
       repository,
     })).rejects.toThrow("SOURCE_OWNERSHIP_MISMATCH");
