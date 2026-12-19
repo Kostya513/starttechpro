@@ -210,7 +210,7 @@ This is a logical architecture, not a deployment diagram. A module does not auto
 | Domain | Authoritative responsibility | Main entities / concepts | Current baseline |
 |---|---|---|---|
 | Identity & Access | Principal identity, authentication, sessions, authorization entry points | Principal, session, identity provider mapping | Supabase Auth + profiles; provider transition not selected |
-| Account & Workspace | Personal/Organization Account, memberships, shared workspaces and access context | Account, Membership, Workspace, WorkspaceMembership | Target designed; no canonical schema in migrations 001–016 |
+| Account & Workspace | Personal/Organization Account, memberships, shared workspaces and access context | Account, Membership, Workspace, WorkspaceMembership | Target designed; no canonical physical schema in all 23 checked-in migrations (001–023); see the WP-17.2A repository-source audit |
 | Customer Engagement | Inquiry, qualification, relationship, discovery and conversion | Inquiry, Lead/Customer relationship, activity, opportunity | Contact intake exists; complete CRM lifecycle not confirmed |
 | Product & Commercial Catalog | Service/capability definitions, versions, offer and scope terms | Offering, Capability, Offer, ScopeVersion, CommercialTerms | Public descriptions exist; canonical catalog/quote lifecycle incomplete |
 | Project & Delivery | Agreed work, project lifecycle, milestones, deliverables, acceptance | Project, ProjectVersion, Milestone, Deliverable, ChangeRequest, Acceptance | Projects and versions exist; full delivery lifecycle incomplete |
@@ -845,8 +845,8 @@ No production readiness claim is permitted until restore and recovery tests are 
 
 ### 16.2 Known current gaps
 
-1. No canonical Account/Membership/Workspace physical schema in migrations 001–016.
-2. No canonical durable CONNECTOR Task/Plan/Step/Attempt/Approval/Artifact/Device runtime schema in migrations 001–016.
+1. No canonical Account/Membership/Workspace physical schema in migrations 001–023.
+2. No canonical durable CONNECTOR Task/Plan/Step/Attempt/Approval/Artifact/Device runtime schema in migrations 001–023.
 3. Current orchestrator has simulated AI behavior and in-memory state; real provider adapters are not confirmed.
 4. Local Agent/Computer Use are designed, not implemented and verified.
 5. Customer engagement and offer/contract lifecycle is incomplete.
@@ -854,7 +854,7 @@ No production readiness claim is permitted until restore and recovery tests are 
 7. Support intake exists; complete SLA/assignment/resolution lifecycle is not confirmed.
 8. Partner referral paths exist; complete partner/payout lifecycle is not confirmed.
 9. Self-service billing and project provisioning are gated.
-10. Current Supabase dependency and target Yandex infrastructure are not reconciled through an approved migration plan.
+10. Existing Supabase-specific code remains a legacy repository dependency; no new Supabase connection or integration is authorized. Any future provider transition requires separate research and approval.
 11. Security findings include SECURITY DEFINER privilege hardening, caller-controlled audit/analytics data, consent evidence, auth deletion cascades and mock provisioning financial isolation.
 12. Production infrastructure, external providers and operational recovery are not verified.
 
