@@ -371,7 +371,7 @@ Legacy adapters:
 - Cross-account access is denied at repository and API layers.
 - Every state transition produces an immutable event.
 - Failed verifier cannot yield `succeeded`.
-- A completed task points to a stored artifact with hash, size, type, provenance and scope.
+- A Task in the `succeeded` state points to a stored artifact with hash, size, type, provenance and scope.
 - Task timeline reconstructs state from persisted events.
 - Tests cover duplicate requests, concurrent transitions, retry, crash recovery, cancellation and permission denial.
 
