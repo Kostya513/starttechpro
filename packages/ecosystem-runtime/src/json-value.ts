@@ -19,8 +19,9 @@ export function validateJsonValue(value: unknown, maxDepth = 8, maxNodes = 512):
     if (seen.has(item)) throw new DomainError("INVALID_VALUE", "Cyclic JSON value");
 
     const isArray = Array.isArray(item);
-    if (!isArray && Object.getPrototypeOf(item) !== Object.prototype) {
-      throw new DomainError("INVALID_VALUE", "Unsupported JSON object prototype");
+    const prototype = Object.getPrototypeOf(item);
+    if (isArray ? prototype !== Array.prototype : prototype !== Object.prototype) {
+      throw new DomainError("INVALID_VALUE", "Unsupported JSON value prototype");
     }
 
     seen.add(item);
