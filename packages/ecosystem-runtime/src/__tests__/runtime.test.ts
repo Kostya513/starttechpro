@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,createTaskPlanActivatedEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,TERMINAL_TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,assertTaskScopeUnchanged,DomainError } from "../index.js";
+import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,createTaskPlanActivatedEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,TERMINAL_TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,validateAttemptConsistency,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,assertTaskScopeUnchanged,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
@@ -472,6 +472,33 @@ describe("Ecosystem Runtime pure domain",()=>{
 
   const failed=transitionAttempt(running,"failed",ts);
   expect(recordAttempt(retry,[failed],bound,queuedPlan).ordinal).toBe(2);
+ });
+ it("validates cross-aggregate Attempt, Step and Task consistency",()=>{
+  const base:any={id:id("consistency-attempt-1","AttemptId"),taskId:id("task-1","TaskId"),planId:id("plan-1","PlanId"),planVersion:1,stepId:id("step-1","StepId"),ordinal:1,status:"created",createdAt:ts,updatedAt:ts};
+  const planning=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
+  const activePlan=activateExecutionPlan(plan(),undefined,ts);
+  const bound=activateTaskPlan(planning,activePlan,planning.revision,ts);
+  const queuedPlan=transitionStep(transitionStep(activePlan,id("step-1","StepId"),"ready"),id("step-1","StepId"),"queued");
+  expect(()=>validateAttemptConsistency(bound,queuedPlan,[base])).not.toThrow();
+
+  const leased=transitionAttempt(base,"leased",ts);
+  const runningAttempt=transitionAttempt(leased,"running",ts);
+  const runningPlan=transitionStep(queuedPlan,id("step-1","StepId"),"running");
+  const runningTask=transitionTask(bound,{to:"queued",expectedRevision:bound.revision,at:ts,reason:"queue task"});
+  const executingTask=transitionTask(runningTask,{to:"running",expectedRevision:runningTask.revision,at:ts,reason:"start execution"});
+  expect(()=>validateAttemptConsistency(executingTask,runningPlan,[runningAttempt])).not.toThrow();
+
+  const overlapping:any={...base,id:id("consistency-attempt-2","AttemptId"),ordinal:2,status:"leased"};
+  expect(()=>validateAttemptConsistency(executingTask,runningPlan,[runningAttempt,overlapping])).toThrow(DomainError);
+
+  const cancelledStepPlan=transitionStep(runningPlan,id("step-1","StepId"),"cancelled");
+  expect(()=>validateAttemptConsistency(executingTask,cancelledStepPlan,[runningAttempt])).toThrow(DomainError);
+
+  const failedTask=transitionTask(executingTask,{to:"failed",expectedRevision:executingTask.revision,at:ts,reason:"terminal failure"});
+  expect(()=>validateAttemptConsistency(failedTask,runningPlan,[runningAttempt])).toThrow(DomainError);
+
+  const gap:any={...base,ordinal:2};
+  expect(()=>validateAttemptConsistency(bound,queuedPlan,[gap])).toThrow(DomainError);
  });
  it("strictly validates TaskEvent and TaskEventIntent envelopes without invoking accessors",()=>{
   const validEvent={...event};
