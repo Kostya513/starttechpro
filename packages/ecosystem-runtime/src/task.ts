@@ -4,7 +4,7 @@ export const TASK_STATES = Object.freeze(["requested","planning","awaiting_appro
 export type TaskStatus = typeof TASK_STATES[number];
 export const TERMINAL_TASK_STATES: readonly TaskStatus[] = Object.freeze(["succeeded","partially_succeeded","failed","cancelled","expired"]);
 export interface TaskScope { readonly id: TaskId; readonly principalId: PrincipalId; readonly accountId: AccountId; readonly workspaceId?: WorkspaceId; readonly projectId?: ProjectId; readonly createdAt: Timestamp; readonly requestDigest: string; readonly requestReference?: string; }
-export interface Task extends TaskScope { readonly status: TaskStatus; readonly revision: Revision; readonly activePlanId?: PlanId; readonly activePlanVersion?: PlanVersion; readonly lastEventSequence: number; readonly updatedAt: Timestamp; readonly terminalAt?: Timestamp; readonly terminalReason?: string; }
+export interface Task extends TaskScope { readonly status: TaskStatus; readonly waitingReason?: string; readonly revision: Revision; readonly activePlanId?: PlanId; readonly activePlanVersion?: PlanVersion; readonly lastEventSequence: number; readonly updatedAt: Timestamp; readonly terminalAt?: Timestamp; readonly terminalReason?: string; }
 function assertDataRecord(value:unknown,allowed:ReadonlySet<string>,required:readonly string[],message:string):asserts value is Record<string,unknown> {
   if(!value||typeof value!=="object"||Array.isArray(value)) throw new DomainError("INVALID_VALUE",message);
   const prototype=Object.getPrototypeOf(value);
@@ -37,7 +37,7 @@ export function createTask(scope: TaskScope): Task {
   });
 }
 export function validateTaskAggregate(task: Task): Task {
-  const allowed = new Set(["id","principalId","accountId","workspaceId","projectId","createdAt","requestDigest","requestReference","status","revision","activePlanId","activePlanVersion","lastEventSequence","updatedAt","terminalAt","terminalReason"]);
+  const allowed = new Set(["id","principalId","accountId","workspaceId","projectId","createdAt","requestDigest","requestReference","status","waitingReason","revision","activePlanId","activePlanVersion","lastEventSequence","updatedAt","terminalAt","terminalReason"]);
   assertDataRecord(task,allowed,["id","principalId","accountId","createdAt","requestDigest","status","revision","lastEventSequence","updatedAt"],"Invalid Task aggregate envelope");
   validateIdentifier(task.id,"TaskId"); validateIdentifier(task.principalId,"PrincipalId"); validateIdentifier(task.accountId,"AccountId");
   if(task.workspaceId!==undefined) validateIdentifier(task.workspaceId,"WorkspaceId");
@@ -49,6 +49,12 @@ export function validateTaskAggregate(task: Task): Task {
     throw new DomainError("INVALID_VALUE","Invalid Task request reference");
   if(!TASK_STATES.includes(task.status)||!Number.isSafeInteger(task.revision)||task.revision<0||!Number.isSafeInteger(task.lastEventSequence)||task.lastEventSequence<0)
     throw new DomainError("INVALID_VALUE","Invalid Task state, revision, or event sequence");
+  if(task.status==="waiting") {
+    if(typeof task.waitingReason!=="string"||!task.waitingReason.trim()||task.waitingReason.length>512||/[\\u0000-\\u001f]/.test(task.waitingReason))
+      throw new DomainError("INVALID_VALUE","Waiting Task requires a bounded waiting reason");
+  } else if(task.waitingReason!==undefined) {
+    throw new DomainError("INVALID_VALUE","Only a waiting Task may carry a waiting reason");
+  }
   const hasPlanId=task.activePlanId!==undefined, hasPlanVersion=task.activePlanVersion!==undefined;
   if(hasPlanId!==hasPlanVersion) throw new DomainError("INVALID_PLAN","Task active Plan identity and version must be present together");
   if(hasPlanId) {
