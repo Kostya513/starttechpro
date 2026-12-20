@@ -61,6 +61,20 @@ function validateOutcomeSteps(steps: readonly PlanStep[]): void {
     validateDenseArray(step.postconditions, "Step postconditions must be a dense data array");
   }
   validatePlanGraph(steps);
+
+  const stepsById = new Map(steps.map(step => [step.id, step]));
+  for (const step of steps) {
+    if (step.status !== "succeeded") continue;
+    for (const dependencyId of step.dependsOn) {
+      const dependency = stepsById.get(dependencyId);
+      if (!dependency || dependency.status !== "succeeded") {
+        throw new DomainError(
+          "INVALID_DEPENDENCY",
+          "A succeeded Step requires every dependency to have succeeded"
+        );
+      }
+    }
+  }
 }
 
 function validateOutcomeEvidence(evidence: OutcomeEvidence): void {
