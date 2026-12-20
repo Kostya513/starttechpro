@@ -253,3 +253,41 @@ No code extraction or package dependency change is authorized by this review. Th
 - Previous documentation-only commit `b62dca4a82ef724648a3caacc511173ab798fc78` passed CI run #833 (`50687562052`): PostgreSQL migrations/refund integrity SUCCESS; TypeScript validation, unit tests, lint and production build SUCCESS.
 - This section is a documentation-only addition. Its commit requires a separate complete CI run.
 - No application source, package manifest, dependency, migration, SQL, Finance flow, provider connection, secret, deployment or live database was changed or accessed.
+
+
+## 11. Legacy Orchestrator consumer and API boundary — targeted verification
+
+This follow-up inspects the current branch's app package manifests and the two directly relevant application surfaces. It is a targeted consumer check, not a claim that every import/call site across all 171 TypeScript/JavaScript files has been exhaustively reviewed.
+
+### 11.1 Application dependency boundary
+
+At commit `a389c9e27be6a934cb24b569d1f54685d8a8b0bd`, the manifests for `apps/internal`, `apps/portal` and `apps/web` do not declare `@starttechpro/orchestrator` as a direct dependency. The legacy package remains a private workspace package with its own Supabase client, pgvector and zod dependencies.
+
+This reduces evidence of direct app-level package coupling, but it does not prove there are no path-alias, indirect, test-only or dynamically resolved references. A complete source import/call-site inventory remains mandatory before changing package exports, dependencies or ownership.
+
+### 11.2 Internal Admin agent history is not the runtime
+
+The inspected `apps/internal/src/app/api/admin/agents/route.ts` exposes a GET-only history endpoint. It requires the existing admin check, reads up to 500 rows from the legacy `agent_executions` table using the service client, and returns historical execution fields. The corresponding `apps/internal/src/app/orchestrator/page.tsx` fetches that endpoint and renders aggregate statistics and recent history.
+
+These surfaces do not import or invoke `AgentOrchestrator`, create CONNECTOR Tasks, authorize actions, dispatch work to devices or verify external side effects. Their UI name (“AI-оркестратор”) must not be interpreted as evidence that the new CONNECTOR Orchestrator or Durable Task Runtime is implemented.
+
+### 11.3 Portal provisioning API is explicitly fail-closed
+
+The inspected `apps/portal/src/app/api/orchestrator/provision/route.ts` authenticates the caller and returns HTTP 503 with `PROVISIONING_UNAVAILABLE`. Its source comment explicitly states that it does not mutate project or financial data. This is a disabled legacy provisioning entry point, not an operational CONNECTOR execution endpoint.
+
+At package level, `provisionProject` remains fail-closed and `deprovisionProject` returns false. `checkProvisionStatus` still performs a read against the legacy `projects` table through the service client. The descriptive `generateEnvVars`/simulation output still contains the legacy `SUPABASE_TENANT_SCHEMA` key; this is stale generated metadata, not evidence that a tenant schema was created or that a provider was connected.
+
+### 11.4 Transition implications
+
+- Do not wire the Admin history page to the new runtime by simply renaming endpoints or reusing the legacy `agent_executions` table. Define an explicit read model over durable Task/Plan/Step/Attempt/Event records when the runtime implementation gate is reached.
+- Keep the Portal provisioning route unavailable until provider adapters, authenticated execution policy, approval, idempotency, durable receipts, and the financial contract are separately designed and approved.
+- Treat legacy `agent_executions` as historical/admin data until its producer, retention, tenant scope and migration requirements are fully traced.
+- Remove or replace stale Supabase-specific generated metadata only in a separately scoped migration after all consumers and compatibility requirements are known. Do not silently substitute Yandex or another provider.
+- No application code, package manifest, dependency, migration, SQL, Finance flow, provider connection, secret, deployment or live database was changed or accessed by this follow-up.
+
+### 11.5 Verification status
+
+- Branch checked before edit: `connector/architecture-foundation` at `a389c9e27be6a934cb24b569d1f54685d8a8b0bd`.
+- Target document blob checked before edit: `d77a83c2aa57e7c5c02d43808f9ed7ae41639d6f`.
+- CI run #834 (`50687862812`) completed SUCCESS for PostgreSQL migrations/refund integrity and TypeScript validation/lint/production build.
+- This addition is documentation-only and requires its own complete CI run.
