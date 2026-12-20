@@ -50,7 +50,7 @@ export function validateTaskAggregate(task: Task): Task {
   if(!TASK_STATES.includes(task.status)||!Number.isSafeInteger(task.revision)||task.revision<0||!Number.isSafeInteger(task.lastEventSequence)||task.lastEventSequence<0)
     throw new DomainError("INVALID_VALUE","Invalid Task state, revision, or event sequence");
   if(task.status==="waiting") {
-    if(typeof task.waitingReason!=="string"||!task.waitingReason.trim()||task.waitingReason.length>512||/[\\u0000-\\u001f]/.test(task.waitingReason))
+    if(typeof task.waitingReason!=="string"||!task.waitingReason.trim()||task.waitingReason.length>512||/[\u0000-\u001f]/.test(task.waitingReason))
       throw new DomainError("INVALID_VALUE","Waiting Task requires a bounded waiting reason");
   } else if(task.waitingReason!==undefined) {
     throw new DomainError("INVALID_VALUE","Only a waiting Task may carry a waiting reason");
