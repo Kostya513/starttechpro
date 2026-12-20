@@ -133,3 +133,31 @@ The PostgreSQL job ran in the repository's isolated CI test environment; this is
 WP-17.1 is **COMPLETE** within its approved pure-domain scope. The follow-up checks provide additional regression confidence. They do not deliver durable persistence, atomic cross-aggregate transactions, actual policy/approval enforcement, workers, leases, outbox, recovery, or production execution. Those remain WP-17.2 responsibilities and require their own gates.
 
 The cross-aggregate Attempt validator is a pure consistency check over supplied snapshots. It is not a transactional coordinator and cannot prevent concurrent writers from committing inconsistent states; persistence adapters must enforce those invariants within the WP-17.2 transaction and concurrency model.
+
+## 8. Post-completion canonical-contract conformance audit — 2026-12-21
+
+A targeted read-only source audit compared the implemented `packages/ecosystem-runtime` contracts with the canonical Task lifecycle and event catalog in `docs/CONNECTOR_CANONICAL_DOMAIN_MODEL.md`. This addendum records follow-up gaps; it does not silently expand the original WP-17.1 implementation scope or authorize persistence work.
+
+### 8.1 Confirmed gaps
+
+1. **Missing `waiting_reason` enforcement.** The canonical Task contract requires a non-empty `waiting_reason` whenever a Task enters `waiting` (Canonical Domain Model §4.2). The current `Task` aggregate has no waiting-reason field, `TaskTransition` has no corresponding command field, and `transitionTask` permits transitions to `waiting` without one. The pure-domain contract therefore does not yet enforce this canonical invariant.
+2. **Incomplete Task event vocabulary.** `task-event.ts` currently validates only `task.created`, `task.status_changed`, and `task.plan_activated`. The canonical event catalog (§6) also defines planning, approval, queue/start/wait/retry/cancel, Step, replan, verification and terminal lifecycle events. The current package does not provide typed validators/intent builders for that full catalog.
+3. **No dedicated Step/Attempt event contract in the package.** The current public exports include Task event contracts, but no corresponding StepEvent or AttemptEvent schemas/builders. Canonical event records allow optional `step_id` and `attempt_id`, so those lifecycle events must be explicitly modeled rather than assumed to be covered by the three current Task event types.
+
+### 8.2 Scope and safety interpretation
+
+- These are verified source-level gaps in the current pure-domain package, not claims about deployed runtime behavior.
+- WP-17.1's Task/Plan/Step/Attempt state primitives, validators and consistency checks remain implemented; the above gaps qualify full canonical-contract conformance.
+- No persistence, SQL/DDL, database access, provider connection, worker, queue, API route or production activation is implied.
+- The `approvalVerified` boolean remains an untrusted domain input, not proof of an Action Approval or current Policy decision, as already stated in §5.
+- WP-17.2 persistence must not compensate for missing domain invariants by accepting weaker records or inventing event names.
+
+### 8.3 Required follow-up before durable adapter implementation
+
+1. Extend the pure Task transition contract so entering `waiting` requires a validated, bounded `waiting_reason`, and ensure the reason is represented consistently in the aggregate/event intent.
+2. Define versioned typed event contracts for the canonical Task lifecycle, including explicit Step and Attempt lifecycle events; reject unsupported event names and invalid payload/state combinations.
+3. Add regression tests for missing/blank/oversized waiting reasons, legal and illegal waiting transitions, event vocabulary coverage, event revision/sequence invariants and Step/Attempt event scope.
+4. Re-run package tests, typecheck, lint, production build and the full repository CI.
+5. Only after those domain-level gaps are closed, carry the verified contracts into the separately gated WP-17.2 persistence design. This does not waive the WP-17.2A.8 live catalog gate or authorize WP-17.2B.
+
+**Disposition:** WP-17.1 remains complete for its originally implemented pure-domain feature set, but canonical lifecycle/event conformance has outstanding follow-up work. Do not describe the package as fully conformant to the complete canonical event catalog until this addendum's gaps are resolved.
