@@ -161,17 +161,30 @@ Approval is invalid if any action parameter or target changed after the request 
 
 ## 4. Task state transition contract
 
+The Task lifecycle is canonicalized to the WP-16.2 / WP-17.1 vocabulary. This API contract MUST NOT introduce a reduced or parallel status set.
+
+**Non-terminal Task states:** `requested`, `planning`, `awaiting_approval`, `queued`, `running`, `waiting`, `verifying`, `retrying`, `cancelling`.
+
+**Terminal Task states:** `succeeded`, `partially_succeeded`, `failed`, `cancelled`, `expired`.
+
+`succeeded` is the only canonical full-success state. `completed` is not a Task state or alias; it may be used only in a separately defined device-command lifecycle. A terminal Task is immutable. `waiting_reason` is required when a Task enters `waiting` and identifies the blocking condition (for example approval, unavailable device, external dependency, budget or manual intervention).
+
 | Current | Allowed next state | Guard |
 |---|---|---|
-| requested | planning, cancelled, expired | authenticated task creation; cancellation/expiry rules |
-| planning | awaiting_approval, queued, failed, cancelled, expired | valid immutable plan; policy evaluation |
-| awaiting_approval | queued, planning, failed, cancelled, expired | exact approval accepted or explicit replan |
-| queued | running, cancelled, expired, failed | worker lease acquired; not cancelled/expired |
-| running | verifying, planning, failed, cancelled, expired | attempt receipt, retry/replan decision, cancellation reconciliation |
-| verifying | succeeded, planning, failed, cancelled, expired | independent verifier and artifact checks |
-| succeeded / failed / cancelled / expired | none | terminal and immutable |
+| requested | planning, cancelled, expired, failed | authenticated request and resolved Principal/Account/Workspace scope |
+| planning | awaiting_approval, queued, waiting, failed, cancelled, expired | validated plan proposal, policy evaluation and explicit wait reason where applicable |
+| awaiting_approval | planning, queued, cancelled, expired | exact action approval revalidated, or explicit replan invalidating prior approval |
+| queued | running, cancelled, expired | eligible worker lease acquired; Task not cancelled or expired |
+| running | waiting, verifying, retrying, cancelling, failed | durable Attempt receipt; typed wait/retry/cancel decision; retry budget and reconciliation rules |
+| waiting | queued, running, cancelling, cancelled, expired, failed | blocking condition resolved or explicit cancellation/expiry/failure decision |
+| verifying | succeeded, partially_succeeded, retrying, cancelling, failed | independent postcondition verification and reconciliation evidence |
+| retrying | queued, running, cancelled, expired, failed | a new Attempt is created; previous Attempt remains immutable; bounded retry policy |
+| cancelling | cancelled, failed, partially_succeeded | in-flight work reconciled; partial success only when evidence proves completed side effects and safely stopped remaining work |
+| succeeded / partially_succeeded / failed / cancelled / expired | none | terminal and immutable |
 
-Replan creates a new immutable plan version and a new event. Retry creates a new attempt. A retry must not reset or erase the previous attempt record.
+A transition carries a typed reason/command, actor classification and timestamp. Domain lifecycle validation does not replace server-side actor authorization, current policy evaluation or approval verification. A worker or agent cannot self-authorize a transition.
+
+Replan creates a new immutable Plan version and event. Retry creates a new Attempt; it never resets, erases or reuses the prior Attempt. A Task cannot become `succeeded` solely because a worker or agent reports completion: all required independent postconditions must pass. For the first hybrid vertical slice, partial completion is not accepted as success.
 
 ## 5. Event envelope
 
@@ -204,14 +217,15 @@ Rules:
 - Corrected facts are new events; historical events are never updated.
 - Payload schemas are event-type-specific, bounded and versioned.
 - Raw secrets, credentials, unrestricted screenshots, private key material and unredacted sensitive data are prohibited.
+- State-transition events use the canonical Task lifecycle above; event consumers must not infer a Task state from a device-command state.
 
 Initial event vocabulary:
 - `task.requested`, `task.planning.started`, `task.plan.created`
 - `task.approval.required`, `task.approval.decided`
-- `task.queued`, `task.started`, `task.step.started`
-- `task.step.completed`, `task.step.failed`, `task.replanned`
+- `task.queued`, `task.started`, `task.waiting`, `task.retrying`, `task.cancelling`
+- `task.step.started`, `task.step.completed`, `task.step.failed`, `task.replanned`
 - `task.verification.started`, `task.verification.passed`, `task.verification.failed`
-- `task.cancel.requested`, `task.cancelled`, `task.completed`, `task.failed`, `task.expired`
+- `task.cancel.requested`, `task.succeeded`, `task.partially_succeeded`, `task.cancelled`, `task.failed`, `task.expired`
 - `device.paired`, `device.revoked`, `device.command.issued`, `device.command.accepted`, `device.command.received`
 - `artifact.created`, `artifact.verified`
 
