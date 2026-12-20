@@ -280,6 +280,14 @@ describe("Ecosystem Runtime pure domain",()=>{
 
   expect(evaluateTaskOutcome([requiredStep],{postconditionsVerified:{proof:true}})).toBe("succeeded");
  });
+ it("rejects successful Outcome Steps whose dependencies did not succeed",()=>{
+  const dependency={id:"dependency",key:"dependency",required:false,dependsOn:[],postconditions:[],status:"failed"};
+  const dependent={...requiredStep,dependsOn:["dependency"],status:"succeeded"};
+  expect(()=>evaluateTaskOutcome([dependency,dependent] as any,{postconditionsVerified:{proof:true}})).toThrow(DomainError);
+
+  const succeededDependency={...dependency,status:"succeeded"};
+  expect(evaluateTaskOutcome([succeededDependency,dependent] as any,{postconditionsVerified:{proof:true}})).toBe("succeeded");
+ });
  it("rejects sparse and decorated Outcome arrays",()=>{
   const sparseSteps:any[]=[];
   sparseSteps.length=1;
