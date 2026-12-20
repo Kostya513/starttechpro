@@ -52,13 +52,15 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateTaskAggregate({...valid,requestReference:coercibleReference} as any)).toThrow(DomainError);
   expect(trimCalls).toBe(0);
  });
- it("enforces every allowed and forbidden Task transition",()=>{expect(()=>transitionTask({...task(),status:"planning"} as any,{to:"queued",expectedRevision:0,at:ts,reason:"missing active plan"})).toThrow(DomainError);for(const from of TASK_STATES){const current={...task(),activePlanId:id("plan-1","PlanId"),activePlanVersion:1,status:from} as any;for(const to of TASK_STATES){const command:any={to,expectedRevision:0,at:ts,reason:"transition matrix",...(to==="waiting"?{waitingReason:"external dependency"}:{}),...(to==="partially_succeeded"?{reconciliationVerified:true}:{}),...(from==="awaiting_approval"&&to==="queued"?{approvalVerified:true}:{})};if(allowedTaskTransitions(from).includes(to))expect(transitionTask(current,command).status).toBe(to);else expect(()=>transitionTask(current,command)).toThrow();}}});
+ it("enforces every allowed and forbidden Task transition",()=>{expect(()=>transitionTask({...task(),status:"planning"} as any,{to:"queued",expectedRevision:0,at:ts,reason:"missing active plan"})).toThrow(DomainError);for(const from of TASK_STATES){const current={...task(),activePlanId:id("plan-1","PlanId"),activePlanVersion:1,status:from,...(from==="waiting"?{waitingReason:"external dependency"}:{})} as any;for(const to of TASK_STATES){const command:any={to,expectedRevision:0,at:ts,reason:"transition matrix",...(to==="waiting"?{waitingReason:"external dependency"}:{}),...(to==="partially_succeeded"?{reconciliationVerified:true}:{}),...(from==="awaiting_approval"&&to==="queued"?{approvalVerified:true}:{})};if(allowedTaskTransitions(from).includes(to))expect(transitionTask(current,command).status).toBe(to);else expect(()=>transitionTask(current,command)).toThrow();}}});
  it("requires waiting reason on entry and clears it when Task leaves waiting",()=>{
   const planned=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
-  const waiting=transitionTask(planned,{to:"waiting",expectedRevision:planned.revision,at:ts,reason:"blocked",waitingReason:"awaiting external confirmation"});
+  const activePlan=activateExecutionPlan(plan(),undefined,ts);
+  const bound=activateTaskPlan(planned,activePlan,planned.revision,ts);
+  const waiting=transitionTask(bound,{to:"waiting",expectedRevision:bound.revision,at:ts,reason:"blocked",waitingReason:"awaiting external confirmation"});
   expect(waiting.waitingReason).toBe("awaiting external confirmation");
-  expect(()=>transitionTask(planned,{to:"waiting",expectedRevision:planned.revision,at:ts,reason:"blocked"})).toThrow(DomainError);
-  expect(()=>transitionTask(planned,{to:"waiting",expectedRevision:planned.revision,at:ts,reason:"blocked",waitingReason:"bad"+String.fromCharCode(1)+"reason"})).toThrow(DomainError);
+  expect(()=>transitionTask(bound,{to:"waiting",expectedRevision:bound.revision,at:ts,reason:"blocked"})).toThrow(DomainError);
+  expect(()=>transitionTask(bound,{to:"waiting",expectedRevision:bound.revision,at:ts,reason:"blocked",waitingReason:"bad"+String.fromCharCode(1)+"reason"})).toThrow(DomainError);
   const resumed=transitionTask(waiting,{to:"running",expectedRevision:waiting.revision,at:ts,reason:"dependency resolved"});
   expect(resumed.status).toBe("running");
   expect(resumed.waitingReason).toBeUndefined();
