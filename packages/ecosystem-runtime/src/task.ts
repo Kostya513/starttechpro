@@ -69,6 +69,8 @@ export function validateTaskAggregate(task: Task): Task {
 }
 
 export function assertTaskScopeUnchanged(before: Task, after: Task): void {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
   for (const key of ["id","principalId","accountId","workspaceId","projectId","createdAt","requestDigest","requestReference"] as const)
     if (before[key] !== after[key]) throw new DomainError("INVALID_VALUE","Task ownership and request scope are immutable");
 }
