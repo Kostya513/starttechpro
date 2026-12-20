@@ -73,15 +73,20 @@ These records authorize cloud and local actions consistently. Agents and devices
 
 Identity and Workspace retain their own source of truth and lifecycle.
 
-### 2.6 Task state vocabulary
+### 2.6 Task state vocabulary — conflict resolved
 
-**Conflict:** MTS-02, Canonical Domain Model and API/Event contracts use different task status sets and differ between `completed` and `succeeded`, as well as `waiting`, `retrying`, `cancelling` and partial completion.
+**Historical conflict:** earlier versions of MTS-02, the Canonical Domain Model and API/Event contracts used different Task status sets and mixed `completed` with `succeeded`. This conflict is resolved. The canonical vocabulary below is normative and is aligned across:
+- `docs/CONNECTOR_CANONICAL_DOMAIN_MODEL.md`;
+- `docs/STARTTECHPRO_P0_API_EVENT_DEVICE_CONTRACTS.md`;
+- `docs/MTS-02-CORE-AI-ORCHESTRATION.md`.
 
-**Proposed canonical Task states:**
+**Canonical Task states:**
 - non-terminal: `requested`, `planning`, `awaiting_approval`, `queued`, `running`, `waiting`, `verifying`, `retrying`, `cancelling`;
 - terminal: `succeeded`, `partially_succeeded`, `failed`, `cancelled`, `expired`.
 
-Use `succeeded` rather than `completed` as the canonical success state. `waiting_reason` identifies approval, device offline, external dependency, budget or manual wait. First hybrid slice succeeds only when all required postconditions pass; partial completion is supported by the general model but is not considered success for that slice. Terminal states are immutable.
+The server-side state machine enforces the transition matrix in the Canonical Domain Model and API/Event contract. `waiting` requires a non-empty `waiting_reason`. Every retry creates a new Attempt; prior attempts are immutable historical records and are never reset or reused. Replanning creates a new immutable plan version, and any approval must be revalidated against the exact action digest and current policy version. `succeeded` is allowed only after independent verification of every mandatory postcondition. `partially_succeeded` is allowed only after reconciliation confirms completed side effects and safely stopped remaining work. Unknown external side-effect outcomes require reconciliation, not blind retry. Terminal Task states are immutable.
+
+`draft`, `completed` and `partially_completed` are not CONNECTOR Task states. `completed` remains valid only in the separate Device Command lifecycle; Device Command completion alone does not establish Task success.
 
 **Step states:** `pending`, `ready`, `awaiting_approval`, `queued`, `running`, `waiting`, `verifying`, `succeeded`, `failed`, `skipped`, `cancelled`.
 
