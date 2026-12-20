@@ -458,6 +458,21 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(priorGetterCalls).toBe(0);
   expect(()=>recordAttempt(a,[],{...bound,unexpected:true} as any,runnable)).toThrow(DomainError);
  });
+ it("prevents a new Attempt while the prior Attempt for the same Step remains active",()=>{
+  const base:any={id:id("attempt-1","AttemptId"),taskId:id("task-1","TaskId"),planId:id("plan-1","PlanId"),planVersion:1,stepId:id("step-1","StepId"),ordinal:1,status:"created",createdAt:ts,updatedAt:ts};
+  const planning=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
+  const activePlan=activateExecutionPlan(plan(),undefined,ts);
+  const bound=activateTaskPlan(planning,activePlan,planning.revision,ts);
+  const queuedPlan=transitionStep(transitionStep(activePlan,id("step-1","StepId"),"ready"),id("step-1","StepId"),"queued");
+  const created=recordAttempt(base,[],bound,queuedPlan);
+  const leased=transitionAttempt(created,"leased",ts);
+  const running=transitionAttempt(leased,"running",ts);
+  const retry:any={...base,id:id("attempt-2","AttemptId"),ordinal:2};
+  expect(()=>recordAttempt(retry,[running],bound,queuedPlan)).toThrow(DomainError);
+
+  const failed=transitionAttempt(running,"failed",ts);
+  expect(recordAttempt(retry,[failed],bound,queuedPlan).ordinal).toBe(2);
+ });
  it("strictly validates TaskEvent and TaskEventIntent envelopes without invoking accessors",()=>{
   const validEvent={...event};
   expect(validateTaskEvent(validEvent,0).sequence).toBe(1);
