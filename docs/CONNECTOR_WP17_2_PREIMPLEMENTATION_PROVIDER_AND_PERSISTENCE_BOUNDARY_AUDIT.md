@@ -134,3 +134,65 @@ This means:
 - No SQL, DDL, migration, backfill, application code, Finance code or deployment was changed by this audit.
 
 **Final disposition:** the provider/persistence boundary is now documented at repository level. WP-17.2 implementation remains correctly blocked by the accepted ownership/catalog gates. This audit does not bypass those gates or authorize a provider connection.
+
+
+## 9. Follow-up repository verification at `c3d2252dbf38694325670d330854c5744cc8f0e8`
+
+**Verification date:** 2026-12-21  
+**Branch:** `connector/architecture-foundation`  
+**Method:** GitHub repository tree and selected source-file reads only; no code execution against the application or external infrastructure.
+
+### 9.1 Source-tree inventory boundary
+
+The recursive Git tree at the verified HEAD contains 420 repository entries and 171 TypeScript/JavaScript source paths under `apps/` and `packages/`. The 171 paths are distributed as follows:
+
+| Area | Source paths |
+|---|---:|
+| `apps/internal` | 25 |
+| `apps/portal` | 59 |
+| `apps/web` | 32 |
+| `packages/ecosystem-runtime` | 13 |
+| `packages/financial-engine` | 9 |
+| `packages/financial-ledger` | 6 |
+| `packages/orchestrator` | 21 |
+| `packages/ui` | 6 |
+| **Total** | **171** |
+
+This is a verified path inventory, not a claim that every one of the 171 files has undergone full semantic review. The source findings below are limited to the named files inspected.
+
+### 9.2 Legacy orchestrator coupling and runtime maturity
+
+Additional selected-file inspection confirmed:
+
+- `packages/orchestrator/package.json` declares `@supabase/supabase-js` as a runtime dependency.
+- `packages/orchestrator/src/supabase.ts` constructs a service-role client from Supabase environment variables.
+- `packages/orchestrator/src/principal-lifecycle.ts` uses that client to read Principal lifecycle and Project ownership.
+- `packages/orchestrator/src/provisioner.ts` keeps live provisioning fail-closed, but its separate `checkProvisionStatus` path still reads Project status through the legacy service client.
+- The same provisioner source emits `SUPABASE_TENANT_SCHEMA` from `generateEnvVars`, including when called through the descriptive simulation result. This is legacy simulation metadata, not evidence that a tenant schema was created or a service was contacted.
+- `packages/orchestrator/src/orchestrator.ts` remains a process-local singleton with in-memory `Map` memory and a simulated agent call in non-production; the production agent call intentionally throws because no production LLM provider is configured.
+- `packages/ecosystem-runtime/package.json` contains TypeScript/Vitest development dependencies but no database client dependency. Its package entry point exports domain primitives and state machines only.
+
+These findings reinforce the existing boundary: the pure WP-17.1 runtime is not the legacy orchestrator, and the legacy orchestrator is not yet a production-grade CONNECTOR execution engine. The two must not be conflated or merged by convenience.
+
+### 9.3 Finance adapter separation
+
+The inspected `apps/portal/src/lib/financial-ledger/supabase-repository.ts` implements the Financial Ledger repository contract using existing database reads and RPCs. The separate `packages/financial-engine` inspected source remains calculation/validation logic.
+
+This reinforces the requirement to preserve the Financial Ledger as the sole authority for money movement. No attempt was made to replace the adapter, alter its RPC contract, or move Finance persistence into CONNECTOR Task Runtime.
+
+### 9.4 Required handling
+
+1. Treat the orchestrator Supabase dependency, service-role factory, Principal lifecycle calls and provisioning status read as legacy integration points requiring a future complete call-site and consumer inventory.
+2. Treat `SUPABASE_TENANT_SCHEMA` in simulation output as stale legacy metadata requiring an explicit compatibility decision before any removal or contract change.
+3. Keep live provisioning fail-closed; do not connect a provider or enable external effects as part of this audit.
+4. Do not migrate the legacy orchestrator wholesale into `packages/ecosystem-runtime`.
+5. Keep the Financial Ledger and payment/refund semantics outside the CONNECTOR runtime persistence work package.
+6. Do not implement physical Account/Workspace schema or WP-17.2 persistence while the accepted deployed-catalog gate remains open.
+
+### 9.5 Verification disposition
+
+- Working branch HEAD before this documentation update: `c3d2252dbf38694325670d330854c5744cc8f0e8`.
+- The source-tree and selected-file inspection did not modify application code.
+- No Supabase, Yandex or other infrastructure service was contacted.
+- No credentials, secrets, live database, SQL, DDL, migrations, deployment or Finance changes were involved.
+- CI #832 completed successfully on the pre-update HEAD; the documentation-only update must receive its own CI run before it is marked verified.
