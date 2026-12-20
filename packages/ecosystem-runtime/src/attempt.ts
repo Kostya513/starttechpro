@@ -59,6 +59,46 @@ export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], task:Ta
  if(attempt.ordinal!==max+1) throw new DomainError("ATTEMPT_CONFLICT","Attempt ordinal must be sequential");
  return Object.freeze({...attempt});
 }
+export function validateAttemptConsistency(task:Task,plan:ExecutionPlan,attempts:readonly Attempt[]):void {
+ validateTaskAggregate(task);
+ validateExecutionPlan(plan);
+ assertAttemptArray(attempts);
+ if(!plan.activatedAt||task.id!==plan.taskId||task.activePlanId!==plan.id||task.activePlanVersion!==plan.version)
+  throw new DomainError("ATTEMPT_CONFLICT","Attempt history must belong to the Task's current activated Plan");
+ const stepsById=new Map(plan.steps.map(step=>[step.id,step]));
+ const attemptIds=new Set<string>();
+ const ordinalsByStep=new Map<string,number[]>();
+ const activeByStep=new Map<string,number>();
+ const activeStatuses:readonly AttemptStatus[]=["created","leased","running"];
+ for(const attempt of attempts) {
+  validateAttemptEnvelope(attempt);
+  const step=stepsById.get(attempt.stepId);
+  if(attempt.taskId!==task.id||attempt.planId!==plan.id||attempt.planVersion!==plan.version||!step)
+   throw new DomainError("ATTEMPT_CONFLICT","Attempt history contains a record outside the current Task Plan");
+  if(attemptIds.has(attempt.id)) throw new DomainError("ATTEMPT_CONFLICT","Attempt history contains a duplicate Attempt identity");
+  attemptIds.add(attempt.id);
+  const ordinals=ordinalsByStep.get(attempt.stepId)??[];
+  ordinals.push(attempt.ordinal);
+  ordinalsByStep.set(attempt.stepId,ordinals);
+  if(activeStatuses.includes(attempt.status)) {
+   const activeCount=(activeByStep.get(attempt.stepId)??0)+1;
+   activeByStep.set(attempt.stepId,activeCount);
+   if(activeCount>1) throw new DomainError("ATTEMPT_CONFLICT","A Step cannot have overlapping active Attempts");
+   if(["succeeded","failed","skipped","cancelled"].includes(step.status))
+    throw new DomainError("ATTEMPT_CONFLICT","A terminal Step cannot retain an active Attempt");
+   if(!["queued","running","waiting","verifying"].includes(step.status))
+    throw new DomainError("ATTEMPT_CONFLICT","An active Attempt requires a schedulable or executing Step state");
+   if(["succeeded","partially_succeeded","failed","cancelled","expired"].includes(task.status))
+    throw new DomainError("ATTEMPT_CONFLICT","A terminal Task cannot retain an active Attempt");
+  }
+ }
+ for(const ordinals of ordinalsByStep.values()) {
+  ordinals.sort((a,b)=>a-b);
+  if(ordinals.some((ordinal,index)=>ordinal!==index+1))
+   throw new DomainError("ATTEMPT_CONFLICT","Attempt history ordinals must be contiguous per Step");
+ }
+}
+
 const transitions:Record<AttemptStatus,readonly AttemptStatus[]>={created:["leased","cancelled","abandoned"],leased:["running","cancelled","abandoned"],running:["succeeded","failed","timed_out","cancelled","abandoned"],succeeded:[],failed:[],timed_out:[],cancelled:[],abandoned:[]};
 function validateAttemptEnvelope(attempt:Attempt):void {
  assertAttemptRecord(attempt);
