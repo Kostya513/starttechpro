@@ -215,13 +215,22 @@ ORDER BY ns.nspname, cls.relname, con.conname;
 
 ```sql
 SELECT
-  schemaname,
-  tablename,
-  indexname,
-  indexdef
-FROM pg_indexes
-WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
-ORDER BY schemaname, tablename, indexname;
+  ns.nspname AS schema_name,
+  tbl.relname AS table_name,
+  idx.relname AS index_name,
+  index_meta.indisprimary AS is_primary,
+  index_meta.indisunique AS is_unique,
+  index_meta.indisvalid AS is_valid,
+  index_meta.indisready AS is_ready,
+  index_meta.indislive AS is_live,
+  pg_get_indexdef(index_meta.indexrelid) AS index_definition
+FROM pg_index index_meta
+JOIN pg_class tbl ON tbl.oid = index_meta.indrelid
+JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
+JOIN pg_class idx ON idx.oid = index_meta.indexrelid
+WHERE ns.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND ns.nspname NOT LIKE 'pg_toast%'
+ORDER BY ns.nspname, tbl.relname, idx.relname;
 ```
 
 ### 5.6 RLS policies
@@ -309,6 +318,7 @@ ORDER BY routine_schema, routine_name, grantee, privilege_type;
 ```sql
 SELECT
   ns.nspname AS schema_name,
+  pg_get_userbyid(ns.nspowner) AS schema_owner,
   COALESCE(grantee.rolname, 'PUBLIC') AS grantee,
   privilege.privilege_type,
   privilege.is_grantable
@@ -388,6 +398,52 @@ ORDER BY extname;
 ### 5.12 Migration history discovery
 
 The migration-history relation name is not assumed. First identify candidate relations from the schema inventory. Export only migration identifiers, timestamps and checksums approved by the database owner; do not assume a particular migration tool or table name.
+
+### 5.13 Database-level grants and role membership/attributes
+
+```sql
+SELECT
+  db.datname AS database_name,
+  COALESCE(grantee.rolname, 'PUBLIC') AS grantee,
+  privilege.privilege_type,
+  privilege.is_grantable
+FROM pg_database db
+CROSS JOIN LATERAL aclexplode(
+  COALESCE(db.datacl, acldefault('d', db.datdba))
+) AS privilege
+LEFT JOIN pg_roles grantee ON grantee.oid = privilege.grantee
+WHERE db.datname = current_database()
+ORDER BY db.datname, grantee, privilege.privilege_type;
+```
+
+```sql
+SELECT
+  role_meta.rolname AS role_name,
+  role_meta.rolsuper AS is_superuser,
+  role_meta.rolinherit AS inherits_privileges,
+  role_meta.rolcreaterole AS can_create_roles,
+  role_meta.rolcreatedb AS can_create_databases,
+  role_meta.rolreplication AS can_replicate,
+  role_meta.rolbypassrls AS bypasses_rls,
+  role_meta.rolcanlogin AS can_login
+FROM pg_roles role_meta
+ORDER BY role_meta.rolname;
+```
+
+```sql
+SELECT
+  granted_role.rolname AS granted_role,
+  member_role.rolname AS member_role,
+  grantor_role.rolname AS grantor_role,
+  membership.admin_option
+FROM pg_auth_members membership
+JOIN pg_roles granted_role ON granted_role.oid = membership.roleid
+JOIN pg_roles member_role ON member_role.oid = membership.member
+JOIN pg_roles grantor_role ON grantor_role.oid = membership.grantor
+ORDER BY granted_role.rolname, member_role.rolname;
+```
+
+These queries expose role and privilege metadata only. Do not export password verifiers, authentication secrets, role configuration values or credential material. If provider-managed role names are sensitive under the target environment's policy, pseudonymize consistently while preserving membership relationships and privilege attributes.
 
 ## 6. Safe handling and evidence format
 
