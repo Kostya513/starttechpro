@@ -65,7 +65,19 @@ Router должен возвращать объяснимую причину в�
 - dead-letter и ручное восстановление;
 - сохранение входов/выходов с безопасной редукцией секретов.
 
-Статусы задачи: draft, awaiting_approval, queued, running, waiting, retrying, cancelling, cancelled, completed, failed, partially_completed. Переходы валидируются сервером.
+Канонический жизненный цикл Task:
+- нетерминальные состояния: `requested`, `planning`, `awaiting_approval`, `queued`, `running`, `waiting`, `verifying`, `retrying`, `cancelling`;
+- терминальные состояния: `succeeded`, `partially_succeeded`, `failed`, `cancelled`, `expired`.
+
+Переходы разрешаются только серверной state machine согласно матрице в `docs/CONNECTOR_CANONICAL_DOMAIN_MODEL.md` и `docs/STARTTECHPRO_P0_API_EVENT_DEVICE_CONTRACTS.md`. Дополнительные обязательные инварианты:
+- `waiting` требует непустой `waiting_reason`;
+- повторная попытка создаёт новый Attempt; завершённая попытка не сбрасывается и не переиспользуется;
+- новая версия плана неизменяема после создания, а изменение плана требует повторной проверки применимости approval к точному action digest и версии policy;
+- `succeeded` допустим только после независимой проверки всех обязательных postconditions;
+- `partially_succeeded` допустим только после reconciliation, когда подтверждённые побочные эффекты отделены от безопасно остановленной оставшейся работы;
+- неизвестный результат внешнего side effect требует reconciliation, а не слепого retry.
+
+`draft`, `completed` и `partially_completed` не являются состояниями CONNECTOR Task. `completed` может встречаться в отдельном жизненном цикле Device Command, но не должен использоваться как синоним Task.
 
 Состояние в памяти процесса не является production storage. Рестарт worker не должен терять план, историю попыток или статус операции.
 
