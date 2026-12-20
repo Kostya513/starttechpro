@@ -51,6 +51,8 @@ export function recordAttempt(attempt:Attempt, prior:readonly Attempt[], task:Ta
  for(const existing of prior) validateAttemptEnvelope(existing);
  if(prior.some(a=>a.id===attempt.id || (a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId&&a.ordinal===attempt.ordinal))) throw new DomainError("ATTEMPT_CONFLICT","Attempt identity or ordinal already exists");
  const scopedPrior=prior.filter(a=>a.taskId===attempt.taskId&&a.planId===attempt.planId&&a.stepId===attempt.stepId);
+ if(scopedPrior.some(a=>!["succeeded","failed","timed_out","cancelled","abandoned"].includes(a.status)))
+  throw new DomainError("ATTEMPT_CONFLICT","A new Attempt cannot start while a prior Attempt for this Step is still active");
  const priorOrdinals=scopedPrior.map(a=>a.ordinal).sort((a,b)=>a-b);
  if(priorOrdinals.some((ordinal,index)=>ordinal!==index+1)) throw new DomainError("ATTEMPT_CONFLICT","Existing Attempt ordinals are not contiguous");
  const max=priorOrdinals.length;
