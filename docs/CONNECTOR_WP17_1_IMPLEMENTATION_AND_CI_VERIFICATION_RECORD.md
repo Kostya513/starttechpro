@@ -108,3 +108,28 @@ No Supabase, Firebase, Yandex Cloud or other new infrastructure connection is au
 **WP-17.1: complete and CI-verified within its approved pure-domain scope.**
 
 The next safe engineering activity is to maintain the WP-17.2A catalog-evidence gate and, in parallel where useful, continue repository-only design/readiness work that does not require physical schema, live database access, external infrastructure, or feature activation.
+
+
+## 8. Post-acceptance hardening verification — 2026-12-20
+
+The original WP-17.1 acceptance above remains valid. Subsequent work on the same package was a bounded post-acceptance hardening pass, not an extension of the WP-17.1 implementation scope and not a reason to keep the work package indefinitely open.
+
+The follow-up changes strengthened:
+- strict validation of domain input records and collections;
+- outcome dependency consistency and required postcondition checks;
+- sequential Attempt ordinals and rejection of overlapping active retries;
+- cross-aggregate consistency between the current Task, activated Plan, Steps and Attempt history.
+
+Latest verified working-branch HEAD: `6a716a24fa877eababaade16a59bea557beb1a31`.
+
+Latest verification: GitHub Actions CI #814, run `50678733373`, on the exact HEAD above — SUCCESS:
+- Typecheck, lint and production build — SUCCESS;
+- PostgreSQL migrations and refund integrity — SUCCESS.
+
+The PostgreSQL job ran in the repository's isolated CI test environment; this is not evidence of access to or verification against a deployed database.
+
+### Scope interpretation
+
+WP-17.1 is **COMPLETE** within its approved pure-domain scope. The follow-up checks provide additional regression confidence. They do not deliver durable persistence, atomic cross-aggregate transactions, actual policy/approval enforcement, workers, leases, outbox, recovery, or production execution. Those remain WP-17.2 responsibilities and require their own gates.
+
+The cross-aggregate Attempt validator is a pure consistency check over supplied snapshots. It is not a transactional coordinator and cannot prevent concurrent writers from committing inconsistent states; persistence adapters must enforce those invariants within the WP-17.2 transaction and concurrency model.
