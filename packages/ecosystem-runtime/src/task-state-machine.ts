@@ -9,8 +9,8 @@ const transitions: Record<TaskStatus, readonly TaskStatus[]> = {
  verifying:["succeeded","partially_succeeded","retrying","cancelling","failed"], retrying:["queued","running","cancelled","expired","failed"],
  cancelling:["cancelled","failed","partially_succeeded"], succeeded:[], partially_succeeded:[], failed:[], cancelled:[], expired:[]
 };
-export interface TaskTransition { readonly to: TaskStatus; readonly expectedRevision: number; readonly at: Timestamp; readonly reason: string; readonly reconciliationVerified?: boolean; readonly approvalVerified?: boolean; }
-const TASK_TRANSITION_FIELDS=new Set(["to","expectedRevision","at","reason","reconciliationVerified","approvalVerified"]);
+export interface TaskTransition { readonly to: TaskStatus; readonly expectedRevision: number; readonly at: Timestamp; readonly reason: string; readonly waitingReason?: string; readonly reconciliationVerified?: boolean; readonly approvalVerified?: boolean; }
+const TASK_TRANSITION_FIELDS=new Set(["to","expectedRevision","at","reason","waitingReason","reconciliationVerified","approvalVerified"]);
 function assertTaskTransitionRecord(value:unknown):asserts value is TaskTransition {
   const message="Invalid Task transition command record";
   if(value===null||typeof value!=="object"||Array.isArray(value)) throw new DomainError("INVALID_VALUE",message);
@@ -25,7 +25,8 @@ function assertTaskTransitionRecord(value:unknown):asserts value is TaskTransiti
   for(const key of ["to","expectedRevision","at","reason"]) if(!Object.prototype.hasOwnProperty.call(value,key)) throw new DomainError("INVALID_VALUE",message);
   const record=value as Record<string,unknown>;
   if((record.reconciliationVerified!==undefined&&typeof record.reconciliationVerified!=="boolean")||
-     (record.approvalVerified!==undefined&&typeof record.approvalVerified!=="boolean")) throw new DomainError("INVALID_VALUE",message);
+     (record.approvalVerified!==undefined&&typeof record.approvalVerified!=="boolean")||
+     (record.waitingReason!==undefined&&typeof record.waitingReason!=="string")) throw new DomainError("INVALID_VALUE",message);
 }
 export function transitionTask(task: Task, command: TaskTransition): Task {
   assertTaskTransitionRecord(command);
@@ -39,10 +40,17 @@ export function transitionTask(task: Task, command: TaskTransition): Task {
   if ((command.to === "queued" || command.to === "running") && (!task.activePlanId || !task.activePlanVersion)) throw new DomainError("INVALID_PLAN","Task must have an active Plan binding before execution");
   if (task.status === "awaiting_approval" && command.to === "queued" && command.approvalVerified !== true) throw new DomainError("APPROVAL_REQUIRED","Task cannot be queued until its required approval is verified");
   if (command.to === "partially_succeeded" && command.reconciliationVerified !== true) throw new DomainError("INVALID_RECONCILIATION","Partial success requires verified reconciliation");
+  if(command.to==="waiting") {
+    if(typeof command.waitingReason!=="string"||!command.waitingReason.trim()||command.waitingReason.length>512||/[\u0000-\u001f]/.test(command.waitingReason))
+      throw new DomainError("INVALID_VALUE","Entering waiting requires a bounded waiting reason");
+  } else if(command.waitingReason!==undefined) {
+    throw new DomainError("INVALID_VALUE","A waiting reason is only valid when entering waiting");
+  }
   if (typeof command.reason!=="string"||!command.reason.trim()||command.reason.length>512||/[\u0000-\u001f]/.test(command.reason)) throw new DomainError("INVALID_VALUE","Transition reason must be non-empty, bounded, and contain no control characters");
   if(task.revision>=Number.MAX_SAFE_INTEGER) throw new DomainError("INVALID_VALUE","Task revision exhausted");
   const terminal = TERMINAL_TASK_STATES.includes(command.to);
-  const next: Task = Object.freeze({...task,status:command.to,revision:(task.revision+1) as Revision,updatedAt:command.at,...(terminal?{terminalAt:command.at,terminalReason:command.reason}:{})});
+  const {waitingReason: _previousWaitingReason, ...taskWithoutWaitingReason} = task;
+  const next: Task = Object.freeze({...taskWithoutWaitingReason,status:command.to,...(command.to==="waiting"?{waitingReason:command.waitingReason as string}:{}),revision:(task.revision+1) as Revision,updatedAt:command.at,...(terminal?{terminalAt:command.at,terminalReason:command.reason}:{})});
   assertTaskScopeUnchanged(task,next); return next;
 }
 export function allowedTaskTransitions(status: TaskStatus): readonly TaskStatus[] {
