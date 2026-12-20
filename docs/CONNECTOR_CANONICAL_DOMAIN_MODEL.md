@@ -80,30 +80,39 @@ Task не хранит произвольные provider secrets. Sensitive valu
 
 ### 4.2 Lifecycle
 
-Предлагаемые Task states:
+Канонические Task states совпадают с контрактом packages/ecosystem-runtime и документом API/Event contracts.
 
-```
-requested
-  -> planning
-  -> awaiting_approval (если требуется)
-  -> queued
-  -> running
-  -> verifying
-  -> succeeded
+Нетерминальные состояния:
+requested | planning | awaiting_approval | queued | running | waiting | verifying | retrying | cancelling.
 
-Любое нетерминальное состояние:
-  -> failed | cancelled | expired
+Терминальные состояния:
+succeeded | partially_succeeded | failed | cancelled | expired.
 
-planning / awaiting_approval / queued / running / verifying
-  -> planning (только явный controlled replan с новым plan version)
-```
+completed не является Task state и не является alias для succeeded. Это значение допустимо только в отдельном lifecycle Device Command. Для состояния waiting обязателен waiting_reason, объясняющий ожидание (например, approval, offline device, external dependency, budget или manual wait).
+
+Допустимые переходы:
+
+| From | To |
+|---|---|
+| requested | planning, cancelled, expired, failed |
+| planning | awaiting_approval, queued, waiting, failed, cancelled, expired |
+| awaiting_approval | planning, queued, cancelled, expired |
+| queued | running, cancelled, expired |
+| running | waiting, verifying, retrying, cancelling, failed |
+| waiting | queued, running, cancelling, cancelled, expired, failed |
+| verifying | succeeded, partially_succeeded, retrying, cancelling, failed |
+| retrying | queued, running, cancelled, expired, failed |
+| cancelling | cancelled, failed, partially_succeeded |
+| terminal | no further transitions |
 
 Правила:
-- переходы атомарны и проверяются доменным state machine;
-- терминальные состояния нельзя перезаписать поздним событием;
-- retry создаёт новую Attempt, а не стирает прошлую;
-- replan создаёт новую версию ExecutionPlan;
-- cancel — команда, подтверждённая runtime, а не мгновенное изменение статуса;
+- переходы атомарны и проверяются доменным state machine; позднее событие не переписывает terminal state;
+- вход в waiting требует непустого waiting_reason;
+- retry создаёт новую Attempt, а не сбрасывает или переиспользует предыдущую;
+- replan создаёт новую immutable версию ExecutionPlan; ранее одобренный action при изменении digest требует новой approval;
+- cancel — команда и процесс reconciliation, а не мгновенный optimistic status flip;
+- succeeded допустим только после независимой проверки всех обязательных postconditions;
+- partially_succeeded фиксирует только доказанные завершённые side effects после reconciliation; это не эквивалент полного успеха;
 - timeout и expired — разные причины завершения;
 - повторная доставка command/event не повторяет внешний эффект.
 
@@ -189,20 +198,34 @@ Agent никогда не может выдать себе grant или повы
 - `payload` (typed, validated, bounded);
 - `data_classification`.
 
-Event examples:
-- `task.requested`
-- `task.plan.created`
-- `task.approval.required`
-- `task.approval.decided`
-- `task.started`
-- `task.step.started`
-- `task.step.completed`
-- `task.verification.failed`
-- `task.completed`
-- `task.failed`
-- `task.cancel.requested`
-- `artifact.created`
-- `device.command.acknowledged`
+Event examples (Task lifecycle names follow the canonical API/Event contract):
+- task.requested
+- task.planning.started
+- task.plan.created
+- task.approval.required
+- task.approval.decided
+- task.queued
+- task.started
+- task.waiting
+- task.retrying
+- task.cancelling
+- task.step.started
+- task.step.completed
+- task.step.failed
+- task.replanned
+- task.verification.started
+- task.verification.passed
+- task.verification.failed
+- task.cancel.requested
+- task.succeeded
+- task.partially_succeeded
+- task.cancelled
+- task.failed
+- task.expired
+- artifact.created
+- device.command.acknowledged
+
+Device Command events and states remain a separate lifecycle; a completed Device Command does not imply Task success.
 
 Events are append-only. Corrected facts are new events, not mutation of old history. Event consumers must be idempotent.
 
