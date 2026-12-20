@@ -11,7 +11,7 @@
 - Premium означает ясность, скорость, предсказуемость, доступность и визуальную цельность, а не максимальное количество эффектов.
 - Единая design system: tokens, typography, spacing, color, elevation, motion, responsive breakpoints.
 - Общие компоненты для web/portal/internal; platform-specific patterns допускаются там, где различается роль.
-- Состояния loading, empty, error, partial, offline, pending approval, running, cancelled, completed и degraded должны быть спроектированы.
+- UI должен различать состояния CONNECTOR Task (`requested`, `planning`, `awaiting_approval`, `queued`, `running`, `waiting`, `verifying`, `retrying`, `cancelling`, `succeeded`, `partially_succeeded`, `failed`, `cancelled`, `expired`) и отдельные состояния Device Command (включая `completed`). Представления loading, empty, error, partial, offline и degraded являются UI-состояниями отображения, а не значениями Task lifecycle.
 - Единый task composer доступен глобально, но контекст проекта/устройства/интеграции виден пользователю.
 - Пользователь видит план до исполнения, текущий шаг, исполнителя, используемые данные/модель, требуемые разрешения и ожидаемый результат.
 - Critical approval показывает точное действие, ресурс, последствия, объём и срок; никакого согласия «на всё».
