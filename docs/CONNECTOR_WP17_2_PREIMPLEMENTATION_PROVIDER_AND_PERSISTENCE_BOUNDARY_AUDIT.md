@@ -316,3 +316,83 @@ The defensible conclusion is therefore: **the checked-in application source curr
 Do not perform a package extraction or deletion based solely on this scan. Before any such change, separately review workspace scripts/configuration, build aliases, deployment manifests, external integrations, database objects and the intended fate of historical `agent_executions`. Preserve the Admin history as a legacy read surface until a new, explicitly scoped read model over durable Task/Plan/Step/Attempt/Event records is implemented and validated.
 
 No application code, package manifest, dependency, migration, SQL, Finance flow, provider connection, secret, deployment or live database was changed or accessed by this scan.
+
+
+## 13. Legacy-to-CONNECTOR transition map — bounded-context disposition
+
+This section translates the verified repository findings into a migration/disposition map. It is an architecture and sequencing artifact only. It does not authorize code extraction, dependency changes, schema work, provider activation or production rollout.
+
+### 13.1 Component disposition
+
+| Legacy component / evidence | Target responsibility | Transition disposition | Required guard |
+|---|---|---|---|
+| `packages/orchestrator/src/orchestrator.ts`: process-local singleton, in-memory task chain/state and Map memory | CONNECTOR Core + Durable Task Runtime + Orchestrator | Keep isolated as legacy behavior; do not extend it into the durable runtime. Introduce new application contracts and move a use case only after its owning target is implemented and verified. | No in-memory state may be represented as durable; no production task dispatch through this singleton. |
+| `packages/orchestrator/src/agents.ts`: static role/prompt presets | Agent Management / versioned Agent Catalog | Treat existing definitions only as candidate seed material. Re-author as versioned definitions with typed capabilities, tool allowlists, budgets, data classifications and policy ceilings. | A prompt or agent role is never an authorization grant; model output cannot elevate permissions. |
+| `packages/orchestrator/src/interfaces.ts` and provider enums / `IAIProvider` | Model Router + provider adapter ports | Do not treat legacy interfaces as a provider registry or production adapter set. Define provider-neutral capabilities, routing constraints, health/usage contracts and scoped credential references in a separate reviewed contract. | No raw API keys/tokens in agent context, Task/Event payloads or local-agent commands; no provider is activated by this audit. |
+| `packages/orchestrator/src/mock-apis.ts` and simulated agent calls | Test fixtures / contract fakes | Retain only as explicitly identified test/simulation material; separate mock provenance from real adapter receipts. | A mock “success” is never a real external side effect, device receipt or verified Task outcome. |
+| `packages/orchestrator/src/billing.ts` and existing Financial Ledger adapters | Existing Billing / Financial Core | Preserve the current financial bounded context and its source-of-truth. CONNECTOR may later call narrowly scoped Billing application ports; no transfer of ledger ownership. | No generic agent/device access to balances, ledger writes, refunds, payouts or money movement. |
+| `packages/orchestrator/src/provisioner.ts`, hosting/domain interfaces and Portal provisioning route | Project Infrastructure / Hosting / Integrations | Keep provisioning separate from task orchestration. Preserve current fail-closed behavior. The Portal endpoint remains unavailable until a separately approved adapter and authorization design exists. | No autonomous provisioning, no provider credentials in agents, no change to the 503 route in this transition stage. |
+| `agent_executions` and Internal Admin agent history API/page | Legacy operational history; future Monitoring read model | Preserve as historical/admin read surface while producer, retention, tenant scope and deployed dependencies remain unverified. Future task monitoring must read canonical Task/Plan/Step/Attempt/Event records through an explicit read model. | Do not reinterpret historical rows as durable runtime Tasks or silently rewrite/delete history. |
+| Process-local Map memory | Memory subsystem | Do not migrate Map contents as if they were persistent user memory. Define scoped Memory contracts only after Identity, Account, Workspace, provenance, consent and retention policies are approved. | No cross-user or cross-Workspace memory; no secret storage; no implied persistence. |
+| Legacy Supabase clients, service-role access and stale `SUPABASE_TENANT_SCHEMA` metadata | Replaceable persistence/auth/infrastructure adapters | Keep legacy source intact during this audit. Inventory each consumer and compatibility dependency before any replacement. Yandex remains a future candidate only, not an active integration. | No Supabase connection or credentials; no Yandex connection/resources; no blind provider substitution or historical migration rewrite. |
+| Existing `apps/portal`, `apps/internal`, `apps/web` surfaces | Shared StartTechPro user, operations and public surfaces | Evolve existing surfaces through shared application services. Portal is the candidate task-entry surface; Internal is an operations/read surface; Web remains public experience. | No separate CONNECTOR app/backend/identity/database/Workspace and no duplicated business rules in route handlers. |
+| `packages/ecosystem-runtime` WP-17.1 pure-domain primitives | Durable Task Runtime domain foundation | Reuse validated domain primitives as the pure-domain layer; add persistence, leases, outbox, recovery and authorization only behind separately approved ports/use cases. | Pure-domain tests do not prove transactionality, durable delivery, trusted approval or real-world execution. |
+
+### 13.2 Target ownership and contract boundaries
+
+The following ownership is the required direction for future design and implementation reviews:
+
+1. **Identity & Access** resolves the authenticated Principal and authoritative Account/Workspace memberships. CONNECTOR consumes immutable scope references; it does not own or duplicate these aggregates.
+2. **CONNECTOR Core** accepts intent, binds request context and coordinates application use cases. It does not own Projects, Billing, Workspace or provider credentials.
+3. **AI Engine** interprets and decomposes intent. Its output is untrusted proposal data until validated by domain schemas and policy.
+4. **Model Router** selects an eligible model/provider under capability, privacy, availability, latency, cost and budget constraints. It receives scoped credential references through trusted server-side adapters, never raw secrets from agents.
+5. **Agent Management** resolves a versioned agent definition and its bounded tool/capability set. An agent is not a principal and cannot grant itself authority.
+6. **Policy & Approval** evaluates actor, resource, action, scope, risk and current policy version. High-impact actions require an approval bound to the exact action digest; approval is revalidated at execution time.
+7. **Durable Task Runtime / Orchestrator** owns Task, Plan, Step, Attempt, Event, idempotency, lease/fencing, cancellation, recovery and transactional outbox semantics. A worker or agent cannot directly declare the aggregate successful.
+8. **Device Gateway / Local Agent** accepts only authenticated, audience-bound, expiring, replay-resistant typed commands. Central authorization and local device policy must both permit execution.
+9. **Computer Use / OS adapters** perform only declared capabilities and scoped operations. Prefer application/native/accessibility APIs before visual input; unrestricted shell and broad filesystem access remain excluded from the first vertical slice.
+10. **Result Verifier** independently checks expected postconditions and evidence. Command completion or agent self-report alone is insufficient.
+11. **Workspace / Artifacts** owns authorized artifact metadata, provenance and scope. Local references remain distinct from uploaded cloud objects.
+12. **Monitoring / Audit** projects canonical runtime events, policy decisions and device health; historical `agent_executions` remains a separate legacy source until disposition is approved.
+13. **Financial Core** remains the only authority for money movement. Any future Billing capability must be a narrow, separately authorized application port.
+
+### 13.3 Required execution path for the first hybrid vertical slice
+
+The first end-to-end scenario must follow this trust sequence; no direct agent-to-database or UI-to-provider shortcut is permitted:
+
+`User intent → authenticated Portal boundary → Principal + Account/Workspace resolution → Task creation → AI planning proposal → schema validation → Model Router / Agent Catalog selection → Policy decision → exact-action approval if required → durable Plan/Step/Attempt dispatch → authenticated Device Gateway → Local Agent validation + local policy → bounded OS/Computer Use action → independent postcondition verification → artifact/evidence persistence → canonical Task event/timeline → user-visible verified result`.
+
+Mandatory invariants:
+
+- Every command is bound to a Task, Step, Attempt, device audience, policy decision, expiry, nonce/sequence and idempotency key.
+- At-least-once transport is expected; exactly-once external effects are not assumed. Durable receipts and reconciliation prevent unsafe blind retries.
+- A retry creates a new Attempt. Unknown external-effect outcomes require reconciliation, not automatic repetition.
+- Cancellation stops new dispatch, signals in-flight execution and reconciles uncertain side effects before terminal completion.
+- No Task reaches `succeeded` until all required postconditions pass independently.
+- A device/agent may report observations and receipts but cannot self-issue grants, approvals or policy decisions.
+- Secrets, broad service credentials and unrestricted shell access are excluded from prompts, events, artifacts and local command payloads.
+- The first scenario excludes payments, wallet, subscriptions, refunds, payouts, autonomous provisioning and destructive local actions.
+
+### 13.4 Ordered implementation gates
+
+| Gate | Required evidence before advancing | Explicitly out of scope until separately approved |
+|---|---|---|
+| A — architecture closure | This transition map reconciled with the Master Architecture, canonical domain model, WP-16.2 plan, WP-17.2 design and hybrid vertical-slice blueprint; contradictions recorded and resolved. | Runtime code, SQL, provider/device connections. |
+| B — shared ownership readiness | WP-17.2A live catalog gate closed using the sanitized, read-only export collected by an authorized operator; Account/Workspace ownership and RLS review accepted. | ChatGPT database access; schema implementation before separate authorization. |
+| C — durable runtime implementation | Separate approval for additive persistence design, transaction boundary, repositories, outbox, leases/fencing, recovery, concurrency and security tests. | Production queue/vendor selection or deployment without separate approval. |
+| D — desktop platform spike | Measured comparison of supported desktop OS options, OS APIs, accessibility, packaging, signing, update/revoke, security and test-device feasibility; selected target recorded. | Assuming Windows from browser metadata or claiming cross-platform support from one adapter. |
+| E — Local Agent trust foundation | Approved pairing, device identity, authenticated outbound transport, typed command protocol, local policy, revoke, replay defense and emergency stop. | Arbitrary shell, broad filesystem access, hidden capture or unrestricted remote control. |
+| F — Computer Use + verification | Real-device bounded workflow, explicit session/consent, preconditions, independent postconditions, artifact provenance and negative security tests. | Treating simulated UI or mock receipts as production evidence. |
+| G — first hybrid E2E acceptance | Full Portal-to-real-device-to-verified-Workspace-artifact test, durable timeline, crash/network/revoke/cancel recovery, and regression of existing auth/projects/finance/admin behavior. | Declaring the whole CONNECTOR or all-device ecosystem complete from one vertical slice. |
+
+WP-17.2B remains blocked until Gate B is satisfied and a separate implementation authorization is given. The missing sanitized deployed-catalog export is not replaced by checked-in migration inspection or CI success.
+
+### 13.5 Current readiness assessment
+
+- **Design direction:** substantially consolidated across the reviewed architecture documents; the hybrid vertical-slice blueprint already specifies a candidate flow, command/evidence contracts and phased gates.
+- **Repository implementation:** WP-17.1 pure-domain runtime exists; the durable persistence/runtime, Model Router, versioned Agent Catalog, Device Gateway, Local Agent and Computer Use are not evidenced as implemented by the audits above.
+- **Legacy transition:** the consumer scan supports keeping the old Orchestrator isolated rather than extracting or deleting it immediately. Historical Admin execution data and legacy provisioning remain separate disposition items.
+- **Operational evidence:** CI validates repository checks only. No deployed database catalog, live provider connection, paired device, real Computer Use execution or production end-to-end verification was inspected or established.
+- **Next safe work:** review this map against the controlling architecture/contract documents, resolve any vocabulary or ownership conflicts, then define the first implementation package boundaries. Do not start schema or runtime mutation while the live catalog gate and separate approvals remain open.
+
+No application code, package manifest, dependency, migration, SQL, financial flow, provider connection, secret, deployment or live database was changed or accessed for this section.
