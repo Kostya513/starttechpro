@@ -291,3 +291,28 @@ At package level, `provisionProject` remains fail-closed and `deprovisionProject
 - Target document blob checked before edit: `d77a83c2aa57e7c5c02d43808f9ed7ae41639d6f`.
 - CI run #834 (`50687862812`) completed SUCCESS for PostgreSQL migrations/refund integrity and TypeScript validation/lint/production build.
 - This addition is documentation-only and requires its own complete CI run.
+
+
+## 12. Repository-wide source reference scan — 171 TypeScript/JavaScript files
+
+A bounded source-reference scan was completed against the recursive Git tree at `d293be83a94983ee23713e43b73fc2ca29a52763`. The tree contained 171 TypeScript/JavaScript source files under `apps/` and `packages/`: 116 application files and 55 package files. All 171 blobs were fetched and checked for direct legacy Orchestrator package imports, `AgentOrchestrator` references, known orchestrator singleton methods, provisioning function references and `agent_executions` usage.
+
+### 12.1 Findings
+
+- No direct import of `@starttechpro/orchestrator` or direct reference to `AgentOrchestrator` was found in the 116 application source files.
+- No direct import/call of the legacy Orchestrator package was found from the other workspace packages in this scan. The legacy package contains its own implementation and exports; this scan does not establish that it has no external consumers through non-source mechanisms.
+- The only application-source match for `agent_executions` is the Internal Admin GET endpoint `apps/internal/src/app/api/admin/agents/route.ts`, which reads up to 500 historical rows. Its page consumer is `apps/internal/src/app/orchestrator/page.tsx`, which fetches `/api/admin/agents` and renders the history.
+- The only Portal provisioning API match is `apps/portal/src/app/api/orchestrator/provision/route.ts`; it authenticates and returns 503, without invoking the package-level provisioner.
+- Package-local matches are confined to `packages/orchestrator` implementation, exports and tests: the in-memory `AgentOrchestrator`, the fail-closed provisioning functions and their tests.
+
+### 12.2 Confidence and limitations
+
+This is a repository-wide lexical/reference scan of all 171 checked-in TS/JS blobs at the stated commit, not a full TypeScript AST or runtime dependency-graph proof. It can miss dynamically constructed imports, reflection, generated code, external consumers, scripts outside `apps/` and `packages/`, build-time aliases, deployed code drift or database-side references. Package manifests were separately checked: none of the three app manifests declares `@starttechpro/orchestrator` as a direct dependency.
+
+The defensible conclusion is therefore: **the checked-in application source currently exposes a legacy Admin history view and a disabled Portal provisioning route, but the scan found no direct application invocation of the legacy Orchestrator runtime.** This is stronger than the earlier targeted inspection, but it is not evidence about deployed runtime traffic or production data.
+
+### 12.3 Transition decision
+
+Do not perform a package extraction or deletion based solely on this scan. Before any such change, separately review workspace scripts/configuration, build aliases, deployment manifests, external integrations, database objects and the intended fate of historical `agent_executions`. Preserve the Admin history as a legacy read surface until a new, explicitly scoped read model over durable Task/Plan/Step/Attempt/Event records is implemented and validated.
+
+No application code, package manifest, dependency, migration, SQL, Finance flow, provider connection, secret, deployment or live database was changed or accessed by this scan.
