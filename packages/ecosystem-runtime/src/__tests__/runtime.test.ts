@@ -1,5 +1,5 @@
 import { describe,it,expect } from "vitest";
-import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,createTaskPlanActivatedEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,TERMINAL_TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,DomainError } from "../index.js";
+import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,createTaskPlanActivatedEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,TERMINAL_TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,assertTaskScopeUnchanged,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
@@ -470,6 +470,25 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>validateTaskEventIntent({...validIntent,unexpected:true} as any)).toThrow(DomainError);
   expect(()=>validateTaskEventIntent({...validIntent,[Symbol("extra")]:true} as any)).toThrow(DomainError);
   expect(()=>validateTaskEventIntent(Object.defineProperty({...validIntent},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
+ });
+
+ it("validates both Task aggregates before comparing immutable scope",()=>{
+  const before=task();
+  const after=transitionTask(before,{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
+  expect(()=>assertTaskScopeUnchanged(before,after)).not.toThrow();
+
+  let beforeGetterCalls=0;
+  const unsafeBefore=Object.defineProperty({...before},"accountId",{get(){beforeGetterCalls+=1;return before.accountId;},enumerable:true});
+  expect(()=>assertTaskScopeUnchanged(unsafeBefore as any,after)).toThrow(DomainError);
+  expect(beforeGetterCalls).toBe(0);
+
+  let afterGetterCalls=0;
+  const unsafeAfter=Object.defineProperty({...after},"requestDigest",{get(){afterGetterCalls+=1;return after.requestDigest;},enumerable:true});
+  expect(()=>assertTaskScopeUnchanged(before,unsafeAfter as any)).toThrow(DomainError);
+  expect(afterGetterCalls).toBe(0);
+
+  expect(()=>assertTaskScopeUnchanged(before,{...after,unexpected:true} as any)).toThrow(DomainError);
+  expect(()=>assertTaskScopeUnchanged(before,{...after,[Symbol("extra")]:true} as any)).toThrow(DomainError);
  });
 
  it("validates Task aggregates before comparing event-intent transitions",()=>{
