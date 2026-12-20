@@ -196,3 +196,60 @@ This reinforces the requirement to preserve the Financial Ledger as the sole aut
 - No Supabase, Yandex or other infrastructure service was contacted.
 - No credentials, secrets, live database, SQL, DDL, migrations, deployment or Finance changes were involved.
 - CI #832 completed successfully on the pre-update HEAD; the documentation-only update must receive its own CI run before it is marked verified.
+
+
+## 10. Legacy Orchestrator capability-boundary review
+
+**Verification date:** 2026-12-21  
+**Reviewed HEAD:** `b62dca4a82ef724648a3caacc511173ab798fc78`  
+**Scope:** selected Orchestrator package files and application package manifests. This is a focused architecture review, not a full call-site/consumer inventory.
+
+### 10.1 Package boundary is currently too broad
+
+The `@starttechpro/orchestrator` package currently declares `@supabase/supabase-js`, `pgvector` and `zod` as dependencies. Its root export barrel re-exports agent definitions, the in-memory orchestrator, billing, provisioning, domain, hosting, maintenance and live-editor modules together.
+
+This means the package boundary does not represent one cohesive CONNECTOR capability. It combines legacy production-chain orchestration with billing and external infrastructure operations. The package must not be treated as the future CONNECTOR Core or copied wholesale into `packages/ecosystem-runtime`.
+
+### 10.2 Existing agent chain is demonstrative, not a durable runtime
+
+Selected source inspection of `orchestrator.ts`, `agents.ts` and `types.ts` confirms:
+
+- `AgentOrchestrator` is a process-local singleton; task chain, step position, agent state and short/long-term memory live in process memory.
+- The production chain is sequential and supports only a fixed set of product types.
+- Human review is selected by hard-coded agent roles (Architect/Designer), not by a persisted, exact-action Approval bound to action digest and policy version.
+- `callAgent` returns simulated output outside production and deliberately throws in production because no production LLM provider is configured.
+- The long-term memory methods currently operate on an in-memory `Map`; the comment about future pgvector persistence is not an implemented Memory service.
+- Agent definitions hard-code provider/model identifiers and prompt presets. The Developer preset still contains a Supabase integration instruction, which is stale relative to the accepted provider strategy and must not be treated as an approved implementation directive.
+
+Therefore these files are reusable only as historical product/role vocabulary or migration input after review. They do not supply durable task execution, a Model Router, production Agent Management, persistent Memory, policy enforcement, retry/recovery, cancellation or result verification.
+
+### 10.3 Existing provider interfaces are not CONNECTOR ports
+
+`interfaces.ts` defines broad interfaces for AI, Git, domain, hosting and notifications. Their configuration objects pass raw API keys/tokens as strings, and the AI interface has no explicit model capability profile, routing policy, privacy/data-processing constraints, budget reservation, provider health or normalized usage contract.
+
+The presence of `IAIProvider` and provider enums is not evidence of a provider registry or real provider adapters. Reusing these interfaces unchanged would carry their legacy assumptions into CONNECTOR. New ports must use scoped credential references, typed capability contracts and server-side policy/routing decisions; secrets must never be passed to agents or local executors.
+
+### 10.4 Mock adapter success semantics need isolation
+
+The selected `mock-apis.ts` implementations return successful-looking domain registration, DNS, SSL, hosting deployment, Git and notification results without performing those external effects. The source labels them development/test mocks and states that production factories fail closed until real adapters exist.
+
+Any future UI, task timeline or monitoring must identify simulation/mock results explicitly. A mock `success: true` must never be interpreted as a verified external side effect or as evidence that a domain, deployment, notification or Git change actually occurred.
+
+### 10.5 Preserve bounded contexts during decomposition
+
+The next architecture transition should be performed through explicit, separately reviewed seams:
+
+1. Keep Financial Billing/Ledger ownership and all existing payment/refund/wallet semantics unchanged.
+2. Keep Project provisioning, domains and hosting as separate legacy Project/Infrastructure capabilities; do not grant the general task runtime unrestricted provider credentials.
+3. Introduce CONNECTOR Agent Catalog and Model Router contracts independently of static presets and legacy `IAIProvider`.
+4. Keep the new durable Task Runtime as the owner of Task/Plan/Step/Attempt/Event lifecycle; do not extend the process-local singleton to imitate durability.
+5. Introduce Policy/Approval, Device Gateway and Local Execution as independently scoped capabilities, with the approved hybrid vertical slice as the integration target.
+6. Preserve mock adapters for tests only and require explicit simulated-vs-real execution provenance in any future result contract.
+
+No code extraction or package dependency change is authorized by this review. The full consumer/call-site inventory remains a separate prerequisite before changing exports, dependencies or module ownership.
+
+### 10.6 CI and change verification
+
+- Previous documentation-only commit `b62dca4a82ef724648a3caacc511173ab798fc78` passed CI run #833 (`50687562052`): PostgreSQL migrations/refund integrity SUCCESS; TypeScript validation, unit tests, lint and production build SUCCESS.
+- This section is a documentation-only addition. Its commit requires a separate complete CI run.
+- No application source, package manifest, dependency, migration, SQL, Finance flow, provider connection, secret, deployment or live database was changed or accessed.
