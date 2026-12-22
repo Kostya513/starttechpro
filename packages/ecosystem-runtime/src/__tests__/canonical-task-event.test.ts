@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DomainError } from "../errors.js";
-import { identifier, timestamp } from "../primitives.js";
+import { identifier, positiveInteger, timestamp, type Sequence } from "../primitives.js";
 import {
   CANONICAL_TASK_EVENT_TYPES,
   validateCanonicalTaskEvent,
@@ -16,7 +16,7 @@ const validEvent = (overrides: Record<string, unknown> = {}) => ({
   taskId: id("task-1", "TaskId"),
   accountId: id("account-1", "AccountId"),
   workspaceId: id("workspace-1", "WorkspaceId"),
-  sequence: 1,
+  sequence: positiveInteger(1, "EventSequence") as Sequence,
   occurredAt,
   actorType: "principal",
   actorId: "principal-1",
