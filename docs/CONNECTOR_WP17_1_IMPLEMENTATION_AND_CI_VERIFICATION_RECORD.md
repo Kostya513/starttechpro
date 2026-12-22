@@ -161,3 +161,51 @@ A targeted read-only source audit compared the implemented `packages/ecosystem-r
 5. Only after those domain-level gaps are closed, carry the verified contracts into the separately gated WP-17.2 persistence design. This does not waive the WP-17.2A.8 live catalog gate or authorize WP-17.2B.
 
 **Disposition:** WP-17.1 remains complete for its originally implemented pure-domain feature set, but canonical lifecycle/event conformance has outstanding follow-up work. Do not describe the package as fully conformant to the complete canonical event catalog until this addendum's gaps are resolved.
+
+### 8.4 Event envelope reconciliation — 2026-12-22
+
+A focused comparison of the canonical domain event contract (§6), the P0 API/Event contract (§5), and the current pure-domain TaskEvent implementation resolves the apparent envelope-boundary ambiguity as follows.
+
+#### Canonical relationship
+
+1. The canonical Event contract defines the shared event vocabulary and semantic envelope for the StartTechPro ecosystem.
+2. TaskEvent is the Task Runtime specialization of that shared envelope. It is not a competing event system and does not replace device, artifact, integration, or other bounded-context event contracts.
+3. Task lifecycle events MUST carry Task scope and the Task-stream ordering metadata required by the runtime. Step and Attempt references are optional because not every Task event describes a particular Step or Attempt.
+4. Step and Attempt lifecycle facts MUST use the same TaskEvent envelope with the corresponding stepId and/or attemptId; separate top-level StepEvent and AttemptEvent envelope types are not required by the canonical contract. Their payload schemas and intent builders remain explicitly typed and event-specific.
+
+#### Field mapping
+
+| Canonical / API field | Task Runtime domain representation |
+|---|---|
+| eventId | branded Task event identifier |
+| eventType | versioned canonical event name |
+| schemaVersion | numeric schema version in the domain package; transport serialization may encode it as the API contract specifies |
+| taskId | required Task reference |
+| accountId | required Account scope copied from the validated Task |
+| workspaceId | optional Workspace scope copied from the validated Task; absence is represented consistently at serialization |
+| stepId, attemptId | optional references for Step/Attempt-scoped events |
+| sequence | contiguous per-Task event-stream sequence |
+| occurredAt | domain occurrence timestamp |
+| actor.type, actor.id | flattened domain actorType, actorId; API serialization nests them under actor |
+| correlationId, causationId | matching domain correlation/causation identifiers |
+| dataClassification | domain classification field; API serialization uses the canonical field name |
+
+The API's nested actor object is a transport shape, not a separate actor model. The canonical actor vocabulary is principal, worker, device, and system; the current domain values service and actorReference are legacy implementation details and must not be carried forward as canonical names.
+
+#### Event semantic mapping
+
+- Task aggregate creation represents the request entering the system and therefore emits task.requested; it must not expose a competing task.created lifecycle event.
+- task.plan.created describes creation of an immutable plan version. Plan activation is a separate domain fact and must not be mislabeled as plan creation. If activation is retained as an event, it requires an explicitly approved event name and payload contract; it is not silently aliased to task.plan.created.
+- State-transition events are emitted using the canonical semantic event names (for example task.planning.started, task.queued, task.started, task.waiting, task.retrying, task.cancelling, and the canonical terminal events). A generic task.status_changed event is not a substitute for the required semantic vocabulary.
+- Approval-required/decided, verification, cancellation-request, replan, Step, Attempt, and artifact facts are explicit typed event contracts. Their payloads must not claim an approval, side effect, receipt, or verification that the domain layer has not independently established.
+
+#### Implementation constraints
+
+- Preserve one TaskEvent envelope and one per-Task sequence; do not add parallel event stores or duplicate event aggregates.
+- Add explicit accountId, optional workspaceId, optional stepId, and optional attemptId envelope fields. Scope values must be derived from validated domain aggregates, never trusted from caller-supplied event payloads.
+- Replace legacy actor naming with the canonical actor vocabulary. Mapping a legacy service actor to worker or system requires a semantic decision at the trusted adapter boundary; it must not be guessed in the pure domain.
+- Keep event payloads strict, bounded, immutable, schema-versioned, and specific to each event type.
+- This reconciliation is a pure-domain contract decision only. It does not authorize persistence, outbox, SQL/DDL, migrations, live database access, API routes, worker infrastructure, or production activation.
+
+**Disposition:** the envelope relationship is reconciled. The implementation gaps in §8.1 remain open until the canonical TaskEvent fields, actor vocabulary, event names, payload contracts, and regression tests are implemented and verified.
+
