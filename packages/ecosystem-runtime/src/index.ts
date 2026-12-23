@@ -9,3 +9,4 @@ export * from "./step-state-machine.js";
 export * from "./attempt.js";
 export * from "./task-event.js";
 export * from "./outcome.js";
+export * from "./canonical-task-event.js";
