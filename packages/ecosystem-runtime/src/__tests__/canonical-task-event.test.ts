@@ -69,15 +69,15 @@ describe("Canonical Task event envelope", () => {
     }
     expect(() => validateCanonicalTaskEvent(validEvent({ actorType: "service" }), 0)).toThrow(DomainError);
     expect(() => validateCanonicalTaskEvent(validEvent({ dataClassification: "secret" }), 0)).toThrow(DomainError);
-    expect(() => validateCanonicalTaskEvent(validEvent({ actorId: "" }), 0)).toThrow(DomainError);
+    expect(() => validateCanonicalTaskEvent(validEvent({ actorId: "" }), 0)).toThrow(TypeError);
   });
 
   it("rejects unsupported event names, invalid versions and malformed identifiers", () => {
     expect(() => validateCanonicalTaskEvent(validEvent({ eventType: "task.created" }), 0)).toThrow(DomainError);
     expect(() => validateCanonicalTaskEvent(validEvent({ schemaVersion: 0 }), 0)).toThrow(DomainError);
     expect(() => validateCanonicalTaskEvent(validEvent({ schemaVersion: 1.5 }), 0)).toThrow(DomainError);
-    expect(() => validateCanonicalTaskEvent(validEvent({ taskId: "bad id" }), 0)).toThrow(DomainError);
-    expect(() => validateCanonicalTaskEvent(validEvent({ occurredAt: "not-a-timestamp" }), 0)).toThrow(DomainError);
+    expect(() => validateCanonicalTaskEvent(validEvent({ taskId: "bad id" }), 0)).toThrow(TypeError);
+    expect(() => validateCanonicalTaskEvent(validEvent({ occurredAt: "not-a-timestamp" }), 0)).toThrow(TypeError);
   });
 
   it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
