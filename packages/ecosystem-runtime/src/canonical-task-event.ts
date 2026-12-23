@@ -3,7 +3,7 @@ import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value
 import {
   identifier, positiveInteger, timestamp,
   type AccountId, type AttemptId, type CausationId, type CorrelationId,
-  type Sequence, type StepId, type TaskEventId, type TaskId, type Timestamp, type WorkspaceId
+  type ProjectId, type Sequence, type StepId, type TaskEventId, type TaskId, type Timestamp, type WorkspaceId
 } from "./primitives.js";
 
 /** Task Runtime specialization of the shared StartTechPro event envelope. */
@@ -104,4 +104,37 @@ export function validateCanonicalTaskEvent(event: CanonicalTaskEvent, previousSe
     payload: freezeJsonValue(event.payload),
     sequence: positiveInteger(event.sequence, "EventSequence") as Sequence
   });
+}
+
+
+/** Version 1 payload for task.requested. Ownership scope is carried by the event envelope. */
+export interface TaskRequestedEventPayload {
+  readonly projectId: ProjectId | null;
+  readonly requestDigest: string;
+  readonly requestReference: string | null;
+}
+
+const TASK_REQUESTED_PAYLOAD_FIELDS = new Set(["projectId", "requestDigest", "requestReference"]);
+
+/** Validates the bounded, versioned request facts without duplicating Account/Workspace scope. */
+export function validateTaskRequestedEventPayload(payload: TaskRequestedEventPayload): TaskRequestedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_REQUESTED_PAYLOAD_FIELDS,
+    ["projectId", "requestDigest", "requestReference"],
+    "Invalid task.requested payload"
+  );
+  if (payload.projectId !== null) identifier(payload.projectId, "ProjectId");
+  if (typeof payload.requestDigest !== "string" || !/^[a-f0-9]{32,128}$/i.test(payload.requestDigest)) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.requested request digest");
+  }
+  if (payload.requestReference !== null && (
+    typeof payload.requestReference !== "string" ||
+    !payload.requestReference.trim() ||
+    payload.requestReference.length > 256 ||
+    /[\\u0000-\\u001f]/.test(payload.requestReference)
+  )) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.requested request reference");
+  }
+  return Object.freeze({ ...payload });
 }
