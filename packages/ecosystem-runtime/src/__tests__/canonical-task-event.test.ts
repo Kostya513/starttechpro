@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import { DomainError } from "../errors.js";
 import { createTask, type Task } from "../task.js";
 import { identifier, positiveInteger, timestamp, type Sequence } from "../primitives.js";
+import { transitionTask } from "../task-state-machine.js";
 import {
   CANONICAL_TASK_EVENT_TYPES,
   validateCanonicalTaskEvent,
   validateTaskRequestedEventPayload,
   createTaskRequestedEvent,
+  createTaskPlanningStartedEvent,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -278,5 +280,169 @@ describe("createTaskRequestedEvent", () => {
     const withSymbol = context() as Record<string | symbol, unknown>;
     withSymbol[Symbol("unexpected")] = true;
     expect(() => createTaskRequestedEvent(task, withSymbol as never)).toThrow(DomainError);
+  });
+});
+
+
+describe("createTaskPlanningStartedEvent", () => {
+  const makeTask = (overrides: Record<string, unknown> = {}) => createTask({
+    id: id("task-planning-1", "TaskId"),
+    principalId: id("principal-1", "PrincipalId"),
+    accountId: id("account-planning-1", "AccountId"),
+    workspaceId: id("workspace-planning-1", "WorkspaceId"),
+    projectId: id("project-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "c".repeat(64),
+    requestReference: "request:planning-001",
+    ...overrides
+  } as Parameters<typeof createTask>[0]);
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-planning-1", "TaskEventId"),
+    occurredAt: timestamp("2026-12-22T10:01:00.000Z"),
+    actorType: "worker" as const,
+    actorId: "planner-worker-1",
+    correlationId: id("correlation-planning-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  const transitionToPlanning = (task: Task, reason = "Planning has started") =>
+    transitionTask(task, {
+      to: "planning",
+      expectedRevision: task.revision,
+      at: timestamp("2026-12-22T10:01:00.000Z"),
+      reason
+    });
+
+  it("builds the event from the exact requested-to-planning aggregate transition", () => {
+    const before = makeTask();
+    const after = transitionToPlanning(before);
+    const event = createTaskPlanningStartedEvent(before, after, context(), "Planning has started");
+
+    expect(event.eventType).toBe("task.planning.started");
+    expect(event.schemaVersion).toBe(1);
+    expect(event.taskId).toBe(before.id);
+    expect(event.accountId).toBe(before.accountId);
+    expect(event.workspaceId).toBe(before.workspaceId);
+    expect(event.sequence).toBe(1);
+    expect(event.occurredAt).toBe(context().occurredAt);
+    expect(event.actorType).toBe("worker");
+    expect(event.actorId).toBe("planner-worker-1");
+    expect(event.payload).toEqual({ reason: "Planning has started" });
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("continues the per-Task event sequence from the aggregate cursor", () => {
+    const before = makeTask({ lastEventSequence: 5 });
+    const after = transitionToPlanning(before);
+    const event = createTaskPlanningStartedEvent(
+      before,
+      after,
+      context({ previousSequence: 5 }),
+      "Planning resumed from the current cursor"
+    );
+
+    expect(event.sequence).toBe(6);
+    expect(event.taskId).toBe(before.id);
+    expect(() => createTaskPlanningStartedEvent(
+      before,
+      after,
+      context({ previousSequence: 4 }),
+      "Planning resumed"
+    )).toThrow(DomainError);
+  });
+
+  it("derives immutable Account and Workspace scope from the validated Task", () => {
+    const before = makeTask();
+    const after = transitionToPlanning(before);
+    const event = createTaskPlanningStartedEvent(before, after, context(), "Planning started");
+
+    expect(event.accountId).toBe("account-planning-1");
+    expect(event.workspaceId).toBe("workspace-planning-1");
+    expect(() => createTaskPlanningStartedEvent(
+      before,
+      { ...after, accountId: id("other-account", "AccountId") } as Task,
+      context(),
+      "Planning started"
+    )).toThrow(DomainError);
+    expect(() => createTaskPlanningStartedEvent(
+      before,
+      { ...after, workspaceId: id("other-workspace", "WorkspaceId") } as Task,
+      context(),
+      "Planning started"
+    )).toThrow(DomainError);
+  });
+
+  it("rejects invalid source or destination states and fabricated transitions", () => {
+    const requested = makeTask();
+    const planning = transitionToPlanning(requested);
+    const alreadyPlanning = transitionTask(planning, {
+      to: "waiting",
+      expectedRevision: planning.revision,
+      at: timestamp("2026-12-22T10:02:00.000Z"),
+      reason: "Waiting for input",
+      waitingReason: "User input required"
+    });
+
+    expect(() => createTaskPlanningStartedEvent(planning, planning, context(), "Planning started")).toThrow(DomainError);
+    expect(() => createTaskPlanningStartedEvent(requested, requested, context(), "Planning started")).toThrow(DomainError);
+    expect(() => createTaskPlanningStartedEvent(requested, alreadyPlanning, context(), "Planning started")).toThrow(DomainError);
+    expect(() => createTaskPlanningStartedEvent(
+      requested,
+      { ...planning, updatedAt: timestamp("2026-12-22T10:01:30.000Z") } as Task,
+      context(),
+      "Planning started"
+    )).toThrow(DomainError);
+  });
+
+  it("requires a bounded non-empty reason without control characters", () => {
+    const before = makeTask();
+    const after = transitionToPlanning(before);
+    for (const reason of ["", "   ", "r".repeat(513), "reason\\u0000invalid", "reason\\u001finvalid"]) {
+      expect(() => createTaskPlanningStartedEvent(before, after, context(), reason)).toThrow(DomainError);
+    }
+    expect(createTaskPlanningStartedEvent(before, after, context(), "r".repeat(512)).payload).toEqual({
+      reason: "r".repeat(512)
+    });
+  });
+
+  it("accepts each canonical actor type and preserves actor identity", () => {
+    const before = makeTask();
+    const after = transitionToPlanning(before);
+    for (const actorType of ["principal", "worker", "device", "system"] as const) {
+      const event = createTaskPlanningStartedEvent(
+        before,
+        after,
+        context({ actorType, actorId: actorType + "-actor" }),
+        "Planning started"
+      );
+      expect(event.actorType).toBe(actorType);
+      expect(event.actorId).toBe(actorType + "-actor");
+    }
+  });
+
+  it("rejects malformed event context and invalid timestamps", () => {
+    const before = makeTask();
+    const after = transitionToPlanning(before);
+    expect(() => createTaskPlanningStartedEvent(
+      before,
+      after,
+      context({ unexpected: true }) as never,
+      "Planning started"
+    )).toThrow(DomainError);
+    expect(() => createTaskPlanningStartedEvent(
+      before,
+      after,
+      context({ actorType: "service" }) as never,
+      "Planning started"
+    )).toThrow(DomainError);
+    expect(() => createTaskPlanningStartedEvent(
+      before,
+      after,
+      context({ occurredAt: "not-a-timestamp" }) as never,
+      "Planning started"
+    )).toThrow(DomainError);
   });
 });
