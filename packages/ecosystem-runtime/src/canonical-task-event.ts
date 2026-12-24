@@ -2,10 +2,11 @@ import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
 import { validateTaskAggregate, type Task } from "./task.js";
 import { transitionTask, type TaskTransition } from "./task-state-machine.js";
+import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
 import {
   identifier, positiveInteger, timestamp,
   type AccountId, type AttemptId, type CausationId, type CorrelationId,
-  type ProjectId, type Sequence, type StepId, type TaskEventId, type TaskId, type Timestamp, type WorkspaceId
+  type PlanId, type PlanVersion, type ProjectId, type Sequence, type StepId, type TaskEventId, type TaskId, type Timestamp, type WorkspaceId
 } from "./primitives.js";
 
 /** Task Runtime specialization of the shared StartTechPro event envelope. */
@@ -311,6 +312,118 @@ export function createTaskPlanningStartedEvent(
     taskId: after.id,
     accountId: after.accountId,
     workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
+
+/** Version 1 payload identifying an immutable, not-yet-activated Plan snapshot. */
+export interface TaskPlanCreatedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly planSchemaVersion: number;
+  readonly stepCount: number;
+  readonly provenanceDigest: string;
+}
+
+const TASK_PLAN_CREATED_PAYLOAD_FIELDS = new Set([
+  "planId", "planVersion", "planSchemaVersion", "stepCount", "provenanceDigest"
+]);
+
+/** Validates the compact reference to the immutable plan snapshot. */
+export function validateTaskPlanCreatedEventPayload(
+  payload: TaskPlanCreatedEventPayload
+): TaskPlanCreatedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_PLAN_CREATED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "planSchemaVersion", "stepCount", "provenanceDigest"],
+    "Invalid task.plan.created payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (!Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1 ||
+      !Number.isSafeInteger(payload.planSchemaVersion) || payload.planSchemaVersion < 1 ||
+      !Number.isSafeInteger(payload.stepCount) || payload.stepCount < 1 ||
+      typeof payload.provenanceDigest !== "string" ||
+      !/^[a-f0-9]{32,128}$/i.test(payload.provenanceDigest)) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.plan.created plan reference");
+  }
+  return Object.freeze({ ...payload });
+}
+
+/** Trusted event facts plus the previously persisted per-Task event cursor. */
+export interface TaskPlanCreatedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_PLAN_CREATED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.plan.created from a validated planning Task and its immutable,
+ * unactivated Plan snapshot. Activation is a separate lifecycle fact.
+ * Persistence must atomically append the event and advance lastEventSequence.
+ */
+export function createTaskPlanCreatedEvent(
+  task: Task,
+  plan: ExecutionPlan,
+  context: TaskPlanCreatedEventContext
+): CanonicalTaskEvent {
+  validateTaskAggregate(task);
+  validateExecutionPlan(plan);
+  assertPlainRecord(
+    context,
+    TASK_PLAN_CREATED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.plan.created event context"
+  );
+
+  if (
+    task.status !== "planning" ||
+    plan.taskId !== task.id ||
+    plan.activatedAt !== undefined ||
+    plan.createdAt !== context.occurredAt ||
+    plan.steps.some(step => step.status !== "pending") ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== task.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.plan.created requires a new unactivated Plan for the current planning Task and event cursor");
+  }
+  if (context.actorType === "principal" && context.actorId !== task.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  const payload = validateTaskPlanCreatedEventPayload({
+    planId: plan.id,
+    planVersion: plan.version,
+    planSchemaVersion: plan.schemaVersion,
+    stepCount: plan.steps.length,
+    provenanceDigest: plan.provenanceDigest
+  });
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.plan.created",
+    schemaVersion: 1,
+    taskId: task.id,
+    accountId: task.accountId,
+    workspaceId: task.workspaceId ?? null,
     sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
     occurredAt: context.occurredAt,
     actorType: context.actorType,
