@@ -13,6 +13,8 @@ import {
   createTaskPlanCreatedEvent,
   validateTaskPlanCreatedEventPayload,
   createTaskStartedEvent,
+  createTaskWaitingEvent,
+  validateTaskWaitingEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -770,3 +772,239 @@ describe("createTaskStartedEvent", () => {
   });
 });
 
+
+
+describe("task.waiting event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    reason: "Execution is paused",
+    waitingReason: "Waiting for user approval",
+    ...overrides
+  });
+
+  it("accepts bounded non-empty reasons and returns an immutable payload", () => {
+    const payload = validateTaskWaitingEventPayload(validPayload());
+    expect(payload).toEqual(validPayload());
+    expect(Object.isFrozen(payload)).toBe(true);
+    expect(validateTaskWaitingEventPayload(validPayload({
+      reason: "r".repeat(512),
+      waitingReason: "w".repeat(512)
+    })).reason).toHaveLength(512);
+  });
+
+  it("rejects empty, whitespace-only, oversized and actual control characters", () => {
+    const controlCharacters = [String.fromCharCode(0), String.fromCharCode(31)];
+    for (const field of ["reason", "waitingReason"] as const) {
+      for (const invalid of ["", "   ", "x".repeat(513), ...controlCharacters.map(char => "before" + char + "after")]) {
+        expect(() => validateTaskWaitingEventPayload(validPayload({ [field]: invalid }))).toThrow(DomainError);
+      }
+    }
+  });
+
+  it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
+    expect(() => validateTaskWaitingEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskWaitingEventPayload(withSymbol as never)).toThrow(DomainError);
+
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "reason", { enumerable: true, get: () => "Execution is paused" });
+    expect(() => validateTaskWaitingEventPayload(withGetter as never)).toThrow(DomainError);
+
+    const withHiddenField = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withHiddenField, "reason", { enumerable: false, value: "Execution is paused" });
+    expect(() => validateTaskWaitingEventPayload(withHiddenField as never)).toThrow(DomainError);
+
+    const nonPlain = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskWaitingEventPayload(nonPlain as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskWaitingEvent", () => {
+  const planningAt = timestamp("2026-12-22T10:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
+  const runningAt = timestamp("2026-12-22T10:03:00.000Z");
+  const waitingAt = timestamp("2026-12-22T10:04:00.000Z");
+
+  const makeTask = (overrides: Record<string, unknown> = {}) => createTask({
+    id: id("task-waiting-1", "TaskId"),
+    principalId: id("principal-waiting-1", "PrincipalId"),
+    accountId: id("account-waiting-1", "AccountId"),
+    workspaceId: id("workspace-waiting-1", "WorkspaceId"),
+    projectId: id("project-waiting-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "b".repeat(64),
+    requestReference: "request:waiting-001",
+    ...overrides
+  } as Parameters<typeof createTask>[0]);
+
+  const toPlanning = (task: Task) => transitionTask(task, {
+    to: "planning",
+    expectedRevision: task.revision,
+    at: planningAt,
+    reason: "Planning has started"
+  });
+
+  const toRunning = (task: Task) => {
+    const planning = toPlanning(task);
+    const withPlan = {
+      ...planning,
+      activePlanId: id("plan-waiting-1", "PlanId"),
+      activePlanVersion: positiveInteger(1, "PlanVersion") as PlanVersion
+    } as Task;
+    const queued = transitionTask(withPlan, {
+      to: "queued",
+      expectedRevision: withPlan.revision,
+      at: queuedAt,
+      reason: "Plan is ready for execution"
+    });
+    return transitionTask(queued, {
+      to: "running",
+      expectedRevision: queued.revision,
+      at: runningAt,
+      reason: "Execution has started"
+    });
+  };
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-waiting-1", "TaskEventId"),
+    occurredAt: waitingAt,
+    actorType: "worker" as const,
+    actorId: "execution-worker-1",
+    correlationId: id("correlation-waiting-1", "CorrelationId"),
+    causationId: id("cause-waiting-1", "CausationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  const transitionToWaiting = (task: Task, reason = "Execution is paused", waitingReason = "Waiting for user approval") =>
+    transitionTask(task, {
+      to: "waiting",
+      expectedRevision: task.revision,
+      at: waitingAt,
+      reason,
+      waitingReason
+    });
+
+  it("builds task.waiting from the exact planning-to-waiting transition", () => {
+    const before = toPlanning(makeTask());
+    const reason = "Planning requires additional input";
+    const waitingReason = "Waiting for the user to provide project requirements";
+    const after = transitionToWaiting(before, reason, waitingReason);
+    const event = createTaskWaitingEvent(before, after, context(), reason);
+
+    expect(event).toMatchObject({
+      eventType: "task.waiting",
+      schemaVersion: 1,
+      taskId: before.id,
+      accountId: before.accountId,
+      workspaceId: before.workspaceId,
+      sequence: 1,
+      occurredAt: waitingAt,
+      actorType: "worker",
+      actorId: "execution-worker-1",
+      correlationId: context().correlationId,
+      causationId: context().causationId,
+      dataClassification: "internal",
+      payload: { reason, waitingReason }
+    });
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("builds task.waiting from the exact running-to-waiting transition", () => {
+    const before = toRunning(makeTask());
+    const after = transitionToWaiting(before, "Execution is blocked", "Waiting for an external service response");
+    const event = createTaskWaitingEvent(before, after, context(), "Execution is blocked");
+
+    expect(event.eventType).toBe("task.waiting");
+    expect(event.taskId).toBe(before.id);
+    expect(event.sequence).toBe(1);
+    expect(event.payload).toEqual({
+      reason: "Execution is blocked",
+      waitingReason: "Waiting for an external service response"
+    });
+  });
+
+  it("continues the per-Task event cursor and rejects stale or exhausted sequences", () => {
+    const before = { ...toPlanning(makeTask()), lastEventSequence: 7 } as Task;
+    const after = transitionToWaiting(before);
+    expect(createTaskWaitingEvent(before, after, context({ previousSequence: 7 }), "Execution is paused").sequence).toBe(8);
+    expect(() => createTaskWaitingEvent(before, after, context({ previousSequence: 6 }), "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(before, after, context({ previousSequence: 8 }), "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(
+      before,
+      after,
+      context({ previousSequence: Number.MAX_SAFE_INTEGER }),
+      "Execution is paused"
+    )).toThrow(DomainError);
+  });
+
+  it("rejects invalid source or destination states and fabricated aggregate transitions", () => {
+    const requested = makeTask();
+    const planning = toPlanning(requested);
+    const waiting = transitionToWaiting(planning);
+    const running = toRunning(makeTask());
+    const runningWaiting = transitionToWaiting(running);
+
+    expect(() => createTaskWaitingEvent(requested, waiting, context(), "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(planning, planning, context(), "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(running, running, context(), "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(planning, runningWaiting, context(), "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(
+      planning,
+      { ...waiting, revision: waiting.revision + 1 } as Task,
+      context(),
+      "Execution is paused"
+    )).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(
+      planning,
+      { ...waiting, updatedAt: planning.updatedAt } as Task,
+      context(),
+      "Execution is paused"
+    )).toThrow(DomainError);
+  });
+
+  it("rejects tampered waiting reasons and mismatched principal actors", () => {
+    const before = toPlanning(makeTask());
+    const after = transitionToWaiting(before);
+    expect(() => createTaskWaitingEvent(
+      before,
+      { ...after, waitingReason: "A different, fabricated reason" } as Task,
+      context(),
+      "Execution is paused"
+    )).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(
+      before,
+      after,
+      context({ actorType: "principal", actorId: "another-principal" }),
+      "Execution is paused"
+    )).toThrow(DomainError);
+    expect(createTaskWaitingEvent(
+      before,
+      after,
+      context({ actorType: "principal", actorId: before.principalId }),
+      "Execution is paused"
+    ).actorId).toBe(before.principalId);
+  });
+
+  it("rejects malformed reasons and event contexts", () => {
+    const before = toPlanning(makeTask());
+    const after = transitionToWaiting(before);
+    for (const reason of [
+      "", "   ", "r".repeat(513),
+      "reason" + String.fromCharCode(0),
+      "reason" + String.fromCharCode(31)
+    ]) {
+      expect(() => createTaskWaitingEvent(before, after, context(), reason)).toThrow(DomainError);
+    }
+    expect(() => createTaskWaitingEvent(before, after, context({ unexpected: true }) as never, "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(before, after, context({ actorType: "service" }) as never, "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(before, after, context({ previousSequence: -1 }), "Execution is paused")).toThrow(DomainError);
+    expect(() => createTaskWaitingEvent(before, after, context({ occurredAt: "not-a-timestamp" }) as never, "Execution is paused")).toThrow(DomainError);
+
+    const withGetter = context() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "execution-worker-1" });
+    expect(() => createTaskWaitingEvent(before, after, withGetter as never, "Execution is paused")).toThrow(DomainError);
+  });
+});
