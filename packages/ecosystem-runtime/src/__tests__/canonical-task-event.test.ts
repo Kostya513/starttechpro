@@ -671,11 +671,15 @@ describe("createTaskPlanActivatedEvent", () => {
     ...overrides
   } as Parameters<typeof createTask>[0]);
 
-  const toPlanning = (task: Task) => transitionTask(task, {
-    to: "planning",
-    expectedRevision: task.revision,
-    at: planCreatedAt,
-    reason: "Planning has started"
+  const toPlanning = (task: Task): Task => ({
+    ...transitionTask(task, {
+      to: "planning",
+      expectedRevision: task.revision,
+      at: planCreatedAt,
+      reason: "Planning has started"
+    }),
+    // The planning-started event is assumed persisted before Plan activation.
+    lastEventSequence: 1
   });
 
   const makePlan = (task: Task, overrides: Record<string, unknown> = {}) =>
