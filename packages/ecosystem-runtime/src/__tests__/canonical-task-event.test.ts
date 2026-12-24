@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DomainError } from "../errors.js";
 import { createTask, type Task } from "../task.js";
-import { identifier, positiveInteger, timestamp, type Sequence } from "../primitives.js";
+import { identifier, positiveInteger, timestamp, type Sequence, type PlanVersion } from "../primitives.js";
 import { transitionTask } from "../task-state-machine.js";
 import { createExecutionPlan, activateExecutionPlan, type ExecutionPlan } from "../execution-plan.js";
 import {
@@ -454,7 +454,7 @@ describe("createTaskPlanningStartedEvent", () => {
 describe("task.plan.created event payload", () => {
   const validPayload = (overrides: Record<string, unknown> = {}) => ({
     planId: id("plan-payload-1", "PlanId"),
-    planVersion: 1,
+    planVersion: positiveInteger(1, "PlanVersion") as PlanVersion,
     planSchemaVersion: 1,
     stepCount: 2,
     provenanceDigest: "d".repeat(64),
@@ -515,7 +515,7 @@ describe("createTaskPlanCreatedEvent", () => {
     createExecutionPlan({
       id: id("plan-created-1", "PlanId"),
       taskId: task.id,
-      version: 1,
+      version: positiveInteger(1, "PlanVersion") as PlanVersion,
       schemaVersion: 1,
       createdAt: planAt,
       steps: [{
