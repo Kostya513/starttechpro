@@ -576,7 +576,7 @@ export function validateTaskWaitingEventPayload(
       typeof value !== "string" ||
       !value.trim() ||
       value.length > 512 ||
-      /[\\u0000-\\u001f]/.test(value)
+      /[\u0000-\u001f]/.test(value)
     ) {
       throw new DomainError("INVALID_VALUE", "Invalid task.waiting " + field);
     }
