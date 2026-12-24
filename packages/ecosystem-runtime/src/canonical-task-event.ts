@@ -1,6 +1,7 @@
 import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
 import { validateTaskAggregate, type Task } from "./task.js";
+import { transitionTask, type TaskTransition } from "./task-state-machine.js";
 import {
   identifier, positiveInteger, timestamp,
   type AccountId, type AttemptId, type CausationId, type CorrelationId,
@@ -203,4 +204,120 @@ export function createTaskRequestedEvent(
     dataClassification: "internal",
     payload: { ...payload }
   }, 0);
+}
+
+
+/** Version 1 payload for task.planning.started. */
+export interface TaskPlanningStartedEventPayload {
+  readonly reason: string;
+}
+
+const TASK_PLANNING_STARTED_PAYLOAD_FIELDS = new Set(["reason"]);
+
+/** Validates the bounded reason attached to the requested-to-planning transition. */
+export function validateTaskPlanningStartedEventPayload(
+  payload: TaskPlanningStartedEventPayload
+): TaskPlanningStartedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_PLANNING_STARTED_PAYLOAD_FIELDS,
+    ["reason"],
+    "Invalid task.planning.started payload"
+  );
+  if (
+    typeof payload.reason !== "string" ||
+    !payload.reason.trim() ||
+    payload.reason.length > 512 ||
+    /[\\u0000-\\u001f]/.test(payload.reason)
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.planning.started reason");
+  }
+  return Object.freeze({ reason: payload.reason });
+}
+
+/** Trusted event facts plus the previously persisted per-Task event cursor. */
+export interface TaskPlanningStartedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_PLANNING_STARTED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.planning.started only for the exact validated requested -> planning
+ * aggregate transition. The event cursor must match the Task's persisted cursor;
+ * persistence must atomically append this event and advance lastEventSequence.
+ */
+export function createTaskPlanningStartedEvent(
+  before: Task,
+  after: Task,
+  context: TaskPlanningStartedEventContext,
+  reason: string
+): CanonicalTaskEvent {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
+  assertPlainRecord(
+    context,
+    TASK_PLANNING_STARTED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.planning.started event context"
+  );
+
+  if (
+    before.status !== "requested" ||
+    after.status !== "planning" ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== before.lastEventSequence ||
+    after.lastEventSequence !== before.lastEventSequence
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.planning.started requires the requested-to-planning transition and current event cursor");
+  }
+
+  const payload = validateTaskPlanningStartedEventPayload({ reason });
+  const command: TaskTransition = {
+    to: "planning",
+    expectedRevision: before.revision,
+    at: context.occurredAt,
+    reason: payload.reason
+  };
+  const expected = transitionTask(before, command);
+  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
+  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
+  if (
+    actualEntries.length !== expectedEntries.length ||
+    actualEntries.some(([key, value], index) =>
+      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
+    )
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.planning.started must describe the exact validated Task transition");
+  }
+
+  if (context.previousSequence >= Number.MAX_SAFE_INTEGER) {
+    throw new DomainError("INVALID_EVENT_SEQUENCE", "Task event sequence exhausted");
+  }
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.planning.started",
+    schemaVersion: 1,
+    taskId: after.id,
+    accountId: after.accountId,
+    workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
 }
