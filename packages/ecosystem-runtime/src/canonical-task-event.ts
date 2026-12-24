@@ -228,7 +228,7 @@ export function validateTaskPlanningStartedEventPayload(
     typeof payload.reason !== "string" ||
     !payload.reason.trim() ||
     payload.reason.length > 512 ||
-    /[\\u0000-\\u001f]/.test(payload.reason)
+    /[\u0000-\u001f]/.test(payload.reason)
   ) {
     throw new DomainError("INVALID_VALUE", "Invalid task.planning.started reason");
   }
