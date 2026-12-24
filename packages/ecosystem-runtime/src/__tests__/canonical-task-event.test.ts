@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DomainError } from "../errors.js";
+import { createTask, type Task } from "../task.js";
 import { identifier, positiveInteger, timestamp, type Sequence } from "../primitives.js";
 import {
   CANONICAL_TASK_EVENT_TYPES,
   validateCanonicalTaskEvent,
   validateTaskRequestedEventPayload,
+  createTaskRequestedEvent,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -176,5 +178,105 @@ describe("task.requested event payload", () => {
     const validated = validateTaskRequestedEventPayload(validPayload());
     expect(Object.isFrozen(validated)).toBe(true);
     expect(() => { (validated as { requestDigest: string }).requestDigest = "b".repeat(64); }).toThrow(TypeError);
+  });
+});
+
+
+describe("createTaskRequestedEvent", () => {
+  const makeTask = (overrides: Record<string, unknown> = {}) => createTask({
+    id: id("task-builder-1", "TaskId"),
+    principalId: id("principal-1", "PrincipalId"),
+    accountId: id("account-1", "AccountId"),
+    workspaceId: id("workspace-1", "WorkspaceId"),
+    projectId: id("project-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "b".repeat(64),
+    requestReference: "request:builder-001",
+    ...overrides
+  } as Parameters<typeof createTask>[0]);
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-builder-1", "TaskEventId"),
+    occurredAt,
+    actorType: "principal" as const,
+    actorId: "principal-1",
+    correlationId: id("correlation-builder-1", "CorrelationId"),
+    ...overrides
+  });
+
+  it("builds the initial event from immutable Task ownership and request scope", () => {
+    const task = makeTask();
+    const event = createTaskRequestedEvent(task, context());
+
+    expect(event.eventType).toBe("task.requested");
+    expect(event.schemaVersion).toBe(1);
+    expect(event.taskId).toBe(task.id);
+    expect(event.accountId).toBe(task.accountId);
+    expect(event.workspaceId).toBe(task.workspaceId);
+    expect(event.sequence).toBe(1);
+    expect(event.occurredAt).toBe(task.createdAt);
+    expect(event.payload).toEqual({
+      projectId: task.projectId,
+      requestDigest: task.requestDigest,
+      requestReference: task.requestReference
+    });
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("preserves absent optional Workspace and Project scope as null in the payload", () => {
+    const task = makeTask({ workspaceId: undefined, projectId: undefined, requestReference: undefined });
+    const event = createTaskRequestedEvent(task, context());
+    expect(event.workspaceId).toBeNull();
+    expect(event.payload).toEqual({
+      projectId: null,
+      requestDigest: task.requestDigest,
+      requestReference: null
+    });
+  });
+
+  it("accepts trusted worker, device and system actors without remapping them", () => {
+    const task = makeTask();
+    for (const actorType of ["worker", "device", "system"] as const) {
+      const event = createTaskRequestedEvent(task, context({ actorType, actorId: actorType + "-1" }));
+      expect(event.actorType).toBe(actorType);
+      expect(event.actorId).toBe(actorType + "-1");
+    }
+  });
+
+  it("requires a principal actor to match the Task creator", () => {
+    expect(() => createTaskRequestedEvent(makeTask(), context({ actorId: "another-principal" }))).toThrow(DomainError);
+  });
+
+  it("rejects Tasks that are not in the initial requested revision and event sequence", () => {
+    const task = makeTask();
+    for (const patch of [
+      { status: "planning" },
+      { revision: 1 },
+      { lastEventSequence: 1 }
+    ]) {
+      expect(() => createTaskRequestedEvent({ ...task, ...patch } as Task, context())).toThrow(DomainError);
+    }
+  });
+
+  it("requires the event occurrence timestamp to equal Task creation time", () => {
+    expect(() => createTaskRequestedEvent(
+      makeTask(),
+      context({ occurredAt: timestamp("2026-12-22T10:00:01.000Z") })
+    )).toThrow(DomainError);
+  });
+
+  it("rejects malformed context records and unsupported actor types", () => {
+    const task = makeTask();
+    expect(() => createTaskRequestedEvent(task, context({ unexpected: true }) as never)).toThrow(DomainError);
+    expect(() => createTaskRequestedEvent(task, context({ actorType: "service" }) as never)).toThrow(DomainError);
+
+    const withGetter = context() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "principal-1" });
+    expect(() => createTaskRequestedEvent(task, withGetter as never)).toThrow(DomainError);
+
+    const withSymbol = context() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => createTaskRequestedEvent(task, withSymbol as never)).toThrow(DomainError);
   });
 });
