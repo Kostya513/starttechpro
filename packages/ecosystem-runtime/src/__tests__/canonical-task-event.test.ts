@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DomainError } from "../errors.js";
 import { createTask, type Task } from "../task.js";
 import { identifier, positiveInteger, timestamp, type Sequence, type PlanVersion } from "../primitives.js";
-import { transitionTask, activateTaskPlan } from "../task-state-machine.js";
+import { transitionTask } from "../task-state-machine.js";
 import { createExecutionPlan, activateExecutionPlan, type ExecutionPlan } from "../execution-plan.js";
 import {
   CANONICAL_TASK_EVENT_TYPES,
@@ -12,8 +12,6 @@ import {
   createTaskPlanningStartedEvent,
   createTaskPlanCreatedEvent,
   validateTaskPlanCreatedEventPayload,
-  validateTaskPlanActivatedEventPayload,
-  createTaskPlanActivatedEvent,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -38,7 +36,7 @@ const validEvent = (overrides: Record<string, unknown> = {}) => ({
 
 describe("Canonical Task event envelope", () => {
   it("accepts the complete canonical event vocabulary", () => {
-    expect(CANONICAL_TASK_EVENT_TYPES).toHaveLength(24);
+    expect(CANONICAL_TASK_EVENT_TYPES).toHaveLength(23);
     for (const eventType of CANONICAL_TASK_EVENT_TYPES) {
       expect(validateCanonicalTaskEvent(validEvent({ eventType }), 0).eventType).toBe(eventType);
     }
@@ -632,152 +630,3 @@ describe("createTaskPlanCreatedEvent", () => {
   });
 });
 
-
-describe("task.plan.activated event payload", () => {
-  const validPayload = () => ({
-    planId: id("plan-activated-1", "PlanId"),
-    planVersion: positiveInteger(1, "PlanVersion") as PlanVersion,
-    planSchemaVersion: 1,
-    provenanceDigest: "a".repeat(64)
-  });
-
-  it("accepts a valid immutable Plan reference", () => {
-    expect(validateTaskPlanActivatedEventPayload(validPayload())).toEqual(validPayload());
-  });
-
-  it("rejects malformed versions, identifiers, digests and unknown fields", () => {
-    const malformedPlanVersion = { ...validPayload(), planVersion: 0 };
-    expect(() => validateTaskPlanActivatedEventPayload(malformedPlanVersion as never)).toThrow(DomainError);
-    expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), planSchemaVersion: 1.5 })).toThrow(DomainError);
-    expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), planId: "bad id" } as never)).toThrow();
-    expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), provenanceDigest: "z".repeat(64) })).toThrow(DomainError);
-    expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), unexpected: true } as never)).toThrow(DomainError);
-  });
-});
-
-describe("createTaskPlanActivatedEvent", () => {
-  const planCreatedAt = timestamp("2026-12-22T10:01:00.000Z");
-  const activatedAt = timestamp("2026-12-22T10:02:00.000Z");
-
-  const makeTask = (overrides: Record<string, unknown> = {}) => createTask({
-    id: id("task-plan-activated-1", "TaskId"),
-    principalId: id("principal-plan-activated-1", "PrincipalId"),
-    accountId: id("account-plan-activated-1", "AccountId"),
-    workspaceId: id("workspace-plan-activated-1", "WorkspaceId"),
-    projectId: id("project-plan-activated-1", "ProjectId"),
-    createdAt: occurredAt,
-    requestDigest: "b".repeat(64),
-    requestReference: "request:plan-activated-001",
-    ...overrides
-  } as Parameters<typeof createTask>[0]);
-
-  const toPlanning = (task: Task): Task => ({
-    ...transitionTask(task, {
-      to: "planning",
-      expectedRevision: task.revision,
-      at: planCreatedAt,
-      reason: "Planning has started"
-    }),
-    // The planning-started event is assumed persisted before Plan activation.
-    lastEventSequence: 1
-  });
-
-  const makePlan = (task: Task, overrides: Record<string, unknown> = {}) =>
-    createExecutionPlan({
-      id: id("plan-activated-1", "PlanId"),
-      taskId: task.id,
-      version: positiveInteger(1, "PlanVersion") as PlanVersion,
-      schemaVersion: 1,
-      createdAt: planCreatedAt,
-      steps: [{
-        id: id("step-plan-activated-1", "StepId"),
-        key: "build.website",
-        required: true,
-        dependsOn: [],
-        postconditions: ["Website build passes"],
-        status: "pending"
-      }],
-      provenanceDigest: "c".repeat(64),
-      ...overrides
-    } as Parameters<typeof createExecutionPlan>[0]);
-
-  const context = (overrides: Record<string, unknown> = {}) => ({
-    eventId: id("event-plan-activated-1", "TaskEventId"),
-    occurredAt: activatedAt,
-    actorType: "worker" as const,
-    actorId: "planner-worker-1",
-    correlationId: id("correlation-plan-activated-1", "CorrelationId"),
-    previousSequence: 1,
-    ...overrides
-  });
-
-  const activated = (task: Task, plan = makePlan(task), at = activatedAt) => {
-    const activatedPlan = activateExecutionPlan(plan, undefined, at);
-    const after = activateTaskPlan(task, activatedPlan, task.revision, at);
-    return { activatedPlan, after };
-  };
-
-  it("builds the event from the exact Task-to-Plan activation", () => {
-    const before = toPlanning(makeTask());
-    const { activatedPlan, after } = activated(before);
-    const event = createTaskPlanActivatedEvent(before, after, activatedPlan, context());
-
-    expect(event).toMatchObject({
-      eventType: "task.plan.activated",
-      schemaVersion: 1,
-      taskId: before.id,
-      accountId: before.accountId,
-      workspaceId: before.workspaceId,
-      sequence: 2,
-      occurredAt: activatedAt,
-      actorType: "worker",
-      actorId: "planner-worker-1",
-      dataClassification: "internal",
-      payload: {
-        planId: activatedPlan.id,
-        planVersion: 1,
-        planSchemaVersion: 1,
-        provenanceDigest: activatedPlan.provenanceDigest
-      }
-    });
-    expect(Object.isFrozen(event)).toBe(true);
-    expect(Object.isFrozen(event.payload)).toBe(true);
-  });
-
-  it("continues the per-Task event sequence and rejects a stale cursor", () => {
-    const before = { ...toPlanning(makeTask()), lastEventSequence: 7 } as Task;
-    const { activatedPlan, after } = activated(before);
-    expect(createTaskPlanActivatedEvent(before, after, activatedPlan, context({ previousSequence: 7 })).sequence).toBe(8);
-    expect(() => createTaskPlanActivatedEvent(before, after, activatedPlan, context({ previousSequence: 6 }))).toThrow(DomainError);
-  });
-
-  it("rejects a mismatched Task, unactivated Plan and activation timestamp", () => {
-    const before = toPlanning(makeTask());
-    const { activatedPlan, after } = activated(before);
-    expect(() => createTaskPlanActivatedEvent(before, after, makePlan(toPlanning(makeTask())), context())).toThrow(DomainError);
-    expect(() => createTaskPlanActivatedEvent(before, after, makePlan(before), context())).toThrow(DomainError);
-    expect(() => createTaskPlanActivatedEvent(before, after, activatedPlan, context({
-      occurredAt: timestamp("2026-12-22T10:03:00.000Z")
-    }))).toThrow(DomainError);
-  });
-
-  it("rejects fabricated aggregate transitions and principal actor mismatch", () => {
-    const before = toPlanning(makeTask());
-    const { activatedPlan, after } = activated(before);
-    expect(() => createTaskPlanActivatedEvent(before, { ...after, revision: before.revision } as Task, activatedPlan, context())).toThrow(DomainError);
-    expect(() => createTaskPlanActivatedEvent(before, after, activatedPlan, context({
-      actorType: "principal",
-      actorId: "different-principal"
-    }))).toThrow(DomainError);
-  });
-
-  it("does not encode approval or queueing as an implication of activation", () => {
-    const before = toPlanning(makeTask());
-    const { activatedPlan, after } = activated(before);
-    const event = createTaskPlanActivatedEvent(before, after, activatedPlan, context());
-    expect(event.eventType).toBe("task.plan.activated");
-    expect(event.payload).not.toHaveProperty("approved");
-    expect(event.payload).not.toHaveProperty("queued");
-    expect(after.status).toBe("planning");
-  });
-});
