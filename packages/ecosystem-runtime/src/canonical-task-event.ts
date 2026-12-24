@@ -201,6 +201,6 @@ export function createTaskRequestedEvent(
     correlationId: context.correlationId,
     ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
     dataClassification: "internal",
-    payload
+    payload: { ...payload }
   }, 0);
 }
