@@ -625,6 +625,7 @@ export function createTaskWaitingEvent(
   if (
     (before.status !== "planning" && before.status !== "running") ||
     after.status !== "waiting" ||
+    !Object.isFrozen(after) ||
     !Number.isSafeInteger(context.previousSequence) ||
     context.previousSequence < 0 ||
     context.previousSequence !== before.lastEventSequence ||
