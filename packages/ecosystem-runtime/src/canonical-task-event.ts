@@ -1,5 +1,6 @@
 import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
+import { validateTaskAggregate, type Task } from "./task.js";
 import {
   identifier, positiveInteger, timestamp,
   type AccountId, type AttemptId, type CausationId, type CorrelationId,
@@ -137,4 +138,69 @@ export function validateTaskRequestedEventPayload(payload: TaskRequestedEventPay
     throw new DomainError("INVALID_VALUE", "Invalid task.requested request reference");
   }
   return Object.freeze({ ...payload });
+}
+
+
+/** Trusted caller facts needed to construct the initial canonical Task event. */
+export interface TaskRequestedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+}
+
+const TASK_REQUESTED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId"
+]);
+
+/**
+ * Builds the canonical task.requested fact from the validated initial Task aggregate.
+ * Ownership scope is never accepted separately from the aggregate.
+ */
+export function createTaskRequestedEvent(
+  task: Task,
+  context: TaskRequestedEventContext
+): CanonicalTaskEvent {
+  validateTaskAggregate(task);
+  assertPlainRecord(
+    context,
+    TASK_REQUESTED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId"],
+    "Invalid task.requested event context"
+  );
+
+  if (task.status !== "requested" || task.revision !== 0 || task.lastEventSequence !== 0) {
+    throw new DomainError("INVALID_VALUE", "task.requested requires the initial Task aggregate state");
+  }
+  if (context.occurredAt !== task.createdAt) {
+    throw new DomainError("INVALID_TIMESTAMP", "task.requested must use the Task creation timestamp");
+  }
+  if (context.actorType === "principal" && context.actorId !== task.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  const payload = validateTaskRequestedEventPayload({
+    projectId: task.projectId ?? null,
+    requestDigest: task.requestDigest,
+    requestReference: task.requestReference ?? null
+  });
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.requested",
+    schemaVersion: 1,
+    taskId: task.id,
+    accountId: task.accountId,
+    workspaceId: task.workspaceId ?? null,
+    sequence: positiveInteger(1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload
+  }, 0);
 }
