@@ -4,6 +4,7 @@ import { identifier, positiveInteger, timestamp, type Sequence } from "../primit
 import {
   CANONICAL_TASK_EVENT_TYPES,
   validateCanonicalTaskEvent,
+  validateTaskRequestedEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -108,5 +109,72 @@ describe("Canonical Task event envelope", () => {
 
     expect(() => validateCanonicalTaskEvent(validEvent({ payload: undefined }), 0)).toThrow(DomainError);
     expect(() => validateCanonicalTaskEvent(validEvent({ payload: { nested: Number.NaN } }), 0)).toThrow(DomainError);
+  });
+});
+
+
+describe("task.requested event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    projectId: id("project-1", "ProjectId"),
+    requestDigest: "a".repeat(64),
+    requestReference: "request:website-001",
+    ...overrides
+  });
+
+  it("accepts a valid project scope and a null project scope", () => {
+    expect(validateTaskRequestedEventPayload(validPayload()).projectId).toBe("project-1");
+    expect(validateTaskRequestedEventPayload(validPayload({ projectId: null })).projectId).toBeNull();
+  });
+
+  it("accepts hexadecimal request digests from 32 through 128 characters", () => {
+    for (const length of [32, 64, 128]) {
+      const digest = "a".repeat(length);
+      expect(validateTaskRequestedEventPayload(validPayload({ requestDigest: digest })).requestDigest).toBe(digest);
+    }
+    expect(validateTaskRequestedEventPayload(validPayload({ requestDigest: "A".repeat(32) })).requestDigest).toBe("A".repeat(32));
+  });
+
+  it("rejects malformed request digests and invalid project identifiers", () => {
+    for (const requestDigest of ["", "a".repeat(31), "a".repeat(129), "g".repeat(32), "a".repeat(31) + "!"]) {
+      expect(() => validateTaskRequestedEventPayload(validPayload({ requestDigest }))).toThrow(DomainError);
+    }
+    expect(() => validateTaskRequestedEventPayload(validPayload({ projectId: "bad project" }))).toThrow(TypeError);
+  });
+
+  it("accepts null or bounded non-empty request references", () => {
+    expect(validateTaskRequestedEventPayload(validPayload({ requestReference: null })).requestReference).toBeNull();
+    expect(validateTaskRequestedEventPayload(validPayload({ requestReference: "  ref-1  " })).requestReference).toBe("  ref-1  ");
+    expect(validateTaskRequestedEventPayload(validPayload({ requestReference: "r".repeat(256) })).requestReference).toHaveLength(256);
+  });
+
+  it("rejects empty, whitespace-only, oversized and control-character references", () => {
+    for (const requestReference of ["", "   ", "r".repeat(257), "ref\u0000x", "ref\u001fx"]) {
+      expect(() => validateTaskRequestedEventPayload(validPayload({ requestReference }))).toThrow(DomainError);
+    }
+  });
+
+  it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
+    expect(() => validateTaskRequestedEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskRequestedEventPayload(withSymbol as never)).toThrow(DomainError);
+
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "requestReference", { enumerable: true, get: () => "request:website-001" });
+    expect(() => validateTaskRequestedEventPayload(withGetter as never)).toThrow(DomainError);
+
+    const withHiddenField = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withHiddenField, "requestReference", { enumerable: false, value: "request:website-001" });
+    expect(() => validateTaskRequestedEventPayload(withHiddenField as never)).toThrow(DomainError);
+
+    const nonPlain = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskRequestedEventPayload(nonPlain as never)).toThrow(DomainError);
+  });
+
+  it("returns an immutable validated payload", () => {
+    const validated = validateTaskRequestedEventPayload(validPayload());
+    expect(Object.isFrozen(validated)).toBe(true);
+    expect(() => { (validated as { requestDigest: string }).requestDigest = "b".repeat(64); }).toThrow(TypeError);
   });
 });
