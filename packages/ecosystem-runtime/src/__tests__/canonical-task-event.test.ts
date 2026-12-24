@@ -335,7 +335,7 @@ describe("createTaskPlanningStartedEvent", () => {
   });
 
   it("continues the per-Task event sequence from the aggregate cursor", () => {
-    const before = makeTask({ lastEventSequence: 5 });
+    const before = { ...makeTask(), lastEventSequence: 5 } as Task;
     const after = transitionToPlanning(before);
     const event = createTaskPlanningStartedEvent(
       before,
@@ -400,7 +400,7 @@ describe("createTaskPlanningStartedEvent", () => {
   it("requires a bounded non-empty reason without control characters", () => {
     const before = makeTask();
     const after = transitionToPlanning(before);
-    for (const reason of ["", "   ", "r".repeat(513), "reason\\u0000invalid", "reason\\u001finvalid"]) {
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0) + "invalid", "reason" + String.fromCharCode(31) + "invalid"]) {
       expect(() => createTaskPlanningStartedEvent(before, after, context(), reason)).toThrow(DomainError);
     }
     expect(createTaskPlanningStartedEvent(before, after, context(), "r".repeat(512)).payload).toEqual({
