@@ -451,7 +451,7 @@ export function validateTaskStartedEventPayload(payload: TaskStartedEventPayload
   identifier(payload.planId, "PlanId");
   if (!Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1 ||
       typeof payload.reason !== "string" || !payload.reason.trim() ||
-      payload.reason.length > 512 || /[\\u0000-\\u001f]/.test(payload.reason)) {
+      payload.reason.length > 512 || /[\u0000-\u001f]/.test(payload.reason)) {
     throw new DomainError("INVALID_VALUE", "Invalid task.started plan binding or reason");
   }
   return Object.freeze({ planId: payload.planId, planVersion: payload.planVersion, reason: payload.reason });
