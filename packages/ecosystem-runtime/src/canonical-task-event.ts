@@ -1,7 +1,7 @@
 import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
 import { validateTaskAggregate, type Task } from "./task.js";
-import { activateTaskPlan, transitionTask, type TaskTransition } from "./task-state-machine.js";
+import { transitionTask, type TaskTransition } from "./task-state-machine.js";
 import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
 import {
   identifier, positiveInteger, timestamp,
@@ -11,7 +11,7 @@ import {
 
 /** Task Runtime specialization of the shared StartTechPro event envelope. */
 export const CANONICAL_TASK_EVENT_TYPES = Object.freeze([
-  "task.requested", "task.planning.started", "task.plan.created", "task.plan.activated",
+  "task.requested", "task.planning.started", "task.plan.created",
   "task.approval.required", "task.approval.decided", "task.queued",
   "task.started", "task.waiting", "task.retrying", "task.cancelling",
   "task.step.started", "task.step.completed", "task.step.failed",
@@ -435,130 +435,3 @@ export function createTaskPlanCreatedEvent(
   }, context.previousSequence);
 }
 
-
-/** Version 1 payload identifying the activated immutable Plan version. */
-export interface TaskPlanActivatedEventPayload {
-  readonly planId: PlanId;
-  readonly planVersion: PlanVersion;
-  readonly planSchemaVersion: number;
-  readonly provenanceDigest: string;
-}
-
-const TASK_PLAN_ACTIVATED_PAYLOAD_FIELDS = new Set([
-  "planId", "planVersion", "planSchemaVersion", "provenanceDigest"
-]);
-
-/** Validates the compact reference to the immutable Plan version bound for execution. */
-export function validateTaskPlanActivatedEventPayload(
-  payload: TaskPlanActivatedEventPayload
-): TaskPlanActivatedEventPayload {
-  assertPlainRecord(
-    payload,
-    TASK_PLAN_ACTIVATED_PAYLOAD_FIELDS,
-    ["planId", "planVersion", "planSchemaVersion", "provenanceDigest"],
-    "Invalid task.plan.activated payload"
-  );
-  identifier(payload.planId, "PlanId");
-  if (
-    !Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1 ||
-    !Number.isSafeInteger(payload.planSchemaVersion) || payload.planSchemaVersion < 1 ||
-    typeof payload.provenanceDigest !== "string" ||
-    !/^[a-f0-9]{32,128}$/i.test(payload.provenanceDigest)
-  ) {
-    throw new DomainError("INVALID_VALUE", "Invalid task.plan.activated Plan reference");
-  }
-  return Object.freeze({ ...payload });
-}
-
-/** Trusted event facts plus the previously persisted per-Task event cursor. */
-export interface TaskPlanActivatedEventContext {
-  readonly eventId: TaskEventId;
-  readonly occurredAt: Timestamp;
-  readonly actorType: CanonicalEventActorType;
-  readonly actorId: string;
-  readonly correlationId: CorrelationId;
-  readonly causationId?: CausationId;
-  readonly previousSequence: number;
-}
-
-const TASK_PLAN_ACTIVATED_CONTEXT_FIELDS = new Set([
-  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
-]);
-
-/**
- * Builds task.plan.activated only for the exact validated Plan activation and
- * Task binding. It does not imply approval or queueing; those are separate facts.
- * Persistence must atomically append this event and advance lastEventSequence.
- */
-export function createTaskPlanActivatedEvent(
-  before: Task,
-  after: Task,
-  plan: ExecutionPlan,
-  context: TaskPlanActivatedEventContext
-): CanonicalTaskEvent {
-  validateTaskAggregate(before);
-  validateTaskAggregate(after);
-  validateExecutionPlan(plan);
-  assertPlainRecord(
-    context,
-    TASK_PLAN_ACTIVATED_CONTEXT_FIELDS,
-    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
-    "Invalid task.plan.activated event context"
-  );
-
-  if (
-    (before.status !== "planning" && before.status !== "awaiting_approval") ||
-    !Number.isSafeInteger(context.previousSequence) ||
-    context.previousSequence < 0 ||
-    context.previousSequence !== before.lastEventSequence ||
-    after.lastEventSequence !== before.lastEventSequence ||
-    plan.activatedAt !== context.occurredAt
-  ) {
-    throw new DomainError(
-      "INVALID_VALUE",
-      "task.plan.activated requires a planning or awaiting-approval Task, matching activation timestamp, and current event cursor"
-    );
-  }
-  if (context.actorType === "principal" && context.actorId !== before.principalId) {
-    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
-  }
-  if (context.previousSequence >= Number.MAX_SAFE_INTEGER) {
-    throw new DomainError("INVALID_EVENT_SEQUENCE", "Task event sequence exhausted");
-  }
-
-  const expected = activateTaskPlan(before, plan, before.revision, context.occurredAt);
-  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
-  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
-  if (
-    actualEntries.length !== expectedEntries.length ||
-    actualEntries.some(([key, value], index) =>
-      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
-    )
-  ) {
-    throw new DomainError("INVALID_VALUE", "task.plan.activated must describe the exact validated Task Plan binding");
-  }
-
-  const payload = validateTaskPlanActivatedEventPayload({
-    planId: plan.id,
-    planVersion: plan.version,
-    planSchemaVersion: plan.schemaVersion,
-    provenanceDigest: plan.provenanceDigest
-  });
-
-  return validateCanonicalTaskEvent({
-    eventId: context.eventId,
-    eventType: "task.plan.activated",
-    schemaVersion: 1,
-    taskId: after.id,
-    accountId: after.accountId,
-    workspaceId: after.workspaceId ?? null,
-    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
-    occurredAt: context.occurredAt,
-    actorType: context.actorType,
-    actorId: context.actorId,
-    correlationId: context.correlationId,
-    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
-    dataClassification: "internal",
-    payload: { ...payload }
-  }, context.previousSequence);
-}
