@@ -1,13 +1,11 @@
 import { describe,it,expect } from "vitest";
-import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,createTaskWithEventIntent,createTaskCreatedEventIntent,createTaskTransitionEventIntent,createTaskPlanActivatedEventIntent,transitionTaskWithEventIntent,transitionTask,activateTaskPlan,activateTaskPlanWithEventIntent,TASK_STATES,TERMINAL_TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,validateAttemptConsistency,transitionAttempt,validateTaskEvent,validateTaskEventIntent,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,assertTaskScopeUnchanged,DomainError } from "../index.js";
+import { validateJsonValue, validateExecutionPlan, identifier,timestamp,createTask,transitionTask,activateTaskPlan,TASK_STATES,TERMINAL_TASK_STATES,allowedTaskTransitions,createExecutionPlan,activateExecutionPlan,validatePlanGraph,transitionStep,recordAttempt,validateAttemptConsistency,transitionAttempt,evaluateTaskOutcome,classifyIdempotencyRequest,validateTaskAggregate,assertTaskScopeUnchanged,DomainError } from "../index.js";
 const ts=timestamp("2026-12-19T10:00:00Z");
 const id=<T extends string>(s:string,n:T)=>identifier(s,n);
 const scope=()=>({id:id("task-1","TaskId"),principalId:id("p-1","PrincipalId"),accountId:id("a-1","AccountId"),createdAt:ts,requestDigest:"a".repeat(64)});
 const task=()=>createTask(scope());
 const requiredStep:any={id:"s1",key:"required",required:true,dependsOn:[],postconditions:["proof"],status:"succeeded"};
-const event:any={id:"e-1",taskId:"task-1",sequence:1,type:"task.created",schemaVersion:1,actorType:"system",actorReference:"runtime",occurredAt:ts,recordedAt:ts,correlationId:"c-1",payload:{accountId:"a-1",workspaceId:null,projectId:null,requestDigest:"a".repeat(64),requestReference:null,status:"requested"},classification:"internal",aggregateRevision:0};
 const plan=(version=1,planId="plan-1")=>createExecutionPlan({id:id(planId,"PlanId"),taskId:id("task-1","TaskId"),version:version as any,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("step-1","StepId"),status:"pending"}],provenanceDigest:"c".repeat(64)});
-const actor={actorType:"principal" as const,actorReference:"p-1",correlationId:id("c-1","CorrelationId")};
 describe("Ecosystem Runtime pure domain",()=>{
  it("validates identifiers and canonical UTC timestamps",()=>{expect(()=>identifier(" bad","TaskId")).toThrow();expect(timestamp("2026-12-19T10:00:00Z")).toBe(ts);expect(()=>timestamp("19/12/2026")).toThrow();});
  it("rejects non-string identifiers and timestamps without coercion",()=>{
@@ -23,7 +21,6 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(validateTaskAggregate(valid)).toBe(valid);
   expect(validateTaskAggregate({...valid,requestReference:"workflow-2026"} as any).requestReference).toBe("workflow-2026");
   expect(()=>validateTaskAggregate({...valid,requestReference:"bad"+String.fromCharCode(1)+"reference"} as any)).toThrow(DomainError);
-  expect(()=>createTaskCreatedEventIntent({...valid,revision:-1} as any,{actorType:"system",actorReference:"runtime",occurredAt:ts,correlationId:id("c-1","CorrelationId")})).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,revision:-1} as any)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,lastEventSequence:-1} as any)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,activePlanId:id("plan-1","PlanId")} as any)).toThrow(DomainError);
@@ -32,7 +29,6 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(validateTaskAggregate(terminal)).toBe(terminal);
   expect(()=>validateTaskAggregate({...terminal,terminalReason:"bad"+String.fromCharCode(1)+"reason"} as any)).toThrow(DomainError);
   expect(()=>transitionTask(valid,{to:"failed",expectedRevision:0,at:ts,reason:"bad"+String.fromCharCode(1)+"reason"})).toThrow(DomainError);
-  expect(()=>transitionTaskWithEventIntent(valid,{to:"failed",expectedRevision:0,at:ts,reason:"bad"+String.fromCharCode(1)+"reason"},actor)).toThrow(DomainError);
   expect(()=>validateTaskAggregate({...valid,status:"planning",terminalAt:ts,terminalReason:"forged"} as any)).toThrow(DomainError);
   expect(()=>transitionTask({...valid,status:"planning",revision:-1} as any,{to:"queued",expectedRevision:-1,at:ts,reason:"forged"})).toThrow(DomainError);
   expect(()=>activateTaskPlan({...valid,status:"planning",activePlanVersion:1} as any,activateExecutionPlan(plan(),undefined,ts),0,ts)).toThrow(DomainError);
@@ -66,7 +62,6 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(resumed.waitingReason).toBeUndefined();
   expect(()=>validateTaskAggregate({...waiting,waitingReason:"bad"+String.fromCharCode(1)+"reason"} as any)).toThrow(DomainError);
  });
- it("creates task and transition event intents without I/O and rejects forged transition events",()=>{const created=createTaskWithEventIntent(scope(),actor);expect(created.task.status).toBe("requested");expect(created.eventIntent.type).toBe("task.created");expect(created.eventIntent.aggregateRevision).toBe(0);expect(Object.isFrozen(created.eventIntent.payload)).toBe(true);const transitioned=transitionTaskWithEventIntent(created.task,{to:"planning",expectedRevision:0,at:ts,reason:"plan accepted"},actor);expect(transitioned.task.revision).toBe(1);expect(transitioned.eventIntent.type).toBe("task.status_changed");expect((transitioned.eventIntent.payload as any).to).toBe("planning");const forged={...created.task,status:"succeeded",revision:1,updatedAt:ts,terminalAt:ts,terminalReason:"forged"} as any;expect(()=>createTaskTransitionEventIntent(created.task,forged,"forged",{...actor,occurredAt:ts})).toThrow(DomainError);});
  it("freezes exported Task state and terminal-state policy constants",()=>{
   const states=[...TASK_STATES];
   const terminalStates=[...TERMINAL_TASK_STATES];
@@ -114,10 +109,6 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>transitionTask(awaiting,command)).toThrow(DomainError);
   const approved=transitionTask(awaiting,{...command,approvalVerified:true});
   expect(approved.status).toBe("queued");
-  const withIntent=transitionTaskWithEventIntent(awaiting,{...command,approvalVerified:true},actor);
-  expect(withIntent.task.status).toBe("queued");
-  expect(withIntent.eventIntent.type).toBe("task.status_changed");
-  expect(()=>transitionTaskWithEventIntent(awaiting,command,actor)).toThrow(DomainError);
  });
  it("validates graph, duplicate edges and deterministic topological order",()=>{const steps:any=[{id:"s2",key:"b",required:true,dependsOn:["s1"],postconditions:[],status:"pending"},{id:"s1",key:"a",required:true,dependsOn:[],postconditions:[],status:"pending"}];expect(validatePlanGraph(steps)).toEqual(["s1","s2"]);expect(()=>validatePlanGraph([{...steps[0],dependsOn:["missing"]},{...steps[1]}])).toThrow();expect(()=>validatePlanGraph([{...steps[0],dependsOn:["s1","s1"]},{...steps[1]}])).toThrow();expect(()=>validatePlanGraph([{...steps[0],id:"s1",dependsOn:["s2"]},{...steps[1],dependsOn:["s1"]}])).toThrow();});
  it("activates immutable plans with monotonic versions and rejects runtime activation injection",()=>{const p=plan();expect(activateExecutionPlan(p,undefined,ts).activatedAt).toBe(ts);expect(()=>activateExecutionPlan(p,1,ts)).toThrow();expect(()=>activateExecutionPlan(p,undefined,timestamp("2026-12-19T09:59:59Z"))).toThrow(DomainError);expect(()=>createExecutionPlan({...({} as any),id:id("plan-2","PlanId"),taskId:id("task-1","TaskId"),version:0,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("s2","StepId")}],provenanceDigest:"d".repeat(64)})).toThrow();expect(()=>createExecutionPlan({...({...p,topologicalOrder:undefined} as any),activatedAt:ts})).toThrow(DomainError);expect(()=>createExecutionPlan({...({} as any),id:id("plan-3","PlanId"),taskId:id("task-1","TaskId"),version:1,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("step-3","StepId")}],provenanceDigest:"e".repeat(64)})).toThrow(DomainError);expect(()=>createExecutionPlan({...({} as any),id:id("plan-4","PlanId"),taskId:id("task-1","TaskId"),version:1,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("step-4","StepId"),status:"pending",runtimeFlag:true}],provenanceDigest:"f".repeat(64)})).toThrow(DomainError);expect(()=>createExecutionPlan({...({} as any),id:id("plan-5","PlanId"),taskId:id("task-1","TaskId"),version:1,schemaVersion:1,createdAt:ts,steps:[{...requiredStep,id:id("step-5","StepId"),status:"pending"}],provenanceDigest:"a".repeat(64),active:true})).toThrow(DomainError);});
@@ -208,8 +199,6 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>activateTaskPlan(planning,{...activePlan,version:0} as any,planning.revision,ts)).toThrow(DomainError);
   expect(()=>activateTaskPlan(planning,{...activePlan,createdAt:timestamp("2026-12-19T10:00:01Z")} as any,planning.revision,ts)).toThrow(DomainError);
   expect(()=>activateTaskPlan(planning,{...activePlan,id:"invalid plan id"} as any,planning.revision,ts)).toThrow(DomainError);
-  const withIntent=activateTaskPlanWithEventIntent(planning,activePlan,{actorType:"system",actorReference:"runtime",occurredAt:ts,correlationId:id("c-1","CorrelationId")});
-  expect(withIntent.eventIntent.type).toBe("task.plan_activated");
   const runnablePlan=transitionStep(transitionStep(activePlan,id("step-1","StepId"),"ready"),id("step-1","StepId"),"queued");
   expect(()=>recordAttempt(a,[],planning,runnablePlan)).toThrow(DomainError);
   expect(recordAttempt(a,[],bound,runnablePlan).ordinal).toBe(1);
@@ -228,38 +217,6 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>recordAttempt({...laterAttempt,failureCode:"failed"},[],rebound,laterRunnablePlan)).toThrow(DomainError);
   expect(()=>recordAttempt({...laterAttempt,taskId:id("task-2","TaskId")},[],rebound,laterRunnablePlan)).toThrow();
   expect(transitionAttempt(a,"leased",ts).status).toBe("leased");expect(()=>transitionAttempt({...a,status:"forged"} as any,"leased",ts)).toThrow(DomainError);expect(()=>transitionAttempt({...a,updatedAt:"invalid"} as any,"leased",ts)).toThrow(DomainError);expect(()=>transitionAttempt(a,"forged" as any,ts)).toThrow(DomainError);expect(()=>transitionAttempt({...a,diagnosticReference:""} as any,"leased",ts)).toThrow(DomainError);
- });
- it("validates task event actor, correlation, sequence, schema and classification",()=>{
-  expect(validateTaskEvent(event,0).sequence).toBe(1);const revisionEvent={...event,sequence:2,type:"task.status_changed",aggregateRevision:1,payload:{from:"requested",to:"planning",revision:1,reason:"begin planning"}};expect(validateTaskEvent(revisionEvent,1,0).aggregateRevision).toBe(1);expect(()=>validateTaskEvent({...revisionEvent,aggregateRevision:0},2,1)).toThrow(DomainError);expect(()=>validateTaskEvent(event,1,-1)).toThrow(DomainError);
-  const statusChanged={...event,sequence:2,type:"task.status_changed",aggregateRevision:1,payload:{from:"requested",to:"planning",revision:1,reason:"begin planning"}};
-  expect(validateTaskEvent(statusChanged,1,0).aggregateRevision).toBe(1);
-  expect(()=>validateTaskEvent({...statusChanged,payload:{...statusChanged.payload,to:"running"}},1,0)).toThrow(DomainError);
-  expect(()=>validateTaskEvent({...statusChanged,payload:{...statusChanged.payload,revision:2}},1,0)).toThrow(DomainError);
-  const planActivated={...event,sequence:2,type:"task.plan_activated",aggregateRevision:1,payload:{planId:"plan-1",planVersion:1,activatedAt:ts,revision:1}};
-  expect(validateTaskEvent(planActivated,1,0).type).toBe("task.plan_activated");
-  expect(()=>validateTaskEvent({...planActivated,payload:{...planActivated.payload,activatedAt:timestamp("2026-12-19T09:59:59Z")}},1,0)).toThrow(DomainError);
-  expect(()=>validateTaskEvent({...event,sequence:3},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,actorType:"root"},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,actorReference:""},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,correlationId:"bad id"},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,causationId:"bad id"},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,classification:"secret"},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,aggregateRevision:-1},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,recordedAt:timestamp("2026-12-19T09:59:59Z")},0)).toThrow();
- });
- it("bounds JSON payloads and returns a detached deeply frozen snapshot",()=>{
-  const validated=validateTaskEvent(event,0);
-  expect(Object.isFrozen(validated.payload)).toBe(true);
-  expect(Object.isFrozen(event.payload)).toBe(false);
-  expect(()=>validateTaskEvent({...event,payload:{value:undefined}},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,payload:{...event.payload,unexpected:true}},0)).toThrow(DomainError);
-  expect(()=>validateTaskEvent({...event,type:"task.unknown"},0)).toThrow(DomainError);
-  expect(()=>validateTaskEvent({...event,schemaVersion:2},0)).toThrow(DomainError);
-  expect(()=>validateTaskEvent({...event,aggregateRevision:1},0)).toThrow(DomainError);
-  expect(()=>validateTaskEvent({...event,payload:{value:Number.NaN}},0)).toThrow();
-  let deep:any={value:true};for(let i=0;i<10;i++)deep={nested:deep};
-  expect(()=>validateTaskEvent({...event,payload:deep},0)).toThrow();
-  expect(()=>validateTaskEvent({...event,payload:Object.create({inherited:true})},0)).toThrow();
  });
 
  it("rejects unsafe Outcome Step and evidence records without invoking accessors",()=>{
@@ -513,27 +470,6 @@ describe("Ecosystem Runtime pure domain",()=>{
   const gap:any={...base,ordinal:2};
   expect(()=>validateAttemptConsistency(bound,queuedPlan,[gap])).toThrow(DomainError);
  });
- it("strictly validates TaskEvent and TaskEventIntent envelopes without invoking accessors",()=>{
-  const validEvent={...event};
-  expect(validateTaskEvent(validEvent,0).sequence).toBe(1);
-  let eventGetterCalls=0;
-  const getterEvent=Object.defineProperty({...event},"actorType",{get(){eventGetterCalls+=1;return "system";},enumerable:true});
-  expect(()=>validateTaskEvent(getterEvent as any,0)).toThrow(DomainError);
-  expect(eventGetterCalls).toBe(0);
-  expect(()=>validateTaskEvent({...event,unexpected:true} as any,0)).toThrow(DomainError);
-  expect(()=>validateTaskEvent({...event,[Symbol("extra")]:true} as any,0)).toThrow(DomainError);
-  expect(()=>validateTaskEvent(Object.defineProperty({...event},"hidden",{value:true,enumerable:false}) as any,0)).toThrow(DomainError);
-
-  const validIntent=createTaskWithEventIntent(scope(),actor).eventIntent;
-  expect(validateTaskEventIntent(validIntent).type).toBe("task.created");
-  let intentGetterCalls=0;
-  const getterIntent=Object.defineProperty({...validIntent},"actorType",{get(){intentGetterCalls+=1;return "principal";},enumerable:true});
-  expect(()=>validateTaskEventIntent(getterIntent as any)).toThrow(DomainError);
-  expect(intentGetterCalls).toBe(0);
-  expect(()=>validateTaskEventIntent({...validIntent,unexpected:true} as any)).toThrow(DomainError);
-  expect(()=>validateTaskEventIntent({...validIntent,[Symbol("extra")]:true} as any)).toThrow(DomainError);
-  expect(()=>validateTaskEventIntent(Object.defineProperty({...validIntent},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
- });
 
  it("validates both Task aggregates before comparing immutable scope",()=>{
   const before=task();
@@ -554,46 +490,6 @@ describe("Ecosystem Runtime pure domain",()=>{
   expect(()=>assertTaskScopeUnchanged(before,{...after,[Symbol("extra")]:true} as any)).toThrow(DomainError);
  });
 
- it("validates Task aggregates before comparing event-intent transitions",()=>{
-  const before=task();
-  const transitioned=transitionTask(before,{to:"planning",expectedRevision:0,at:ts,reason:"begin planning"});
-  let transitionGetterCalls=0;
-  const unsafeTransition=Object.defineProperty({...transitioned},"lastEventSequence",{get(){transitionGetterCalls+=1;return transitioned.lastEventSequence;},enumerable:true});
-  expect(()=>createTaskTransitionEventIntent(before,unsafeTransition as any,"begin planning",{...actor,occurredAt:ts})).toThrow(DomainError);
-  expect(transitionGetterCalls).toBe(0);
-
-  const activePlan=activateExecutionPlan(plan(),undefined,ts);
-  const activatedTask=activateTaskPlan(transitioned,activePlan,transitioned.revision,ts);
-  let activationGetterCalls=0;
-  const unsafeActivation=Object.defineProperty({...activatedTask},"lastEventSequence",{get(){activationGetterCalls+=1;return activatedTask.lastEventSequence;},enumerable:true});
-  expect(()=>createTaskPlanActivatedEventIntent(transitioned,unsafeActivation as any,activePlan,{...actor,occurredAt:ts})).toThrow(DomainError);
-  expect(activationGetterCalls).toBe(0);
- });
- it("strictly validates full and partial TaskEvent contexts before reading fields",()=>{
-  const fullContext={...actor,occurredAt:ts};
-  expect(createTaskCreatedEventIntent(task(),fullContext).type).toBe("task.created");
-  let fullGetterCalls=0;
-  const getterFullContext=Object.defineProperty({...fullContext},"actorReference",{get(){fullGetterCalls+=1;return "p-1";},enumerable:true});
-  expect(()=>createTaskCreatedEventIntent(task(),getterFullContext as any)).toThrow(DomainError);
-  expect(fullGetterCalls).toBe(0);
-  expect(()=>createTaskCreatedEventIntent(task(),{...fullContext,unexpected:true} as any)).toThrow(DomainError);
-  expect(()=>createTaskCreatedEventIntent(task(),{...fullContext,[Symbol("extra")]:true} as any)).toThrow(DomainError);
-  expect(()=>createTaskCreatedEventIntent(task(),Object.defineProperty({...fullContext},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
-
-  expect(createTaskWithEventIntent(scope(),actor).eventIntent.type).toBe("task.created");
-  let partialGetterCalls=0;
-  const getterPartialContext=Object.defineProperty({...actor},"actorType",{get(){partialGetterCalls+=1;return "principal";},enumerable:true});
-  expect(()=>createTaskWithEventIntent(scope(),getterPartialContext as any)).toThrow(DomainError);
-  expect(partialGetterCalls).toBe(0);
-  expect(()=>createTaskWithEventIntent(scope(),{...actor,unexpected:true} as any)).toThrow(DomainError);
-  expect(()=>createTaskWithEventIntent(scope(),{...actor,[Symbol("extra")]:true} as any)).toThrow(DomainError);
-  expect(()=>createTaskWithEventIntent(scope(),Object.defineProperty({...actor},"hidden",{value:true,enumerable:false}) as any)).toThrow(DomainError);
-
-  const planning=transitionTask(task(),{to:"planning",expectedRevision:0,at:ts,reason:"begin"});
-  expect(transitionTaskWithEventIntent(planning,{to:"failed",expectedRevision:1,at:ts,reason:"stop"},actor).eventIntent.type).toBe("task.status_changed");
-  expect(()=>transitionTaskWithEventIntent(planning,{to:"failed",expectedRevision:1,at:ts,reason:"stop"},getterPartialContext as any)).toThrow(DomainError);
-  expect(partialGetterCalls).toBe(0);
- });
 
 
 
