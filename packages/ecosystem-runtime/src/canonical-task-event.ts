@@ -435,3 +435,116 @@ export function createTaskPlanCreatedEvent(
   }, context.previousSequence);
 }
 
+
+
+/** Version 1 payload for the queued-to-running Task transition. */
+export interface TaskStartedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly reason: string;
+}
+
+const TASK_STARTED_PAYLOAD_FIELDS = new Set(["planId", "planVersion", "reason"]);
+
+export function validateTaskStartedEventPayload(payload: TaskStartedEventPayload): TaskStartedEventPayload {
+  assertPlainRecord(payload, TASK_STARTED_PAYLOAD_FIELDS, ["planId", "planVersion", "reason"], "Invalid task.started payload");
+  identifier(payload.planId, "PlanId");
+  if (!Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1 ||
+      typeof payload.reason !== "string" || !payload.reason.trim() ||
+      payload.reason.length > 512 || /[\\u0000-\\u001f]/.test(payload.reason)) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.started plan binding or reason");
+  }
+  return Object.freeze({ planId: payload.planId, planVersion: payload.planVersion, reason: payload.reason });
+}
+
+/** Trusted event facts plus the previously persisted per-Task event cursor. */
+export interface TaskStartedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_STARTED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.started only for the exact validated queued -> running transition.
+ * The active Plan binding is derived from the Task aggregate, never caller payload.
+ * Persistence must atomically append this event and advance lastEventSequence.
+ */
+export function createTaskStartedEvent(
+  before: Task,
+  after: Task,
+  context: TaskStartedEventContext,
+  reason: string
+): CanonicalTaskEvent {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
+  assertPlainRecord(
+    context,
+    TASK_STARTED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.started event context"
+  );
+
+  if (
+    before.status !== "queued" ||
+    after.status !== "running" ||
+    !before.activePlanId ||
+    !before.activePlanVersion ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== before.lastEventSequence ||
+    after.lastEventSequence !== before.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.started requires a queued Task with an active Plan and current event cursor");
+  }
+
+  const payload = validateTaskStartedEventPayload({
+    planId: before.activePlanId,
+    planVersion: before.activePlanVersion,
+    reason
+  });
+  const expected = transitionTask(before, {
+    to: "running",
+    expectedRevision: before.revision,
+    at: context.occurredAt,
+    reason: payload.reason
+  });
+  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
+  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
+  if (
+    actualEntries.length !== expectedEntries.length ||
+    actualEntries.some(([key, value], index) =>
+      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
+    )
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.started must describe the exact validated Task transition");
+  }
+  if (context.actorType === "principal" && context.actorId !== before.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.started",
+    schemaVersion: 1,
+    taskId: after.id,
+    accountId: after.accountId,
+    workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
