@@ -646,7 +646,7 @@ describe("task.plan.activated event payload", () => {
   });
 
   it("rejects malformed versions, identifiers, digests and unknown fields", () => {
-    expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), planVersion: 0 })).toThrow(DomainError);
+    expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), planVersion: 0 } as never)).toThrow(DomainError);
     expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), planSchemaVersion: 1.5 })).toThrow(DomainError);
     expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), planId: "bad id" } as never)).toThrow();
     expect(() => validateTaskPlanActivatedEventPayload({ ...validPayload(), provenanceDigest: "z".repeat(64) })).toThrow(DomainError);
