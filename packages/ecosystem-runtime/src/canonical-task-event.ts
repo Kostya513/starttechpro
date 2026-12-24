@@ -132,7 +132,7 @@ export function validateTaskRequestedEventPayload(payload: TaskRequestedEventPay
     typeof payload.requestReference !== "string" ||
     !payload.requestReference.trim() ||
     payload.requestReference.length > 256 ||
-    /[\\u0000-\\u001f]/.test(payload.requestReference)
+    /[\u0000-\u001f]/.test(payload.requestReference)
   )) {
     throw new DomainError("INVALID_VALUE", "Invalid task.requested request reference");
   }
