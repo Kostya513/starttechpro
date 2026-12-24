@@ -3,12 +3,15 @@ import { DomainError } from "../errors.js";
 import { createTask, type Task } from "../task.js";
 import { identifier, positiveInteger, timestamp, type Sequence } from "../primitives.js";
 import { transitionTask } from "../task-state-machine.js";
+import { createExecutionPlan, activateExecutionPlan, type ExecutionPlan } from "../execution-plan.js";
 import {
   CANONICAL_TASK_EVENT_TYPES,
   validateCanonicalTaskEvent,
   validateTaskRequestedEventPayload,
   createTaskRequestedEvent,
   createTaskPlanningStartedEvent,
+  createTaskPlanCreatedEvent,
+  validateTaskPlanCreatedEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -444,5 +447,185 @@ describe("createTaskPlanningStartedEvent", () => {
       context({ occurredAt: "not-a-timestamp" }) as never,
       "Planning started"
     )).toThrow(DomainError);
+  });
+});
+
+
+describe("task.plan.created event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    planId: id("plan-payload-1", "PlanId"),
+    planVersion: 1,
+    planSchemaVersion: 1,
+    stepCount: 2,
+    provenanceDigest: "d".repeat(64),
+    ...overrides
+  });
+
+  it("accepts a valid compact immutable Plan reference", () => {
+    const payload = validateTaskPlanCreatedEventPayload(validPayload());
+    expect(payload).toEqual(validPayload());
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects invalid identifiers, versions, counts and provenance digests", () => {
+    expect(() => validateTaskPlanCreatedEventPayload(validPayload({ planId: "bad id" }) as never)).toThrow();
+    for (const patch of [
+      { planVersion: 0 }, { planVersion: 1.5 }, { planSchemaVersion: 0 },
+      { planSchemaVersion: 2.5 }, { stepCount: 0 }, { stepCount: 1.5 },
+      { provenanceDigest: "" }, { provenanceDigest: "g".repeat(64) },
+      { provenanceDigest: "a".repeat(31) }, { provenanceDigest: "a".repeat(129) }
+    ]) {
+      expect(() => validateTaskPlanCreatedEventPayload(validPayload(patch) as never)).toThrow(DomainError);
+    }
+  });
+
+  it("rejects unknown keys and non-plain payload records", () => {
+    expect(() => validateTaskPlanCreatedEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskPlanCreatedEventPayload(withSymbol as never)).toThrow(DomainError);
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "stepCount", { enumerable: true, get: () => 2 });
+    expect(() => validateTaskPlanCreatedEventPayload(withGetter as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskPlanCreatedEvent", () => {
+  const planAt = timestamp("2026-12-22T10:01:00.000Z");
+  const makeTask = (overrides: Record<string, unknown> = {}) => createTask({
+    id: id("task-plan-created-1", "TaskId"),
+    principalId: id("principal-plan-1", "PrincipalId"),
+    accountId: id("account-plan-1", "AccountId"),
+    workspaceId: id("workspace-plan-1", "WorkspaceId"),
+    projectId: id("project-plan-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "e".repeat(64),
+    requestReference: "request:plan-created-001",
+    ...overrides
+  } as Parameters<typeof createTask>[0]);
+
+  const toPlanning = (task: Task) => transitionTask(task, {
+    to: "planning",
+    expectedRevision: task.revision,
+    at: planAt,
+    reason: "Planning has started"
+  });
+
+  const makePlan = (task: Task, overrides: Record<string, unknown> = {}) =>
+    createExecutionPlan({
+      id: id("plan-created-1", "PlanId"),
+      taskId: task.id,
+      version: 1,
+      schemaVersion: 1,
+      createdAt: planAt,
+      steps: [{
+        id: id("step-plan-1", "StepId"),
+        key: "build.website",
+        required: true,
+        dependsOn: [],
+        postconditions: ["Website build passes"],
+        status: "pending"
+      }],
+      provenanceDigest: "f".repeat(64),
+      ...overrides
+    } as Parameters<typeof createExecutionPlan>[0]);
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-plan-created-1", "TaskEventId"),
+    occurredAt: planAt,
+    actorType: "worker" as const,
+    actorId: "planner-worker-1",
+    correlationId: id("correlation-plan-created-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  it("builds the canonical event from the planning Task and immutable unactivated Plan", () => {
+    const task = toPlanning(makeTask());
+    const plan = makePlan(task);
+    const event = createTaskPlanCreatedEvent(task, plan, context());
+
+    expect(event).toMatchObject({
+      eventType: "task.plan.created",
+      schemaVersion: 1,
+      taskId: task.id,
+      accountId: task.accountId,
+      workspaceId: task.workspaceId,
+      sequence: 1,
+      occurredAt: planAt,
+      actorType: "worker",
+      actorId: "planner-worker-1",
+      dataClassification: "internal",
+      payload: {
+        planId: plan.id,
+        planVersion: 1,
+        planSchemaVersion: 1,
+        stepCount: 1,
+        provenanceDigest: plan.provenanceDigest
+      }
+    });
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("derives Task scope and sequence from the aggregate, rejecting a stale cursor", () => {
+    const task = { ...toPlanning(makeTask()), lastEventSequence: 7 } as Task;
+    const plan = makePlan(task);
+    expect(createTaskPlanCreatedEvent(task, plan, context({ previousSequence: 7 })).sequence).toBe(8);
+    expect(() => createTaskPlanCreatedEvent(task, plan, context({ previousSequence: 6 }))).toThrow(DomainError);
+    expect(() => createTaskPlanCreatedEvent(task, plan, context({ previousSequence: 8 }))).toThrow(DomainError);
+  });
+
+  it("requires a planning Task, matching Plan owner, creation time and unactivated pending Steps", () => {
+    const requested = makeTask();
+    const planning = toPlanning(requested);
+    const plan = makePlan(planning);
+    expect(() => createTaskPlanCreatedEvent(requested, plan, context())).toThrow(DomainError);
+    expect(() => createTaskPlanCreatedEvent(planning, makePlan(planning, {
+      taskId: id("another-task", "TaskId")
+    }), context())).toThrow(DomainError);
+    expect(() => createTaskPlanCreatedEvent(planning, makePlan(planning, {
+      createdAt: timestamp("2026-12-22T10:00:59.000Z")
+    }), context())).toThrow(DomainError);
+    expect(() => createTaskPlanCreatedEvent(planning, activateExecutionPlan(plan, undefined, planAt), context())).toThrow(DomainError);
+    const nonPending = {
+      ...plan,
+      steps: [{ ...plan.steps[0], status: "ready" }]
+    } as ExecutionPlan;
+    expect(() => createTaskPlanCreatedEvent(planning, nonPending, context())).toThrow(DomainError);
+  });
+
+  it("requires principal actor identity to match the Task creator", () => {
+    const task = toPlanning(makeTask());
+    expect(() => createTaskPlanCreatedEvent(task, makePlan(task), context({
+      actorType: "principal",
+      actorId: "different-principal"
+    }))).toThrow(DomainError);
+    expect(createTaskPlanCreatedEvent(task, makePlan(task), context({
+      actorType: "principal",
+      actorId: "principal-plan-1"
+    })).actorType).toBe("principal");
+  });
+
+  it("accepts each canonical non-principal actor and preserves identity", () => {
+    const task = toPlanning(makeTask());
+    for (const actorType of ["worker", "device", "system"] as const) {
+      const event = createTaskPlanCreatedEvent(task, makePlan(task), context({
+        actorType,
+        actorId: actorType + "-actor"
+      }));
+      expect(event.actorType).toBe(actorType);
+      expect(event.actorId).toBe(actorType + "-actor");
+    }
+  });
+
+  it("rejects malformed event context", () => {
+    const task = toPlanning(makeTask());
+    const plan = makePlan(task);
+    expect(() => createTaskPlanCreatedEvent(task, plan, context({ unexpected: true }) as never)).toThrow(DomainError);
+    expect(() => createTaskPlanCreatedEvent(task, plan, context({ actorType: "service" }) as never)).toThrow(DomainError);
+    expect(() => createTaskPlanCreatedEvent(task, plan, context({ occurredAt: "not-a-timestamp" }) as never)).toThrow(DomainError);
+    expect(() => createTaskPlanCreatedEvent(task, plan, context({ actorId: "" }) as never)).toThrow();
+    expect(() => createTaskPlanCreatedEvent(task, plan, context({ previousSequence: -1 }))).toThrow(DomainError);
   });
 });
