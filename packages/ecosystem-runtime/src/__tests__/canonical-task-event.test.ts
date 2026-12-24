@@ -12,6 +12,7 @@ import {
   createTaskPlanningStartedEvent,
   createTaskPlanCreatedEvent,
   validateTaskPlanCreatedEventPayload,
+  createTaskStartedEvent,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -627,6 +628,144 @@ describe("createTaskPlanCreatedEvent", () => {
     expect(() => createTaskPlanCreatedEvent(task, plan, context({ occurredAt: "not-a-timestamp" }) as never)).toThrow(DomainError);
     expect(() => createTaskPlanCreatedEvent(task, plan, context({ actorId: "" }) as never)).toThrow();
     expect(() => createTaskPlanCreatedEvent(task, plan, context({ previousSequence: -1 }))).toThrow(DomainError);
+  });
+});
+
+describe("createTaskStartedEvent", () => {
+  const startedAt = timestamp("2026-12-22T10:03:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
+  const makeTask = (overrides: Record<string, unknown> = {}) => createTask({
+    id: id("task-started-1", "TaskId"),
+    principalId: id("principal-started-1", "PrincipalId"),
+    accountId: id("account-started-1", "AccountId"),
+    workspaceId: id("workspace-started-1", "WorkspaceId"),
+    projectId: id("project-started-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "a".repeat(64),
+    requestReference: "request:started-001",
+    ...overrides
+  } as Parameters<typeof createTask>[0]);
+
+  const toQueued = (task: Task) => {
+    const planning = transitionTask(task, {
+      to: "planning",
+      expectedRevision: task.revision,
+      at: planAt,
+      reason: "Planning has started"
+    });
+    const withPlan = {
+      ...planning,
+      activePlanId: id("plan-started-1", "PlanId"),
+      activePlanVersion: positiveInteger(1, "PlanVersion") as PlanVersion
+    } as Task;
+    return transitionTask(withPlan, {
+      to: "queued",
+      expectedRevision: withPlan.revision,
+      at: queuedAt,
+      reason: "Plan is ready for execution"
+    });
+  };
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-started-1", "TaskEventId"),
+    occurredAt: startedAt,
+    actorType: "worker" as const,
+    actorId: "execution-worker-1",
+    correlationId: id("correlation-started-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  const transitionToRunning = (task: Task, at = startedAt, reason = "Execution has started") =>
+    transitionTask(task, {
+      to: "running",
+      expectedRevision: task.revision,
+      at,
+      reason
+    });
+
+  it("builds task.started from the exact queued-to-running transition and active Plan binding", () => {
+    const before = toQueued(makeTask());
+    const after = transitionToRunning(before);
+    const event = createTaskStartedEvent(before, after, context(), "Execution has started");
+
+    expect(event).toMatchObject({
+      eventType: "task.started",
+      schemaVersion: 1,
+      taskId: before.id,
+      accountId: before.accountId,
+      workspaceId: before.workspaceId,
+      sequence: 1,
+      occurredAt: startedAt,
+      actorType: "worker",
+      actorId: "execution-worker-1",
+      dataClassification: "internal",
+      payload: {
+        planId: before.activePlanId,
+        planVersion: before.activePlanVersion,
+        reason: "Execution has started"
+      }
+    });
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("continues the Task event cursor and rejects stale or exhausted sequences", () => {
+    const before = { ...toQueued(makeTask()), lastEventSequence: 7 } as Task;
+    const after = transitionToRunning(before);
+    expect(createTaskStartedEvent(before, after, context({ previousSequence: 7 }), "Execution started").sequence).toBe(8);
+    expect(() => createTaskStartedEvent(before, after, context({ previousSequence: 6 }), "Execution started")).toThrow(DomainError);
+    expect(() => createTaskStartedEvent(before, after, context({ previousSequence: 8 }), "Execution started")).toThrow(DomainError);
+    expect(() => createTaskStartedEvent(before, after, context({ previousSequence: Number.MAX_SAFE_INTEGER }), "Execution started")).toThrow(DomainError);
+  });
+
+  it("rejects non-queued sources, incorrect destinations and fabricated transitions", () => {
+    const queued = toQueued(makeTask());
+    const running = transitionToRunning(queued);
+    expect(() => createTaskStartedEvent(running, running, context(), "Execution started")).toThrow(DomainError);
+    expect(() => createTaskStartedEvent(queued, queued, context(), "Execution started")).toThrow(DomainError);
+    expect(() => createTaskStartedEvent(queued, { ...running, revision: running.revision + 1 } as Task, context(), "Execution started")).toThrow(DomainError);
+    expect(() => createTaskStartedEvent(queued, { ...running, updatedAt: queued.updatedAt } as Task, context(), "Execution started")).toThrow(DomainError);
+  });
+
+  it("requires a valid active Plan binding on the queued Task", () => {
+    const planning = transitionTask(makeTask(), {
+      to: "planning",
+      expectedRevision: 0,
+      at: planAt,
+      reason: "Planning has started"
+    });
+    const queuedWithoutPlan = { ...planning, status: "queued" } as Task;
+    const after = { ...queuedWithoutPlan, status: "running", revision: queuedWithoutPlan.revision + 1, updatedAt: startedAt } as Task;
+    expect(() => createTaskStartedEvent(queuedWithoutPlan, after, context(), "Execution started")).toThrow(DomainError);
+
+    const partialPlanBinding = { ...toQueued(makeTask()), activePlanVersion: undefined } as Task;
+    expect(() => createTaskStartedEvent(partialPlanBinding, transitionToRunning(toQueued(makeTask())), context(), "Execution started")).toThrow(DomainError);
+  });
+
+  it("requires principal actor identity to match the Task creator", () => {
+    const before = toQueued(makeTask());
+    const after = transitionToRunning(before);
+    expect(() => createTaskStartedEvent(before, after, context({
+      actorType: "principal",
+      actorId: "different-principal"
+    }), "Execution started")).toThrow(DomainError);
+    expect(createTaskStartedEvent(before, after, context({
+      actorType: "principal",
+      actorId: "principal-started-1"
+    }), "Execution started").actorType).toBe("principal");
+  });
+
+  it("rejects malformed reasons and malformed event contexts", () => {
+    const before = toQueued(makeTask());
+    const after = transitionToRunning(before);
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => createTaskStartedEvent(before, after, context(), reason)).toThrow(DomainError);
+    }
+    expect(() => createTaskStartedEvent(before, after, context({ unexpected: true }) as never, "Execution started")).toThrow(DomainError);
+    expect(() => createTaskStartedEvent(before, after, context({ actorType: "service" }) as never, "Execution started")).toThrow(DomainError);
+    expect(() => createTaskStartedEvent(before, after, context({ previousSequence: -1 }), "Execution started")).toThrow(DomainError);
+    expect(() => createTaskStartedEvent(before, after, context({ occurredAt: "invalid" }) as never, "Execution started")).toThrow();
   });
 });
 
