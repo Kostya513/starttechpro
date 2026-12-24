@@ -632,6 +632,7 @@ describe("createTaskPlanCreatedEvent", () => {
 });
 
 describe("createTaskStartedEvent", () => {
+  const planAt = timestamp("2026-12-22T10:01:00.000Z");
   const startedAt = timestamp("2026-12-22T10:03:00.000Z");
   const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
   const makeTask = (overrides: Record<string, unknown> = {}) => createTask({
