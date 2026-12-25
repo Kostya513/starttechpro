@@ -1636,7 +1636,7 @@ export function validateTaskStepFailedEventPayload(
     typeof payload.failureCode !== "string" ||
     !payload.failureCode.trim() ||
     payload.failureCode.length > 128 ||
-    /[\\u0000-\\u001f]/.test(payload.failureCode)
+    Array.from(payload.failureCode).some(character => character.charCodeAt(0) <= 31)
   )) {
     throw new DomainError("INVALID_VALUE", "Invalid task.step.failed failure code");
   }

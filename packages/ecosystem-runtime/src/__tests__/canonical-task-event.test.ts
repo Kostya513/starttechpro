@@ -2716,13 +2716,15 @@ describe("createTaskStepFailedEvent", () => {
       ordinal: 1,
       status: "created" as const,
       createdAt: attemptCreatedAt,
-      updatedAt: attemptCreatedAt,
-      failureCode: "BUILD_FAILED"
+      updatedAt: attemptCreatedAt
     } satisfies Attempt;
     const recordedAttempt = recordAttempt(attemptDraft, [], task, queuedPlan);
     const leasedAttempt = transitionAttempt(recordedAttempt, "leased", attemptLeasedAt);
     const runningAttempt = transitionAttempt(leasedAttempt, "running", attemptRunningAt);
-    const failedAttempt = transitionAttempt(runningAttempt, "failed", attemptFailedAt);
+    const failedAttempt = Object.freeze({
+      ...transitionAttempt(runningAttempt, "failed", attemptFailedAt),
+      failureCode: "BUILD_FAILED"
+    });
 
     const runningPlan = transitionStep(queuedPlan, stepId, "running");
     const failedPlan = transitionStep(runningPlan, stepId, "failed");
