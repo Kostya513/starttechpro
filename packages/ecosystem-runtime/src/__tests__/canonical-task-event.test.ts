@@ -4,6 +4,8 @@ import { createTask, type Task } from "../task.js";
 import { identifier, positiveInteger, timestamp, type Sequence, type PlanVersion } from "../primitives.js";
 import { transitionTask } from "../task-state-machine.js";
 import { createExecutionPlan, activateExecutionPlan, type ExecutionPlan } from "../execution-plan.js";
+import { transitionStep } from "../step-state-machine.js";
+import { activateTaskPlan } from "../task-state-machine.js";
 import {
   CANONICAL_TASK_EVENT_TYPES,
   validateCanonicalTaskEvent,
@@ -25,6 +27,8 @@ import {
   validateTaskFailedEventPayload,
   createTaskCancelRequestedEvent,
   validateTaskCancelRequestedEventPayload,
+  createTaskStepStartedEvent,
+  validateTaskStepStartedEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -2026,5 +2030,234 @@ describe("createTaskCancelRequestedEvent", () => {
       context({ actorType: "system", actorId: "system-cancel-request-1" }),
       reason
     ).actorType).toBe("system");
+  });
+});
+
+
+describe("task.step.started event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    planId: id("plan-step-started-1", "PlanId"),
+    planVersion: positiveInteger(1, "PlanVersion") as PlanVersion,
+    stepKey: "build.website",
+    ...overrides
+  });
+
+  it("accepts a valid immutable Plan identity and stable Step key", () => {
+    const payload = validateTaskStepStartedEventPayload(validPayload());
+    expect(payload).toEqual(validPayload());
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects invalid Plan versions and malformed Step keys", () => {
+    for (const planVersion of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => validateTaskStepStartedEventPayload(validPayload({ planVersion } as never))).toThrow(DomainError);
+    }
+    for (const stepKey of ["", "Build.Website", "1build", "build website", "a".repeat(65)]) {
+      expect(() => validateTaskStepStartedEventPayload(validPayload({ stepKey } as never))).toThrow(DomainError);
+    }
+    expect(() => validateTaskStepStartedEventPayload(validPayload({ planId: "bad id" } as never))).toThrow(TypeError);
+  });
+
+  it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
+    expect(() => validateTaskStepStartedEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskStepStartedEventPayload(withSymbol as never)).toThrow(DomainError);
+
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "stepKey", { enumerable: true, get: () => "build.website" });
+    expect(() => validateTaskStepStartedEventPayload(withGetter as never)).toThrow(DomainError);
+
+    const withHiddenField = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withHiddenField, "stepKey", { enumerable: false, value: "build.website" });
+    expect(() => validateTaskStepStartedEventPayload(withHiddenField as never)).toThrow(DomainError);
+
+    const nonPlain = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskStepStartedEventPayload(nonPlain as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskStepStartedEvent", () => {
+  const planAt = timestamp("2026-12-22T10:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
+  const startedAt = timestamp("2026-12-22T10:03:00.000Z");
+  const stepId = id("step-started-1", "StepId");
+
+  const makeTask = () => createTask({
+    id: id("task-step-started-1", "TaskId"),
+    principalId: id("principal-step-started-1", "PrincipalId"),
+    accountId: id("account-step-started-1", "AccountId"),
+    workspaceId: id("workspace-step-started-1", "WorkspaceId"),
+    projectId: id("project-step-started-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "d".repeat(64),
+    requestReference: "request:step-started-001"
+  });
+
+  const makeRunningTaskAndPlan = (sequence = 0) => {
+    const requested = makeTask();
+    const planning = transitionTask(requested, {
+      to: "planning",
+      expectedRevision: requested.revision,
+      at: planAt,
+      reason: "Planning has started"
+    });
+    const draftPlan = createExecutionPlan({
+      id: id("plan-step-started-1", "PlanId"),
+      taskId: planning.id,
+      version: positiveInteger(1, "PlanVersion") as PlanVersion,
+      schemaVersion: 1,
+      createdAt: planAt,
+      steps: [{
+        id: stepId,
+        key: "build.website",
+        required: true,
+        dependsOn: [],
+        postconditions: ["Website build passes"],
+        status: "pending"
+      }],
+      provenanceDigest: "e".repeat(64)
+    });
+    const activatedPlan = activateExecutionPlan(draftPlan, undefined, planAt);
+    const readyPlan = transitionStep(activatedPlan, stepId, "ready");
+    const queuedPlan = transitionStep(readyPlan, stepId, "queued");
+    const boundTask = activateTaskPlan(planning, activatedPlan, planning.revision, planAt);
+    const queuedTask = transitionTask(boundTask, {
+      to: "queued",
+      expectedRevision: boundTask.revision,
+      at: queuedAt,
+      reason: "Plan is ready for execution"
+    });
+    const runningTask = transitionTask(queuedTask, {
+      to: "running",
+      expectedRevision: queuedTask.revision,
+      at: startedAt,
+      reason: "Execution has started"
+    });
+    const task = sequence === 0 ? runningTask : { ...runningTask, lastEventSequence: sequence } as Task;
+    return { task, queuedPlan };
+  };
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-step-started-1", "TaskEventId"),
+    occurredAt: startedAt,
+    actorType: "worker" as const,
+    actorId: "execution-worker-step-1",
+    correlationId: id("correlation-step-started-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  it("builds task.step.started from the exact queued-to-running Step transition", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan();
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    const event = createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context());
+
+    expect(event).toMatchObject({
+      eventType: "task.step.started",
+      schemaVersion: 1,
+      taskId: task.id,
+      accountId: task.accountId,
+      workspaceId: task.workspaceId,
+      stepId,
+      sequence: 1,
+      occurredAt: startedAt,
+      actorType: "worker",
+      actorId: "execution-worker-step-1",
+      dataClassification: "internal",
+      payload: {
+        planId: queuedPlan.id,
+        planVersion: queuedPlan.version,
+        stepKey: "build.website"
+      }
+    });
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("continues the Task event cursor and rejects stale or exhausted sequences", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan(7);
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    expect(createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({ previousSequence: 7 })).sequence).toBe(8);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({ previousSequence: 6 }))).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({ previousSequence: Number.MAX_SAFE_INTEGER }))).toThrow(DomainError);
+  });
+
+  it("rejects a Task that is not running or whose active Plan binding differs", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan();
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    expect(() => createTaskStepStartedEvent({ ...task, status: "queued" } as Task, queuedPlan, runningPlan, stepId, context())).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent({
+      ...task,
+      activePlanId: id("another-plan", "PlanId")
+    } as Task, queuedPlan, runningPlan, stepId, context())).toThrow(DomainError);
+  });
+
+  it("rejects wrong Task ownership, Plan identity, version and unactivated Plan snapshots", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan();
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    expect(() => createTaskStepStartedEvent(task, { ...queuedPlan, taskId: id("another-task", "TaskId") } as ExecutionPlan, runningPlan, stepId, context())).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, { ...runningPlan, version: 2 } as ExecutionPlan, stepId, context())).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, { ...queuedPlan, activatedAt: undefined } as ExecutionPlan, runningPlan, stepId, context())).toThrow(DomainError);
+  });
+
+  it("rejects missing, non-queued and fabricated Step transitions", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan();
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, id("missing-step", "StepId"), context())).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, runningPlan, runningPlan, stepId, context())).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, { ...runningPlan, steps: queuedPlan.steps } as ExecutionPlan, stepId, context())).toThrow(DomainError);
+  });
+
+  it("requires the current Task event cursor and a non-backdated occurrence time", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan();
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({
+      occurredAt: timestamp("2026-12-22T10:02:59.000Z")
+    }))).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({
+      previousSequence: 1
+    }))).toThrow(DomainError);
+  });
+
+  it("validates actor identity and malformed context records", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan();
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({
+      actorType: "principal",
+      actorId: "another-principal"
+    }),)).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({ unexpected: true }) as never)).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({ actorType: "service" }) as never)).toThrow(DomainError);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({ occurredAt: "not-a-timestamp" }) as never)).toThrow();
+  });
+
+  it("accepts a matching principal actor and preserves trusted worker, device and system actors", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan();
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    expect(createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({
+      actorType: "principal",
+      actorId: task.principalId
+    })).actorType).toBe("principal");
+    for (const actorType of ["worker", "device", "system"] as const) {
+      const event = createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({
+        actorType,
+        actorId: actorType + "-step-actor"
+      }));
+      expect(event.actorType).toBe(actorType);
+      expect(event.actorId).toBe(actorType + "-step-actor");
+    }
+  });
+
+  it("preserves optional causation and rejects malformed Plan/Step context", () => {
+    const { task, queuedPlan } = makeRunningTaskAndPlan();
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    const causationId = id("cause-step-started-1", "CausationId");
+    expect(createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, context({ causationId })).causationId).toBe(causationId);
+    expect(() => createTaskStepStartedEvent(task, queuedPlan, runningPlan, stepId, {
+      ...context(),
+      eventId: "bad id"
+    } as never)).toThrow();
   });
 });
