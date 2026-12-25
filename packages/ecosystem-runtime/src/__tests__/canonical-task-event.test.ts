@@ -18,6 +18,8 @@ import {
   createTaskPlanCreatedEvent,
   validateTaskPlanCreatedEventPayload,
   createTaskStartedEvent,
+  createTaskVerificationStartedEvent,
+  validateTaskVerificationStartedEventPayload,
   createTaskWaitingEvent,
   validateTaskWaitingEventPayload,
   createTaskQueuedEvent,
@@ -2869,5 +2871,147 @@ describe("createTaskStepFailedEvent", () => {
       fixture.task, fixture.runningPlan, fixture.failedPlan, stepId, fixture.failedAttempt,
       fixture.context({ unexpected: true }) as never
     )).toThrow(DomainError);
+  });
+});
+
+
+describe("createTaskVerificationStartedEvent", () => {
+  const planAt = timestamp("2026-12-22T10:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
+  const runningAt = timestamp("2026-12-22T10:03:00.000Z");
+  const verifyingAt = timestamp("2026-12-22T10:04:00.000Z");
+
+  const makeTask = () => createTask({
+    id: id("task-verification-1", "TaskId"),
+    principalId: id("principal-verification-1", "PrincipalId"),
+    accountId: id("account-verification-1", "AccountId"),
+    workspaceId: id("workspace-verification-1", "WorkspaceId"),
+    createdAt: occurredAt,
+    requestDigest: "b".repeat(64)
+  });
+
+  const toRunning = (task: Task) => {
+    const planning = transitionTask(task, {
+      to: "planning", expectedRevision: task.revision, at: planAt, reason: "Planning started"
+    });
+    const planBound = {
+      ...planning,
+      activePlanId: id("plan-verification-1", "PlanId"),
+      activePlanVersion: positiveInteger(1, "PlanVersion") as PlanVersion
+    } as Task;
+    const queued = transitionTask(planBound, {
+      to: "queued", expectedRevision: planBound.revision, at: queuedAt, reason: "Plan is ready"
+    });
+    return transitionTask(queued, {
+      to: "running", expectedRevision: queued.revision, at: runningAt, reason: "Execution started"
+    });
+  };
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-verification-1", "TaskEventId"),
+    occurredAt: verifyingAt,
+    actorType: "worker" as const,
+    actorId: "verification-worker-1",
+    correlationId: id("correlation-verification-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  const transitionToVerifying = (task: Task, at = verifyingAt, reason = "Independent verification started") =>
+    transitionTask(task, {
+      to: "verifying", expectedRevision: task.revision, at, reason
+    });
+
+  it("builds task.verification.started from the exact running-to-verifying transition", () => {
+    const before = toRunning(makeTask());
+    const after = transitionToVerifying(before);
+    const event = createTaskVerificationStartedEvent(before, after, context(), "Independent verification started");
+
+    expect(event).toMatchObject({
+      eventType: "task.verification.started",
+      schemaVersion: 1,
+      taskId: before.id,
+      accountId: before.accountId,
+      workspaceId: before.workspaceId,
+      sequence: 1,
+      occurredAt: verifyingAt,
+      actorType: "worker",
+      actorId: "verification-worker-1",
+      dataClassification: "internal",
+      payload: {
+        planId: before.activePlanId,
+        planVersion: before.activePlanVersion,
+        reason: "Independent verification started"
+      }
+    });
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("preserves the per-Task event cursor and optional causation", () => {
+    const before = { ...toRunning(makeTask()), lastEventSequence: 12 } as Task;
+    const after = transitionToVerifying(before);
+    const event = createTaskVerificationStartedEvent(
+      before, after, context({ previousSequence: 12, causationId: id("cause-verification-1", "CausationId") }),
+      "Verification started"
+    );
+    expect(event.sequence).toBe(13);
+    expect(event.causationId).toBe("cause-verification-1");
+    expect(() => createTaskVerificationStartedEvent(before, after, context({ previousSequence: 11 }), "Verification started")).toThrow(DomainError);
+    expect(() => createTaskVerificationStartedEvent(before, after, context({ previousSequence: Number.MAX_SAFE_INTEGER }), "Verification started")).toThrow(DomainError);
+  });
+
+  it("rejects non-running sources, incorrect destinations and fabricated transitions", () => {
+    const before = toRunning(makeTask());
+    const after = transitionToVerifying(before);
+    expect(() => createTaskVerificationStartedEvent(after, after, context(), "Verification started")).toThrow(DomainError);
+    expect(() => createTaskVerificationStartedEvent(before, before, context(), "Verification started")).toThrow(DomainError);
+    expect(() => createTaskVerificationStartedEvent(before, { ...after, revision: after.revision + 1 } as Task, context(), "Verification started")).toThrow(DomainError);
+    expect(() => createTaskVerificationStartedEvent(before, { ...after, updatedAt: before.updatedAt } as Task, context(), "Verification started")).toThrow(DomainError);
+  });
+
+  it("requires a complete active Plan binding and matching principal actor", () => {
+    const before = toRunning(makeTask());
+    const after = transitionToVerifying(before);
+    expect(() => createTaskVerificationStartedEvent(
+      { ...before, activePlanVersion: undefined } as Task, after, context(), "Verification started"
+    )).toThrow(DomainError);
+    expect(() => createTaskVerificationStartedEvent(
+      before, after, context({ actorType: "principal", actorId: "different-principal" }), "Verification started"
+    )).toThrow(DomainError);
+    expect(createTaskVerificationStartedEvent(
+      before, after, context({ actorType: "principal", actorId: "principal-verification-1" }), "Verification started"
+    ).actorType).toBe("principal");
+  });
+
+  it("rejects malformed reasons, timestamps, actors and context records", () => {
+    const before = toRunning(makeTask());
+    const after = transitionToVerifying(before);
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => createTaskVerificationStartedEvent(before, after, context(), reason)).toThrow(DomainError);
+    }
+    expect(() => createTaskVerificationStartedEvent(before, after, context({ unexpected: true }) as never, "Verification started")).toThrow(DomainError);
+    expect(() => createTaskVerificationStartedEvent(before, after, context({ actorType: "service" }) as never, "Verification started")).toThrow(DomainError);
+    expect(() => createTaskVerificationStartedEvent(before, after, context({ occurredAt: "invalid" }) as never, "Verification started")).toThrow();
+    expect(() => createTaskVerificationStartedEvent(before, after, context({ occurredAt: timestamp("2026-12-22T10:02:59.000Z") }), "Verification started")).toThrow(DomainError);
+  });
+
+  it("validates and freezes the versioned payload contract", () => {
+    const payload = validateTaskVerificationStartedEventPayload({
+      planId: id("plan-verification-1", "PlanId"),
+      planVersion: positiveInteger(1, "PlanVersion") as PlanVersion,
+      reason: "Independent verification"
+    });
+    expect(Object.isFrozen(payload)).toBe(true);
+    for (const invalid of [
+      { planId: "", planVersion: 1, reason: "valid" },
+      { planId: "plan-verification-1", planVersion: 0, reason: "valid" },
+      { planId: "plan-verification-1", planVersion: 1, reason: "" },
+      { planId: "plan-verification-1", planVersion: 1, reason: "x".repeat(513) },
+      { planId: "plan-verification-1", planVersion: 1, reason: "bad" + String.fromCharCode(0) },
+      { planId: "plan-verification-1", planVersion: 1, reason: "valid", extra: true }
+    ]) {
+      expect(() => validateTaskVerificationStartedEventPayload(invalid as never)).toThrow(DomainError);
+    }
   });
 });
