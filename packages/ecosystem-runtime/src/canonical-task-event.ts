@@ -1854,6 +1854,113 @@ export function createTaskFailedEvent(
 }
 
 
+/** Version 1 payload for a terminally reconciled Task cancellation. */
+export interface TaskCancelledEventPayload {
+  readonly reason: string;
+}
+
+const TASK_CANCELLED_PAYLOAD_FIELDS = new Set(["reason"]);
+
+export function validateTaskCancelledEventPayload(
+  payload: TaskCancelledEventPayload
+): TaskCancelledEventPayload {
+  assertPlainRecord(payload, TASK_CANCELLED_PAYLOAD_FIELDS, ["reason"], "Invalid task.cancelled payload");
+  if (
+    typeof payload.reason !== "string" ||
+    !payload.reason.trim() ||
+    payload.reason.length > 512 ||
+    Array.from(payload.reason).some(character => character.charCodeAt(0) <= 31)
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.cancelled reason");
+  }
+  return Object.freeze({ reason: payload.reason });
+}
+
+export interface TaskCancelledEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_CANCELLED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.cancelled only for the exact validated terminal transition.
+ * It records the reconciled terminal state; it does not claim who requested
+ * cancellation or that an external side effect was reversed.
+ */
+export function createTaskCancelledEvent(
+  before: Task,
+  after: Task,
+  context: TaskCancelledEventContext,
+  reason: string
+): CanonicalTaskEvent {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
+  assertPlainRecord(
+    context,
+    TASK_CANCELLED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.cancelled event context"
+  );
+
+  if (
+    after.status !== "cancelled" ||
+    !Object.isFrozen(after) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== before.lastEventSequence ||
+    after.lastEventSequence !== before.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.cancelled requires an exact terminal transition and the current event cursor");
+  }
+
+  const payload = validateTaskCancelledEventPayload({ reason });
+  const expected = transitionTask(before, {
+    to: "cancelled",
+    expectedRevision: before.revision,
+    at: context.occurredAt,
+    reason: payload.reason
+  });
+  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
+  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
+  if (
+    actualEntries.length !== expectedEntries.length ||
+    actualEntries.some(([key, value], index) =>
+      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
+    )
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.cancelled must describe the exact validated Task transition");
+  }
+  if (context.actorType === "principal" && context.actorId !== before.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.cancelled",
+    schemaVersion: 1,
+    taskId: after.id,
+    accountId: after.accountId,
+    workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
 /** Version 1 payload for task.step.started. Step identity is carried by the event envelope. */
 export interface TaskStepStartedEventPayload {
   readonly planId: PlanId;
