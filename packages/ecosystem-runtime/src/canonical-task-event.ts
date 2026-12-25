@@ -1422,7 +1422,7 @@ export function validateTaskStepCompletedEventPayload(
     throw new DomainError("INVALID_VALUE", "Invalid task.step.completed Attempt ordinal");
   }
   const conditions = payload.verifiedPostconditions;
-  if (!Array.isArray(conditions) || Object.getPrototypeOf(conditions) !== Array.prototype) {
+  if (!Array.isArray(conditions) || conditions.length === 0 || Object.getPrototypeOf(conditions) !== Array.prototype) {
     throw new DomainError("INVALID_VALUE", "Verified postconditions must be a plain array");
   }
   const keys = Reflect.ownKeys(conditions);
