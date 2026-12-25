@@ -8,6 +8,7 @@ import { transitionStep } from "../step-state-machine.js";
 import { recordAttempt, transitionAttempt, type Attempt } from "../attempt.js";
 import { validateTaskStepCompletedEventPayload, createTaskStepCompletedEvent } from "../canonical-task-event.js";
 import { createTaskVerificationPassedEvent, validateTaskVerificationPassedEventPayload } from "../canonical-task-event.js";
+import { createTaskSucceededEvent, validateTaskSucceededEventPayload } from "../canonical-task-event.js";
 import type { OutcomeEvidence } from "../outcome.js";
 import { activateTaskPlan } from "../task-state-machine.js";
 import {
@@ -3237,6 +3238,235 @@ describe("createTaskVerificationPassedEvent", () => {
     )).toThrow(DomainError);
     expect(() => createTaskVerificationPassedEvent(
       fixture.task, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ unexpected: true }) as never
+    )).toThrow(DomainError);
+  });
+});
+
+
+
+describe("task.succeeded event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    planId: id("plan-task-succeeded-1", "PlanId"),
+    planVersion: 1,
+    totalStepCount: 3,
+    requiredStepCount: 2,
+    verifiedStepCount: 3,
+    verifiedPostconditionCount: 4,
+    ...overrides
+  });
+
+  it("accepts and freezes a bounded successful outcome summary", () => {
+    const payload = validateTaskSucceededEventPayload(validPayload() as never);
+    expect(payload).toEqual(validPayload());
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects invalid identities, versions and inconsistent counters", () => {
+    for (const patch of [
+      { planId: "bad plan" },
+      { planVersion: 0 },
+      { planVersion: 1.5 },
+      { totalStepCount: 0 },
+      { requiredStepCount: -1 },
+      { requiredStepCount: 4 },
+      { verifiedStepCount: 0 },
+      { verifiedStepCount: 4 },
+      { verifiedStepCount: 1 },
+      { verifiedPostconditionCount: -1 },
+      { unexpected: true }
+    ]) {
+      expect(() => validateTaskSucceededEventPayload(validPayload(patch) as never)).toThrow();
+    }
+  });
+});
+
+describe("createTaskSucceededEvent", () => {
+  const planAt = timestamp("2026-12-22T10:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
+  const runningAt = timestamp("2026-12-22T10:03:00.000Z");
+  const verifyingAt = timestamp("2026-12-22T10:04:00.000Z");
+  const eventAt = timestamp("2026-12-22T10:05:00.000Z");
+  const stepId = id("step-task-succeeded-1", "StepId");
+
+  const makeFixture = (sequence = 0) => {
+    const requested = createTask({
+      id: id("task-succeeded-1", "TaskId"),
+      principalId: id("principal-succeeded-1", "PrincipalId"),
+      accountId: id("account-succeeded-1", "AccountId"),
+      workspaceId: id("workspace-succeeded-1", "WorkspaceId"),
+      projectId: id("project-succeeded-1", "ProjectId"),
+      createdAt: occurredAt,
+      requestDigest: "e".repeat(64),
+      requestReference: "request:task-succeeded-001"
+    });
+    const planning = transitionTask(requested, {
+      to: "planning", expectedRevision: requested.revision, at: planAt, reason: "Planning started"
+    });
+    const draftPlan = createExecutionPlan({
+      id: id("plan-task-succeeded-1", "PlanId"),
+      taskId: planning.id,
+      version: positiveInteger(1, "PlanVersion") as PlanVersion,
+      schemaVersion: 1,
+      createdAt: planAt,
+      steps: [{
+        id: stepId,
+        key: "verify.website",
+        required: true,
+        dependsOn: [],
+        postconditions: ["Website is reachable", "Build artifact is present"],
+        status: "pending"
+      }],
+      provenanceDigest: "d".repeat(64)
+    });
+    const activatedPlan = activateExecutionPlan(draftPlan, undefined, planAt);
+    const readyPlan = transitionStep(activatedPlan, stepId, "ready");
+    const queuedPlan = transitionStep(readyPlan, stepId, "queued");
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    const verifyingPlan = transitionStep(runningPlan, stepId, "verifying");
+    const succeededPlan = transitionStep(verifyingPlan, stepId, "succeeded");
+    const boundTask = activateTaskPlan(planning, activatedPlan, planning.revision, planAt);
+    const queuedTask = transitionTask(boundTask, {
+      to: "queued", expectedRevision: boundTask.revision, at: queuedAt, reason: "Plan queued"
+    });
+    const runningTask = transitionTask(queuedTask, {
+      to: "running", expectedRevision: queuedTask.revision, at: runningAt, reason: "Execution started"
+    });
+    const verifyingTask = transitionTask(runningTask, {
+      to: "verifying", expectedRevision: runningTask.revision, at: verifyingAt, reason: "Independent verification started"
+    });
+    const before = (sequence === 0 ? verifyingTask : { ...verifyingTask, lastEventSequence: sequence }) as Task;
+    const after = transitionTask(before, {
+      to: "succeeded", expectedRevision: before.revision, at: eventAt, reason: "All mandatory postconditions verified"
+    });
+    const evidence: OutcomeEvidence = {
+      postconditionsVerified: {
+        "Website is reachable": true,
+        "Build artifact is present": true
+      }
+    };
+    const context = (overrides: Record<string, unknown> = {}) => ({
+      eventId: id("event-task-succeeded-1", "TaskEventId"),
+      occurredAt: eventAt,
+      actorType: "worker" as const,
+      actorId: "independent-verifier-1",
+      correlationId: id("correlation-task-succeeded-1", "CorrelationId"),
+      previousSequence: sequence,
+      ...overrides
+    });
+    return { before, after, succeededPlan, evidence, context };
+  };
+
+  it("builds task.succeeded only after independently verified success", () => {
+    const fixture = makeFixture();
+    const event = createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan, fixture.evidence, fixture.context()
+    );
+    expect(event).toMatchObject({
+      eventType: "task.succeeded",
+      schemaVersion: 1,
+      taskId: fixture.before.id,
+      accountId: fixture.before.accountId,
+      workspaceId: fixture.before.workspaceId,
+      sequence: 1,
+      occurredAt: eventAt,
+      actorType: "worker",
+      actorId: "independent-verifier-1",
+      dataClassification: "internal",
+      payload: {
+        planId: fixture.succeededPlan.id,
+        planVersion: fixture.succeededPlan.version,
+        totalStepCount: 1,
+        requiredStepCount: 1,
+        verifiedStepCount: 1,
+        verifiedPostconditionCount: 2
+      }
+    });
+    expect(fixture.before.status).toBe("verifying");
+    expect(fixture.after.status).toBe("succeeded");
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("continues the per-Task event cursor and preserves optional causation", () => {
+    const fixture = makeFixture(9);
+    const causationId = id("cause-task-succeeded-1", "CausationId");
+    const event = createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ causationId })
+    );
+    expect(event.sequence).toBe(10);
+    expect(event.causationId).toBe(causationId);
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ previousSequence: 8 })
+    )).toThrow(DomainError);
+  });
+
+  it("rejects missing or false independent postcondition evidence", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan,
+      { postconditionsVerified: { "Website is reachable": true } }, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan,
+      { postconditionsVerified: {
+        "Website is reachable": true,
+        "Build artifact is present": false
+      } }, fixture.context()
+    )).toThrow(DomainError);
+  });
+
+  it("rejects a Task or Plan outside the current active verification scope", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskSucceededEvent(
+      { ...fixture.before, status: "running" } as Task,
+      fixture.after, fixture.succeededPlan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskSucceededEvent(
+      fixture.before, { ...fixture.after, terminalReason: "Fabricated" } as Task,
+      fixture.succeededPlan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after,
+      { ...fixture.succeededPlan, taskId: id("another-task", "TaskId") } as ExecutionPlan,
+      fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ occurredAt: timestamp("2026-12-22T10:03:59.000Z") })
+    )).toThrow(DomainError);
+  });
+
+  it("rejects shallow-frozen Plans whose nested Step data remains mutable", () => {
+    const fixture = makeFixture();
+    const mutableStep = {
+      ...fixture.succeededPlan.steps[0],
+      dependsOn: [...fixture.succeededPlan.steps[0].dependsOn],
+      postconditions: [...fixture.succeededPlan.steps[0].postconditions]
+    };
+    const shallowPlan = Object.freeze({
+      ...fixture.succeededPlan,
+      steps: Object.freeze([mutableStep])
+    }) as unknown as ExecutionPlan;
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after, shallowPlan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+  });
+
+  it("requires matching principal identity and rejects malformed contexts", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ actorType: "principal", actorId: "another-principal" })
+    )).toThrow(DomainError);
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ actorType: "service" }) as never
+    )).toThrow(DomainError);
+    expect(() => createTaskSucceededEvent(
+      fixture.before, fixture.after, fixture.succeededPlan, fixture.evidence,
       fixture.context({ unexpected: true }) as never
     )).toThrow(DomainError);
   });
