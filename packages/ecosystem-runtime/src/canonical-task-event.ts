@@ -1594,6 +1594,6 @@ export function createTaskStepCompletedEvent(
     correlationId: context.correlationId,
     ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
     dataClassification: "internal",
-    payload: { ...payload }
+    payload: { ...payload, verifiedPostconditions: [...payload.verifiedPostconditions] }
   }, context.previousSequence);
 }
