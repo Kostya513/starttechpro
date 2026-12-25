@@ -921,3 +921,121 @@ export function createTaskRetryingEvent(
     payload: { ...payload }
   }, context.previousSequence);
 }
+
+
+
+/** Version 1 payload for a Task entering the cancelling state. */
+export interface TaskCancellingEventPayload {
+  readonly reason: string;
+}
+
+const TASK_CANCELLING_PAYLOAD_FIELDS = new Set(["reason"]);
+
+/** Validates the bounded reason for beginning cancellation reconciliation. */
+export function validateTaskCancellingEventPayload(
+  payload: TaskCancellingEventPayload
+): TaskCancellingEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_CANCELLING_PAYLOAD_FIELDS,
+    ["reason"],
+    "Invalid task.cancelling payload"
+  );
+  if (
+    typeof payload.reason !== "string" ||
+    !payload.reason.trim() ||
+    payload.reason.length > 512 ||
+    Array.from(payload.reason).some(character => character.charCodeAt(0) <= 31)
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.cancelling reason");
+  }
+  return Object.freeze({ reason: payload.reason });
+}
+
+/** Trusted event facts plus the previously persisted per-Task event cursor. */
+export interface TaskCancellingEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_CANCELLING_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.cancelling only for an exact validated running/waiting/verifying
+ * -> cancelling transition. This records the start of cancellation handling,
+ * not successful cancellation or side-effect reconciliation; persistence must
+ * atomically append this event and advance lastEventSequence.
+ */
+export function createTaskCancellingEvent(
+  before: Task,
+  after: Task,
+  context: TaskCancellingEventContext,
+  reason: string
+): CanonicalTaskEvent {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
+  assertPlainRecord(
+    context,
+    TASK_CANCELLING_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.cancelling event context"
+  );
+
+  if (
+    !["running", "waiting", "verifying"].includes(before.status) ||
+    after.status !== "cancelling" ||
+    !Object.isFrozen(after) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== before.lastEventSequence ||
+    after.lastEventSequence !== before.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.cancelling requires an eligible source state and the current event cursor");
+  }
+
+  const payload = validateTaskCancellingEventPayload({ reason });
+  const expected = transitionTask(before, {
+    to: "cancelling",
+    expectedRevision: before.revision,
+    at: context.occurredAt,
+    reason: payload.reason
+  });
+  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
+  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
+  if (
+    actualEntries.length !== expectedEntries.length ||
+    actualEntries.some(([key, value], index) =>
+      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
+    )
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.cancelling must describe the exact validated Task transition");
+  }
+  if (context.actorType === "principal" && context.actorId !== before.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.cancelling",
+    schemaVersion: 1,
+    taskId: after.id,
+    accountId: after.accountId,
+    workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
