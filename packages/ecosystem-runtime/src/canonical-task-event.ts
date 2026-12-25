@@ -772,6 +772,12 @@ export function createTaskVerificationPassedEvent(
     plan.activatedAt === undefined ||
     !Object.isFrozen(plan) ||
     !Object.isFrozen(plan.steps) ||
+    !Object.isFrozen(plan.topologicalOrder) ||
+    plan.steps.some(step =>
+      !Object.isFrozen(step) ||
+      !Object.isFrozen(step.dependsOn) ||
+      !Object.isFrozen(step.postconditions)
+    ) ||
     !Number.isSafeInteger(context.previousSequence) ||
     context.previousSequence < 0 ||
     context.previousSequence !== task.lastEventSequence ||
