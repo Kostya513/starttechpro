@@ -23,6 +23,8 @@ import {
   validateTaskCancellingEventPayload,
   createTaskFailedEvent,
   validateTaskFailedEventPayload,
+  createTaskCancelRequestedEvent,
+  validateTaskCancelRequestedEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -1864,5 +1866,164 @@ describe("createTaskFailedEvent", () => {
     const withGetter = context() as Record<string, unknown>;
     Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "execution-worker-failed-1" });
     expect(() => createTaskFailedEvent(before, after, withGetter as never, reason)).toThrow(DomainError);
+  });
+});
+
+
+describe("task.cancel.requested event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    reason: "User requested cancellation",
+    ...overrides
+  });
+
+  it("accepts and freezes a bounded cancellation request reason", () => {
+    const payload = validateTaskCancelRequestedEventPayload(validPayload());
+    expect(payload.reason).toBe("User requested cancellation");
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects empty, oversized and control-character reasons", () => {
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => validateTaskCancelRequestedEventPayload(validPayload({ reason }) as never)).toThrow(DomainError);
+    }
+  });
+
+  it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
+    expect(() => validateTaskCancelRequestedEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskCancelRequestedEventPayload(withSymbol as never)).toThrow(DomainError);
+
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "reason", { enumerable: true, get: () => "User requested cancellation" });
+    expect(() => validateTaskCancelRequestedEventPayload(withGetter as never)).toThrow(DomainError);
+
+    const withHiddenField = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withHiddenField, "reason", { enumerable: false, value: "User requested cancellation" });
+    expect(() => validateTaskCancelRequestedEventPayload(withHiddenField as never)).toThrow(DomainError);
+
+    const nonPlain = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskCancelRequestedEventPayload(nonPlain as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskCancelRequestedEvent", () => {
+  const createdAt = timestamp("2026-12-22T10:00:00.000Z");
+  const requestedAt = timestamp("2026-12-22T10:01:00.000Z");
+  const reason = "User requested cancellation";
+
+  const makeTask = () => createTask({
+    id: id("task-cancel-request-1", "TaskId"),
+    principalId: id("principal-cancel-request-1", "PrincipalId"),
+    accountId: id("account-cancel-request-1", "AccountId"),
+    workspaceId: id("workspace-cancel-request-1", "WorkspaceId"),
+    projectId: id("project-cancel-request-1", "ProjectId"),
+    createdAt,
+    requestDigest: "c".repeat(64),
+    requestReference: "request:cancel-001"
+  });
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-cancel-request-1", "TaskEventId"),
+    occurredAt: requestedAt,
+    actorType: "principal" as const,
+    actorId: "principal-cancel-request-1",
+    correlationId: id("correlation-cancel-request-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  it("records a cancellation request without mutating Task lifecycle state", () => {
+    const task = makeTask();
+    const event = createTaskCancelRequestedEvent(task, context(), reason);
+
+    expect(event).toMatchObject({
+      eventType: "task.cancel.requested",
+      schemaVersion: 1,
+      taskId: task.id,
+      accountId: task.accountId,
+      workspaceId: task.workspaceId,
+      sequence: 1,
+      occurredAt: requestedAt,
+      actorType: "principal",
+      actorId: task.principalId,
+      dataClassification: "internal",
+      payload: { reason }
+    });
+    expect(task.status).toBe("requested");
+    expect(task.lastEventSequence).toBe(0);
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("accepts requests against non-terminal Task states", () => {
+    const requested = makeTask();
+    const planning = transitionTask(requested, {
+      to: "planning",
+      expectedRevision: requested.revision,
+      at: requestedAt,
+      reason: "Planning has started"
+    });
+    const running = transitionTask(planning, {
+      to: "queued",
+      expectedRevision: planning.revision,
+      at: timestamp("2026-12-22T10:02:00.000Z"),
+      reason: "Execution is ready"
+    });
+    expect(createTaskCancelRequestedEvent(requested, context(), reason).eventType).toBe("task.cancel.requested");
+    expect(createTaskCancelRequestedEvent(planning, context(), reason).eventType).toBe("task.cancel.requested");
+    expect(createTaskCancelRequestedEvent(running, context(), reason).eventType).toBe("task.cancel.requested");
+  });
+
+  it("continues the per-Task event cursor and rejects stale or exhausted sequences", () => {
+    const task = { ...makeTask(), lastEventSequence: 7 } as Task;
+    expect(createTaskCancelRequestedEvent(task, context({ previousSequence: 7 }), reason).sequence).toBe(8);
+    expect(() => createTaskCancelRequestedEvent(task, context({ previousSequence: 6 }), reason)).toThrow(DomainError);
+    expect(() => createTaskCancelRequestedEvent(task, context({ previousSequence: 8 }), reason)).toThrow(DomainError);
+    expect(() => createTaskCancelRequestedEvent(task, context({ previousSequence: Number.MAX_SAFE_INTEGER }), reason)).toThrow(DomainError);
+  });
+
+  it("rejects terminal Tasks, invalid reasons and malformed contexts", () => {
+    const task = makeTask();
+    const failed = transitionTask(task, {
+      to: "failed",
+      expectedRevision: task.revision,
+      at: requestedAt,
+      reason: "Task execution failed"
+    });
+    expect(() => createTaskCancelRequestedEvent(failed, context(), reason)).toThrow(DomainError);
+    for (const invalidReason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => createTaskCancelRequestedEvent(task, context(), invalidReason)).toThrow(DomainError);
+    }
+    expect(() => createTaskCancelRequestedEvent(task, context({ unexpected: true }) as never, reason)).toThrow(DomainError);
+    expect(() => createTaskCancelRequestedEvent(task, context({ actorType: "service" }) as never, reason)).toThrow(DomainError);
+    expect(() => createTaskCancelRequestedEvent(task, context({ previousSequence: -1 }), reason)).toThrow(DomainError);
+    expect(() => createTaskCancelRequestedEvent(task, context({ occurredAt: "not-a-timestamp" }) as never, reason)).toThrow(DomainError);
+    expect(() => createTaskCancelRequestedEvent(task, context({ occurredAt: timestamp("2026-12-22T09:59:59.000Z") }), reason)).toThrow(DomainError);
+
+    const withGetter = context() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "principal-cancel-request-1" });
+    expect(() => createTaskCancelRequestedEvent(task, withGetter as never, reason)).toThrow(DomainError);
+  });
+
+  it("preserves optional causation and accepts trusted worker, device and system actor types", () => {
+    const task = makeTask();
+    const causationId = id("cause-cancel-request-1", "CausationId");
+    expect(createTaskCancelRequestedEvent(
+      task,
+      context({ actorType: "worker", actorId: "worker-cancel-request-1", causationId }),
+      reason
+    )).toMatchObject({ actorType: "worker", causationId });
+    expect(createTaskCancelRequestedEvent(
+      task,
+      context({ actorType: "device", actorId: "device-cancel-request-1" }),
+      reason
+    ).actorType).toBe("device");
+    expect(createTaskCancelRequestedEvent(
+      task,
+      context({ actorType: "system", actorId: "system-cancel-request-1" }),
+      reason
+    ).actorType).toBe("system");
   });
 });
