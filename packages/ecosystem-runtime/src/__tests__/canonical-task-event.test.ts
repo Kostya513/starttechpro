@@ -10,6 +10,7 @@ import { validateTaskStepCompletedEventPayload, createTaskStepCompletedEvent } f
 import { createTaskVerificationPassedEvent, validateTaskVerificationPassedEventPayload } from "../canonical-task-event.js";
 import { createTaskSucceededEvent, validateTaskSucceededEventPayload } from "../canonical-task-event.js";
 import { createTaskPartiallySucceededEvent, validateTaskPartiallySucceededEventPayload } from "../canonical-task-event.js";
+import { createTaskExpiredEvent, validateTaskExpiredEventPayload } from "../canonical-task-event.js";
 import type { OutcomeEvidence } from "../outcome.js";
 import { activateTaskPlan } from "../task-state-machine.js";
 import {
@@ -3876,6 +3877,153 @@ describe("createTaskCancelledEvent", () => {
       before, after, context({ actorType: "service" }) as never, reason
     )).toThrow(DomainError);
     expect(() => createTaskCancelledEvent(
+      before, after, context({ occurredAt: "not-a-timestamp" }) as never, reason
+    )).toThrow(DomainError);
+  });
+});
+
+
+describe("task.expired event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    reason: "Task exceeded its permitted lifetime",
+    ...overrides
+  });
+
+  it("accepts and freezes a bounded expiration reason", () => {
+    const payload = validateTaskExpiredEventPayload(validPayload());
+    expect(payload.reason).toBe("Task exceeded its permitted lifetime");
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects empty, oversized and control-character reasons", () => {
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => validateTaskExpiredEventPayload(validPayload({ reason }) as never)).toThrow(DomainError);
+    }
+  });
+
+  it("rejects unknown keys and non-plain payload records", () => {
+    expect(() => validateTaskExpiredEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+    const inherited = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskExpiredEventPayload(inherited as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskExpiredEvent", () => {
+  const expiredAt = timestamp("2026-12-22T12:06:00.000Z");
+  const reason = "Task exceeded its permitted lifetime";
+
+  const makeRequestedTask = (overrides: Record<string, unknown> = {}) => createTask({
+    id: id("task-expired-1", "TaskId"),
+    principalId: id("principal-expired-1", "PrincipalId"),
+    accountId: id("account-expired-1", "AccountId"),
+    workspaceId: id("workspace-expired-1", "WorkspaceId"),
+    projectId: id("project-expired-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "e".repeat(64),
+    requestReference: "request:expired-001",
+    ...overrides
+  } as Parameters<typeof createTask>[0]);
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-task-expired-1", "TaskEventId"),
+    occurredAt: expiredAt,
+    actorType: "system" as const,
+    actorId: "expiration-service",
+    correlationId: id("correlation-task-expired-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  const transitionToExpired = (before: Task, expirationReason = reason) =>
+    transitionTask(before, {
+      to: "expired",
+      expectedRevision: before.revision,
+      at: expiredAt,
+      reason: expirationReason
+    });
+
+  it("builds task.expired from the exact transition into the terminal expired state", () => {
+    const before = makeRequestedTask();
+    const after = transitionToExpired(before);
+    const event = createTaskExpiredEvent(before, after, context(), reason);
+
+    expect(event).toMatchObject({
+      eventType: "task.expired",
+      schemaVersion: 1,
+      taskId: before.id,
+      accountId: before.accountId,
+      workspaceId: before.workspaceId,
+      sequence: 1,
+      occurredAt: expiredAt,
+      actorType: "system",
+      actorId: "expiration-service",
+      dataClassification: "internal",
+      payload: { reason }
+    });
+    expect(before.status).toBe("requested");
+    expect(after.status).toBe("expired");
+    expect(Object.isFrozen(after)).toBe(true);
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("continues the per-Task event cursor and preserves optional causation", () => {
+    const before = { ...makeRequestedTask(), lastEventSequence: 11 } as Task;
+    const after = transitionToExpired(before);
+    const causationId = id("cause-task-expired-1", "CausationId");
+    const event = createTaskExpiredEvent(
+      before, after, context({ previousSequence: 11, causationId }), reason
+    );
+
+    expect(event.sequence).toBe(12);
+    expect(event.causationId).toBe(causationId);
+    expect(() => createTaskExpiredEvent(
+      before, after, context({ previousSequence: 10 }), reason
+    )).toThrow(DomainError);
+    expect(() => createTaskExpiredEvent(
+      before, after, context({ previousSequence: Number.MAX_SAFE_INTEGER }), reason
+    )).toThrow(DomainError);
+  });
+
+  it("rejects fabricated transitions, wrong destinations, and mismatched reasons", () => {
+    const before = makeRequestedTask();
+    const after = transitionToExpired(before);
+    const failed = transitionTask(before, {
+      to: "failed",
+      expectedRevision: before.revision,
+      at: expiredAt,
+      reason
+    });
+
+    expect(() => createTaskExpiredEvent(before, before, context(), reason)).toThrow(DomainError);
+    expect(() => createTaskExpiredEvent(before, { ...after }, context(), reason)).toThrow(DomainError);
+    expect(() => createTaskExpiredEvent(
+      before, Object.freeze({ ...after, terminalReason: "Fabricated" }), context(), reason
+    )).toThrow(DomainError);
+    expect(() => createTaskExpiredEvent(before, after, context(), "A different reason")).toThrow(DomainError);
+    expect(() => createTaskExpiredEvent(before, failed, context(), reason)).toThrow(DomainError);
+    expect(() => createTaskExpiredEvent(
+      before, { ...after, lastEventSequence: 1 } as Task, context(), reason
+    )).toThrow(DomainError);
+  });
+
+  it("requires the principal actor to match the Task creator and validates context", () => {
+    const before = makeRequestedTask();
+    const after = transitionToExpired(before);
+
+    expect(() => createTaskExpiredEvent(
+      before, after, context({ actorType: "principal", actorId: "another-principal" }), reason
+    )).toThrow(DomainError);
+    expect(createTaskExpiredEvent(
+      before, after, context({ actorType: "principal", actorId: before.principalId }), reason
+    ).actorType).toBe("principal");
+    expect(() => createTaskExpiredEvent(
+      before, after, context({ unexpected: true }) as never, reason
+    )).toThrow(DomainError);
+    expect(() => createTaskExpiredEvent(
+      before, after, context({ actorType: "service" }) as never, reason
+    )).toThrow(DomainError);
+    expect(() => createTaskExpiredEvent(
       before, after, context({ occurredAt: "not-a-timestamp" }) as never, reason
     )).toThrow(DomainError);
   });
