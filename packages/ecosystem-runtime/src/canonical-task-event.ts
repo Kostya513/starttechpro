@@ -677,3 +677,131 @@ export function createTaskWaitingEvent(
     payload: { ...payload }
   }, context.previousSequence);
 }
+
+
+/** Version 1 payload for a Task entering the execution queue. */
+export interface TaskQueuedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly reason: string;
+}
+
+const TASK_QUEUED_PAYLOAD_FIELDS = new Set(["planId", "planVersion", "reason"]);
+
+export function validateTaskQueuedEventPayload(
+  payload: TaskQueuedEventPayload
+): TaskQueuedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_QUEUED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "reason"],
+    "Invalid task.queued payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (
+    !Number.isSafeInteger(payload.planVersion) ||
+    payload.planVersion < 1 ||
+    typeof payload.reason !== "string" ||
+    !payload.reason.trim() ||
+    payload.reason.length > 512 ||
+    /[\\u0000-\\u001f]/.test(payload.reason)
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.queued Plan binding or reason");
+  }
+  return Object.freeze({
+    planId: payload.planId,
+    planVersion: payload.planVersion,
+    reason: payload.reason
+  });
+}
+
+/** Trusted event facts plus the previously persisted per-Task event cursor. */
+export interface TaskQueuedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_QUEUED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.queued for a validated planning, waiting, or retrying -> queued
+ * transition. Approval-gated awaiting_approval -> queued is intentionally
+ * excluded until the trusted approval evidence boundary is represented.
+ */
+export function createTaskQueuedEvent(
+  before: Task,
+  after: Task,
+  context: TaskQueuedEventContext,
+  reason: string
+): CanonicalTaskEvent {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
+  assertPlainRecord(
+    context,
+    TASK_QUEUED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.queued event context"
+  );
+
+  if (
+    !["planning", "waiting", "retrying"].includes(before.status) ||
+    after.status !== "queued" ||
+    !Object.isFrozen(after) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== before.lastEventSequence ||
+    after.lastEventSequence !== before.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.queued requires an eligible source state and the current event cursor");
+  }
+
+  const payload = validateTaskQueuedEventPayload({
+    planId: after.activePlanId as PlanId,
+    planVersion: after.activePlanVersion as PlanVersion,
+    reason
+  });
+  const expected = transitionTask(before, {
+    to: "queued",
+    expectedRevision: before.revision,
+    at: context.occurredAt,
+    reason: payload.reason
+  });
+  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
+  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
+  if (
+    actualEntries.length !== expectedEntries.length ||
+    actualEntries.some(([key, value], index) =>
+      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
+    )
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.queued must describe the exact validated Task transition");
+  }
+  if (context.actorType === "principal" && context.actorId !== before.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.queued",
+    schemaVersion: 1,
+    taskId: after.id,
+    accountId: after.accountId,
+    workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
