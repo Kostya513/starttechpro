@@ -1597,3 +1597,158 @@ export function createTaskStepCompletedEvent(
     payload: { ...payload, verifiedPostconditions: [...payload.verifiedPostconditions] }
   }, context.previousSequence);
 }
+
+
+/** Version 1 payload for a Step failure tied to a failed execution Attempt. */
+export interface TaskStepFailedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly stepKey: string;
+  readonly attemptOrdinal: number;
+  readonly failureCode: string | null;
+}
+
+const TASK_STEP_FAILED_PAYLOAD_FIELDS = new Set([
+  "planId", "planVersion", "stepKey", "attemptOrdinal", "failureCode"
+]);
+
+/** Validates bounded failure facts without exposing diagnostic references or raw logs. */
+export function validateTaskStepFailedEventPayload(
+  payload: TaskStepFailedEventPayload
+): TaskStepFailedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_STEP_FAILED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "stepKey", "attemptOrdinal", "failureCode"],
+    "Invalid task.step.failed payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (!Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.failed Plan version");
+  }
+  if (typeof payload.stepKey !== "string" || !/^[a-z][a-z0-9._-]{0,63}$/.test(payload.stepKey)) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.failed Step key");
+  }
+  if (!Number.isSafeInteger(payload.attemptOrdinal) || payload.attemptOrdinal < 1) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.failed Attempt ordinal");
+  }
+  if (payload.failureCode !== null && (
+    typeof payload.failureCode !== "string" ||
+    !payload.failureCode.trim() ||
+    payload.failureCode.length > 128 ||
+    /[\\u0000-\\u001f]/.test(payload.failureCode)
+  )) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.failed failure code");
+  }
+  return Object.freeze({ ...payload });
+}
+
+/** Trusted event facts plus the Task's previously persisted event cursor. */
+export interface TaskStepFailedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_STEP_FAILED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.step.failed only from an exact running/waiting/verifying -> failed
+ * Step transition and its matching failed Attempt. A trusted execution adapter
+ * must establish the failure outcome before invoking this pure-domain builder;
+ * timeout, cancellation, and abandonment are deliberately not conflated with
+ * Attempt failure. Diagnostic references and raw logs are not copied into events.
+ */
+export function createTaskStepFailedEvent(
+  task: Task,
+  beforePlan: ExecutionPlan,
+  afterPlan: ExecutionPlan,
+  stepId: StepId,
+  attempt: Attempt,
+  context: TaskStepFailedEventContext
+): CanonicalTaskEvent {
+  validateTaskAggregate(task);
+  validateExecutionPlan(beforePlan);
+  validateExecutionPlan(afterPlan);
+  validateAttemptConsistency(task, beforePlan, [attempt]);
+  assertPlainRecord(
+    context,
+    TASK_STEP_FAILED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.step.failed event context"
+  );
+
+  if (
+    task.status !== "running" ||
+    !task.activePlanId ||
+    !task.activePlanVersion ||
+    task.activePlanId !== beforePlan.id ||
+    task.activePlanVersion !== beforePlan.version ||
+    beforePlan.taskId !== task.id ||
+    afterPlan.taskId !== task.id ||
+    afterPlan.id !== beforePlan.id ||
+    afterPlan.version !== beforePlan.version ||
+    beforePlan.activatedAt === undefined ||
+    afterPlan.activatedAt !== beforePlan.activatedAt ||
+    attempt.status !== "failed" ||
+    attempt.stepId !== stepId ||
+    attempt.updatedAt > context.occurredAt ||
+    !Object.isFrozen(attempt) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== task.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER ||
+    context.occurredAt < task.updatedAt ||
+    context.occurredAt < beforePlan.activatedAt ||
+    afterPlan === beforePlan ||
+    !Object.isFrozen(afterPlan) ||
+    !Object.isFrozen(afterPlan.steps)
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.step.failed requires the current running Task, failed Attempt, activated Plan, and current event cursor");
+  }
+
+  const beforeStep = beforePlan.steps.find(step => step.id === stepId);
+  if (!beforeStep || !["running", "waiting", "verifying"].includes(beforeStep.status)) {
+    throw new DomainError("INVALID_TRANSITION", "task.step.failed requires an executing Step");
+  }
+  const expected = transitionStep(beforePlan, stepId, "failed");
+  if (JSON.stringify(afterPlan) !== JSON.stringify(expected)) {
+    throw new DomainError("INVALID_VALUE", "task.step.failed requires the exact transition to failed");
+  }
+  if (context.actorType === "principal" && context.actorId !== task.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  const payload = validateTaskStepFailedEventPayload({
+    planId: beforePlan.id,
+    planVersion: beforePlan.version,
+    stepKey: beforeStep.key,
+    attemptOrdinal: attempt.ordinal,
+    failureCode: attempt.failureCode ?? null
+  });
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.step.failed",
+    schemaVersion: 1,
+    taskId: task.id,
+    accountId: task.accountId,
+    workspaceId: task.workspaceId ?? null,
+    stepId,
+    attemptId: attempt.id,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
