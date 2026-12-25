@@ -704,7 +704,7 @@ export function validateTaskQueuedEventPayload(
     typeof payload.reason !== "string" ||
     !payload.reason.trim() ||
     payload.reason.length > 512 ||
-    /[\\u0000-\\u001f]/.test(payload.reason)
+    Array.from(payload.reason).some(character => character.charCodeAt(0) <= 31)
   ) {
     throw new DomainError("INVALID_VALUE", "Invalid task.queued Plan binding or reason");
   }
