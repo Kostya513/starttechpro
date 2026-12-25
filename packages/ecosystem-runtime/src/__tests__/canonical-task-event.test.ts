@@ -15,6 +15,8 @@ import {
   createTaskStartedEvent,
   createTaskWaitingEvent,
   validateTaskWaitingEventPayload,
+  createTaskQueuedEvent,
+  validateTaskQueuedEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -1006,5 +1008,221 @@ describe("createTaskWaitingEvent", () => {
     const withGetter = context() as Record<string, unknown>;
     Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "execution-worker-1" });
     expect(() => createTaskWaitingEvent(before, after, withGetter as never, "Execution is paused")).toThrow(DomainError);
+  });
+});
+
+
+describe("task.queued event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    planId: id("plan-queued-1", "PlanId"),
+    planVersion: positiveInteger(1, "PlanVersion") as PlanVersion,
+    reason: "Execution is ready",
+    ...overrides
+  });
+
+  it("accepts a valid active Plan reference and returns an immutable payload", () => {
+    const payload = validateTaskQueuedEventPayload(validPayload());
+    expect(payload).toEqual(validPayload());
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects invalid Plan references, empty reasons, oversized reasons and control characters", () => {
+    for (const planVersion of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => validateTaskQueuedEventPayload(validPayload({ planVersion }))).toThrow(DomainError);
+    }
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => validateTaskQueuedEventPayload(validPayload({ reason }))).toThrow(DomainError);
+    }
+    expect(() => validateTaskQueuedEventPayload(validPayload({ planId: "bad plan" }) as never)).toThrow();
+  });
+
+  it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
+    expect(() => validateTaskQueuedEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskQueuedEventPayload(withSymbol as never)).toThrow(DomainError);
+
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "reason", { enumerable: true, get: () => "Execution is ready" });
+    expect(() => validateTaskQueuedEventPayload(withGetter as never)).toThrow(DomainError);
+
+    const withHiddenField = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withHiddenField, "reason", { enumerable: false, value: "Execution is ready" });
+    expect(() => validateTaskQueuedEventPayload(withHiddenField as never)).toThrow(DomainError);
+
+    const nonPlain = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskQueuedEventPayload(nonPlain as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskQueuedEvent", () => {
+  const planningAt = timestamp("2026-12-22T10:01:00.000Z");
+  const waitingAt = timestamp("2026-12-22T10:02:00.000Z");
+  const retryingAt = timestamp("2026-12-22T10:03:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:04:00.000Z");
+
+  const makeTask = () => createTask({
+    id: id("task-queued-1", "TaskId"),
+    principalId: id("principal-queued-1", "PrincipalId"),
+    accountId: id("account-queued-1", "AccountId"),
+    workspaceId: id("workspace-queued-1", "WorkspaceId"),
+    projectId: id("project-queued-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "d".repeat(64),
+    requestReference: "request:queued-001"
+  });
+
+  const toPlanningWithPlan = (task: Task) => {
+    const planning = transitionTask(task, {
+      to: "planning",
+      expectedRevision: task.revision,
+      at: planningAt,
+      reason: "Planning has started"
+    });
+    return {
+      ...planning,
+      activePlanId: id("plan-queued-1", "PlanId"),
+      activePlanVersion: positiveInteger(1, "PlanVersion") as PlanVersion
+    } as Task;
+  };
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-queued-1", "TaskEventId"),
+    occurredAt: queuedAt,
+    actorType: "worker" as const,
+    actorId: "execution-worker-queued-1",
+    correlationId: id("correlation-queued-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  const transitionToQueued = (before: Task) => transitionTask(before, {
+    to: "queued",
+    expectedRevision: before.revision,
+    at: queuedAt,
+    reason: "Execution is ready"
+  });
+
+  it("builds task.queued from the exact planning-to-queued transition", () => {
+    const before = toPlanningWithPlan(makeTask());
+    const after = transitionToQueued(before);
+    const event = createTaskQueuedEvent(before, after, context(), "Execution is ready");
+
+    expect(event).toMatchObject({
+      eventType: "task.queued",
+      schemaVersion: 1,
+      taskId: before.id,
+      accountId: before.accountId,
+      workspaceId: before.workspaceId,
+      sequence: 1,
+      occurredAt: queuedAt,
+      actorType: "worker",
+      actorId: "execution-worker-queued-1",
+      dataClassification: "internal",
+      payload: {
+        planId: before.activePlanId,
+        planVersion: before.activePlanVersion,
+        reason: "Execution is ready"
+      }
+    });
+    expect(Object.isFrozen(after)).toBe(true);
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("supports waiting and retrying as eligible source states", () => {
+    const planning = toPlanningWithPlan(makeTask());
+    const waiting = transitionTask(planning, {
+      to: "waiting",
+      expectedRevision: planning.revision,
+      at: waitingAt,
+      reason: "Execution is paused",
+      waitingReason: "Waiting for a dependency"
+    });
+    expect(createTaskQueuedEvent(waiting, transitionToQueued(waiting), context(), "Execution resumed").eventType).toBe("task.queued");
+
+    const running = transitionTask(planning, {
+      to: "queued",
+      expectedRevision: planning.revision,
+      at: waitingAt,
+      reason: "Initial queue"
+    });
+    const started = transitionTask(running, {
+      to: "running",
+      expectedRevision: running.revision,
+      at: retryingAt,
+      reason: "Execution started"
+    });
+    const retrying = transitionTask(started, {
+      to: "retrying",
+      expectedRevision: started.revision,
+      at: queuedAt,
+      reason: "A retry is required"
+    });
+    const retryQueuedAt = timestamp("2026-12-22T10:05:00.000Z");
+    const retryQueued = transitionTask(retrying, {
+      to: "queued",
+      expectedRevision: retrying.revision,
+      at: retryQueuedAt,
+      reason: "Retry is ready"
+    });
+    expect(createTaskQueuedEvent(retrying, retryQueued, context({ occurredAt: retryQueuedAt }), "Retry is ready").eventType).toBe("task.queued");
+  });
+
+  it("continues the per-Task event cursor and rejects stale or exhausted sequences", () => {
+    const before = { ...toPlanningWithPlan(makeTask()), lastEventSequence: 7 } as Task;
+    const after = transitionToQueued(before);
+    expect(createTaskQueuedEvent(before, after, context({ previousSequence: 7 }), "Execution is ready").sequence).toBe(8);
+    expect(() => createTaskQueuedEvent(before, after, context({ previousSequence: 6 }), "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(before, after, context({ previousSequence: 8 }), "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(before, after, context({ previousSequence: Number.MAX_SAFE_INTEGER }), "Execution is ready")).toThrow(DomainError);
+  });
+
+  it("rejects approval-gated, invalid and fabricated transitions", () => {
+    const planning = toPlanningWithPlan(makeTask());
+    const after = transitionToQueued(planning);
+    const requested = makeTask();
+    const awaitingApproval = transitionTask(planning, {
+      to: "awaiting_approval",
+      expectedRevision: planning.revision,
+      at: waitingAt,
+      reason: "Approval is required"
+    });
+    expect(() => createTaskQueuedEvent(awaitingApproval, after, context(), "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(requested, after, context(), "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(planning, planning, context(), "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(planning, { ...after, revision: after.revision + 1 } as Task, context(), "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(planning, { ...after, updatedAt: planning.updatedAt } as Task, context(), "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(planning, { ...after, lastEventSequence: 1 } as Task, context(), "Execution is ready")).toThrow(DomainError);
+  });
+
+  it("requires the principal actor to match the Task creator", () => {
+    const before = toPlanningWithPlan(makeTask());
+    const after = transitionToQueued(before);
+    expect(() => createTaskQueuedEvent(before, after, context({
+      actorType: "principal",
+      actorId: "another-principal"
+    }), "Execution is ready")).toThrow(DomainError);
+    expect(createTaskQueuedEvent(before, after, context({
+      actorType: "principal",
+      actorId: before.principalId
+    }), "Execution is ready").actorType).toBe("principal");
+  });
+
+  it("rejects malformed reasons and event contexts", () => {
+    const before = toPlanningWithPlan(makeTask());
+    const after = transitionToQueued(before);
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => createTaskQueuedEvent(before, after, context(), reason)).toThrow(DomainError);
+    }
+    expect(() => createTaskQueuedEvent(before, after, context({ unexpected: true }) as never, "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(before, after, context({ actorType: "service" }) as never, "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(before, after, context({ previousSequence: -1 }), "Execution is ready")).toThrow(DomainError);
+    expect(() => createTaskQueuedEvent(before, after, context({ occurredAt: "not-a-timestamp" }) as never, "Execution is ready")).toThrow(DomainError);
+
+    const withGetter = context() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "execution-worker-queued-1" });
+    expect(() => createTaskQueuedEvent(before, after, withGetter as never, "Execution is ready")).toThrow(DomainError);
   });
 });
