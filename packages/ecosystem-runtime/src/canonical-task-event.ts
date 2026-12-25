@@ -1,7 +1,7 @@
 import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
 import { validateTaskAggregate, type Task } from "./task.js";
-import { transitionTask, type TaskTransition } from "./task-state-machine.js";
+import { activateTaskPlan, transitionTask, type TaskTransition } from "./task-state-machine.js";
 import { transitionStep } from "./step-state-machine.js";
 import { validateAttemptConsistency, type Attempt } from "./attempt.js";
 import { evaluateTaskOutcome, type OutcomeEvidence } from "./outcome.js";
@@ -438,6 +438,150 @@ export function createTaskPlanCreatedEvent(
   }, context.previousSequence);
 }
 
+
+
+/** Version 1 payload for replacing an already active immutable Plan. */
+export interface TaskReplannedEventPayload {
+  readonly previousPlanId: PlanId;
+  readonly previousPlanVersion: PlanVersion;
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly provenanceDigest: string;
+  readonly reason: string;
+}
+
+const TASK_REPLANNED_PAYLOAD_FIELDS = new Set([
+  "previousPlanId", "previousPlanVersion", "planId", "planVersion", "provenanceDigest", "reason"
+]);
+
+/** Validates the immutable old/new Plan references and bounded replan reason. */
+export function validateTaskReplannedEventPayload(
+  payload: TaskReplannedEventPayload
+): TaskReplannedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_REPLANNED_PAYLOAD_FIELDS,
+    ["previousPlanId", "previousPlanVersion", "planId", "planVersion", "provenanceDigest", "reason"],
+    "Invalid task.replanned payload"
+  );
+  identifier(payload.previousPlanId, "PlanId");
+  identifier(payload.planId, "PlanId");
+  if (
+    !Number.isSafeInteger(payload.previousPlanVersion) || payload.previousPlanVersion < 1 ||
+    !Number.isSafeInteger(payload.planVersion) || payload.planVersion < 2 ||
+    payload.planVersion !== payload.previousPlanVersion + 1 ||
+    payload.previousPlanId === payload.planId ||
+    typeof payload.provenanceDigest !== "string" ||
+    !/^[a-f0-9]{32,128}$/i.test(payload.provenanceDigest) ||
+    typeof payload.reason !== "string" ||
+    !payload.reason.trim() ||
+    payload.reason.length > 512 ||
+    Array.from(payload.reason).some(character => character.charCodeAt(0) <= 31)
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.replanned Plan binding, digest, or reason");
+  }
+  return Object.freeze({ ...payload });
+}
+
+/** Trusted event facts plus the previously persisted per-Task event cursor. */
+export interface TaskReplannedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_REPLANNED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.replanned only after a new immutable Plan version has been
+ * activated and bound to the Task. The prior Plan remains an immutable
+ * historical snapshot; this event does not invent a separate activation event.
+ */
+export function createTaskReplannedEvent(
+  before: Task,
+  after: Task,
+  previousPlan: ExecutionPlan,
+  nextPlan: ExecutionPlan,
+  context: TaskReplannedEventContext,
+  reason: string
+): CanonicalTaskEvent {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
+  validateExecutionPlan(previousPlan);
+  validateExecutionPlan(nextPlan);
+  assertPlainRecord(
+    context,
+    TASK_REPLANNED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.replanned event context"
+  );
+
+  if (
+    !before.activePlanId ||
+    !before.activePlanVersion ||
+    before.activePlanId !== previousPlan.id ||
+    before.activePlanVersion !== previousPlan.version ||
+    previousPlan.taskId !== before.id ||
+    previousPlan.activatedAt === undefined ||
+    nextPlan.taskId !== before.id ||
+    nextPlan.id === previousPlan.id ||
+    nextPlan.version !== previousPlan.version + 1 ||
+    nextPlan.activatedAt !== context.occurredAt ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== before.lastEventSequence ||
+    after.lastEventSequence !== before.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.replanned requires the current active Plan and its next activated immutable version");
+  }
+
+  const payload = validateTaskReplannedEventPayload({
+    previousPlanId: previousPlan.id,
+    previousPlanVersion: previousPlan.version,
+    planId: nextPlan.id,
+    planVersion: nextPlan.version,
+    provenanceDigest: nextPlan.provenanceDigest,
+    reason
+  });
+  const expected = activateTaskPlan(before, nextPlan, before.revision, context.occurredAt);
+  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
+  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
+  if (
+    actualEntries.length !== expectedEntries.length ||
+    actualEntries.some(([key, value], index) =>
+      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
+    )
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.replanned must describe the exact validated immutable Plan replacement");
+  }
+  if (context.actorType === "principal" && context.actorId !== before.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.replanned",
+    schemaVersion: 1,
+    taskId: after.id,
+    accountId: after.accountId,
+    workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
 
 
 /** Version 1 payload for the queued-to-running Task transition. */
