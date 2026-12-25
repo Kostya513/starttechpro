@@ -1684,7 +1684,7 @@ describe("task.failed event payload", () => {
   });
 
   it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
-    expect(() => validateTaskFailedEventPayload(validPayload({ unexpected: true }) as never).toThrow(DomainError);
+    expect(() => validateTaskFailedEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
 
     const withSymbol = validPayload() as Record<string | symbol, unknown>;
     withSymbol[Symbol("unexpected")] = true;
