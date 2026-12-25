@@ -9,6 +9,7 @@ import { recordAttempt, transitionAttempt, type Attempt } from "../attempt.js";
 import { validateTaskStepCompletedEventPayload, createTaskStepCompletedEvent } from "../canonical-task-event.js";
 import { createTaskVerificationPassedEvent, validateTaskVerificationPassedEventPayload } from "../canonical-task-event.js";
 import { createTaskSucceededEvent, validateTaskSucceededEventPayload } from "../canonical-task-event.js";
+import { createTaskPartiallySucceededEvent, validateTaskPartiallySucceededEventPayload } from "../canonical-task-event.js";
 import type { OutcomeEvidence } from "../outcome.js";
 import { activateTaskPlan } from "../task-state-machine.js";
 import {
@@ -3468,6 +3469,239 @@ describe("createTaskSucceededEvent", () => {
     expect(() => createTaskSucceededEvent(
       fixture.before, fixture.after, fixture.succeededPlan, fixture.evidence,
       fixture.context({ unexpected: true }) as never
+    )).toThrow(DomainError);
+  });
+});
+
+
+describe("task.partially_succeeded event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    planId: id("plan-task-partial-1", "PlanId"),
+    planVersion: 1,
+    totalStepCount: 2,
+    requiredStepCount: 2,
+    succeededStepCount: 1,
+    verifiedPostconditionCount: 1,
+    reconciliationVerified: true,
+    ...overrides
+  });
+
+  it("accepts and freezes a reconciled partial outcome summary", () => {
+    const payload = validateTaskPartiallySucceededEventPayload(validPayload() as never);
+    expect(payload).toEqual(validPayload());
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects inconsistent counters and missing reconciliation", () => {
+    for (const patch of [
+      { planId: "bad plan" },
+      { planVersion: 0 },
+      { totalStepCount: 0 },
+      { requiredStepCount: 3 },
+      { succeededStepCount: 0 },
+      { succeededStepCount: 2 },
+      { verifiedPostconditionCount: -1 },
+      { reconciliationVerified: false },
+      { unexpected: true }
+    ]) {
+      expect(() => validateTaskPartiallySucceededEventPayload(validPayload(patch) as never)).toThrow();
+    }
+  });
+});
+
+describe("createTaskPartiallySucceededEvent", () => {
+  const planAt = timestamp("2026-12-22T11:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T11:02:00.000Z");
+  const runningAt = timestamp("2026-12-22T11:03:00.000Z");
+  const verifyingAt = timestamp("2026-12-22T11:04:00.000Z");
+  const eventAt = timestamp("2026-12-22T11:05:00.000Z");
+  const successfulStepId = id("step-partial-success-1", "StepId");
+  const incompleteStepId = id("step-partial-incomplete-1", "StepId");
+
+  const makeFixture = (sequence = 0) => {
+    const requested = createTask({
+      id: id("task-partial-1", "TaskId"),
+      principalId: id("principal-partial-1", "PrincipalId"),
+      accountId: id("account-partial-1", "AccountId"),
+      workspaceId: id("workspace-partial-1", "WorkspaceId"),
+      projectId: id("project-partial-1", "ProjectId"),
+      createdAt: occurredAt,
+      requestDigest: "f".repeat(64),
+      requestReference: "request:task-partial-001"
+    });
+    const planning = transitionTask(requested, {
+      to: "planning", expectedRevision: requested.revision, at: planAt, reason: "Planning started"
+    });
+    const draftPlan = createExecutionPlan({
+      id: id("plan-task-partial-1", "PlanId"),
+      taskId: planning.id,
+      version: positiveInteger(1, "PlanVersion") as PlanVersion,
+      schemaVersion: 1,
+      createdAt: planAt,
+      steps: [
+        {
+          id: successfulStepId,
+          key: "verify.api",
+          required: true,
+          dependsOn: [],
+          postconditions: ["API endpoint responds"],
+          status: "pending"
+        },
+        {
+          id: incompleteStepId,
+          key: "deliver.notification",
+          required: true,
+          dependsOn: [],
+          postconditions: ["Notification delivered"],
+          status: "pending"
+        }
+      ],
+      provenanceDigest: "c".repeat(64)
+    });
+    const activatedPlan = activateExecutionPlan(draftPlan, undefined, planAt);
+    let plan = transitionStep(activatedPlan, successfulStepId, "ready");
+    plan = transitionStep(plan, successfulStepId, "queued");
+    plan = transitionStep(plan, successfulStepId, "running");
+    plan = transitionStep(plan, successfulStepId, "verifying");
+    plan = transitionStep(plan, successfulStepId, "succeeded");
+    plan = transitionStep(plan, incompleteStepId, "ready");
+    plan = transitionStep(plan, incompleteStepId, "queued");
+    plan = transitionStep(plan, incompleteStepId, "cancelled");
+
+    const boundTask = activateTaskPlan(planning, activatedPlan, planning.revision, planAt);
+    const queuedTask = transitionTask(boundTask, {
+      to: "queued", expectedRevision: boundTask.revision, at: queuedAt, reason: "Plan queued"
+    });
+    const runningTask = transitionTask(queuedTask, {
+      to: "running", expectedRevision: queuedTask.revision, at: runningAt, reason: "Execution started"
+    });
+    const verifyingTask = transitionTask(runningTask, {
+      to: "verifying", expectedRevision: runningTask.revision, at: verifyingAt, reason: "Independent verification started"
+    });
+    const before = (sequence === 0 ? verifyingTask : { ...verifyingTask, lastEventSequence: sequence }) as Task;
+    const after = transitionTask(before, {
+      to: "partially_succeeded",
+      expectedRevision: before.revision,
+      at: eventAt,
+      reason: "Execution stopped after reconciliation",
+      reconciliationVerified: true
+    });
+    const evidence: OutcomeEvidence = {
+      postconditionsVerified: { "API endpoint responds": true },
+      reconciliationVerified: true
+    };
+    const context = (overrides: Record<string, unknown> = {}) => ({
+      eventId: id("event-task-partial-1", "TaskEventId"),
+      occurredAt: eventAt,
+      actorType: "worker" as const,
+      actorId: "independent-verifier-1",
+      correlationId: id("correlation-task-partial-1", "CorrelationId"),
+      previousSequence: sequence,
+      ...overrides
+    });
+    return { before, after, plan, evidence, context };
+  };
+
+  it("records partial success only with verified work and explicit reconciliation", () => {
+    const fixture = makeFixture();
+    const event = createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after, fixture.plan, fixture.evidence, fixture.context()
+    );
+    expect(event).toMatchObject({
+      eventType: "task.partially_succeeded",
+      schemaVersion: 1,
+      taskId: fixture.before.id,
+      accountId: fixture.before.accountId,
+      workspaceId: fixture.before.workspaceId,
+      sequence: 1,
+      occurredAt: eventAt,
+      actorType: "worker",
+      actorId: "independent-verifier-1",
+      dataClassification: "internal",
+      payload: {
+        planId: fixture.plan.id,
+        planVersion: fixture.plan.version,
+        totalStepCount: 2,
+        requiredStepCount: 2,
+        succeededStepCount: 1,
+        verifiedPostconditionCount: 1,
+        reconciliationVerified: true
+      }
+    });
+    expect(fixture.before.status).toBe("verifying");
+    expect(fixture.after.status).toBe("partially_succeeded");
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("continues the per-Task event cursor and preserves optional causation", () => {
+    const fixture = makeFixture(7);
+    const causationId = id("cause-task-partial-1", "CausationId");
+    const event = createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after, fixture.plan, fixture.evidence,
+      fixture.context({ causationId })
+    );
+    expect(event.sequence).toBe(8);
+    expect(event.causationId).toBe(causationId);
+    expect(() => createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after, fixture.plan, fixture.evidence,
+      fixture.context({ previousSequence: 6 })
+    )).toThrow(DomainError);
+  });
+
+  it("rejects unverified postconditions and missing reconciliation evidence", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after, fixture.plan,
+      { postconditionsVerified: { "API endpoint responds": false }, reconciliationVerified: true },
+      fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after, fixture.plan,
+      { postconditionsVerified: { "API endpoint responds": true }, reconciliationVerified: false },
+      fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after, fixture.plan,
+      { postconditionsVerified: { "API endpoint responds": true } },
+      fixture.context()
+    )).toThrow(DomainError);
+  });
+
+  it("rejects a fabricated transition, wrong active Plan, or mismatched actor", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskPartiallySucceededEvent(
+      { ...fixture.before, status: "running" } as Task,
+      fixture.after, fixture.plan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskPartiallySucceededEvent(
+      fixture.before, { ...fixture.after, terminalReason: "Fabricated" } as Task,
+      fixture.plan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after,
+      { ...fixture.plan, taskId: id("another-task", "TaskId") } as ExecutionPlan,
+      fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after, fixture.plan, fixture.evidence,
+      fixture.context({ actorType: "principal", actorId: "another-principal" })
+    )).toThrow(DomainError);
+  });
+
+  it("rejects shallow-frozen Plans whose nested Step data remains mutable", () => {
+    const fixture = makeFixture();
+    const mutableStep = {
+      ...fixture.plan.steps[0],
+      dependsOn: [...fixture.plan.steps[0].dependsOn],
+      postconditions: [...fixture.plan.steps[0].postconditions]
+    };
+    const shallowPlan = Object.freeze({
+      ...fixture.plan,
+      steps: Object.freeze([mutableStep, fixture.plan.steps[1]])
+    }) as unknown as ExecutionPlan;
+    expect(() => createTaskPartiallySucceededEvent(
+      fixture.before, fixture.after, shallowPlan, fixture.evidence, fixture.context()
     )).toThrow(DomainError);
   });
 });
