@@ -3,6 +3,8 @@ import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value
 import { validateTaskAggregate, type Task } from "./task.js";
 import { transitionTask, type TaskTransition } from "./task-state-machine.js";
 import { transitionStep } from "./step-state-machine.js";
+import { validateAttemptConsistency, type Attempt } from "./attempt.js";
+import type { OutcomeEvidence } from "./outcome.js";
 import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
 import {
   identifier, positiveInteger, timestamp,
@@ -1374,6 +1376,217 @@ export function createTaskStepStartedEvent(
     accountId: task.accountId,
     workspaceId: task.workspaceId ?? null,
     stepId,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
+
+/** Version 1 payload for a verified Step completion. */
+export interface TaskStepCompletedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly stepKey: string;
+  readonly attemptOrdinal: number;
+  readonly verifiedPostconditions: readonly string[];
+}
+
+const TASK_STEP_COMPLETED_PAYLOAD_FIELDS = new Set([
+  "planId", "planVersion", "stepKey", "attemptOrdinal", "verifiedPostconditions"
+]);
+
+/** Validates the exact Plan/Step/Attempt identity and completed postconditions. */
+export function validateTaskStepCompletedEventPayload(
+  payload: TaskStepCompletedEventPayload
+): TaskStepCompletedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_STEP_COMPLETED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "stepKey", "attemptOrdinal", "verifiedPostconditions"],
+    "Invalid task.step.completed payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (!Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.completed Plan version");
+  }
+  if (typeof payload.stepKey !== "string" || !/^[a-z][a-z0-9._-]{0,63}$/.test(payload.stepKey)) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.completed Step key");
+  }
+  if (!Number.isSafeInteger(payload.attemptOrdinal) || payload.attemptOrdinal < 1) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.completed Attempt ordinal");
+  }
+  const conditions = payload.verifiedPostconditions;
+  if (!Array.isArray(conditions) || Object.getPrototypeOf(conditions) !== Array.prototype) {
+    throw new DomainError("INVALID_VALUE", "Verified postconditions must be a plain array");
+  }
+  const keys = Reflect.ownKeys(conditions);
+  if (keys.length !== conditions.length + 1 || !keys.includes("length")) {
+    throw new DomainError("INVALID_VALUE", "Verified postconditions must be dense and undecorated");
+  }
+  const seen = new Set<string>();
+  for (let index = 0; index < conditions.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(conditions, String(index));
+    const condition = descriptor && "value" in descriptor ? descriptor.value : undefined;
+    if (!descriptor || !descriptor.enumerable || typeof condition !== "string" ||
+        !condition.trim() || condition.length > 256 || /[\u0000-\u001f]/.test(condition) ||
+        seen.has(condition)) {
+      throw new DomainError("INVALID_VALUE", "Invalid or duplicate verified postcondition");
+    }
+    seen.add(condition);
+  }
+  return Object.freeze({
+    planId: payload.planId,
+    planVersion: payload.planVersion,
+    stepKey: payload.stepKey,
+    attemptOrdinal: payload.attemptOrdinal,
+    verifiedPostconditions: Object.freeze([...conditions])
+  });
+}
+
+/** Trusted event facts plus the Task's previously persisted event cursor. */
+export interface TaskStepCompletedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_STEP_COMPLETED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+function validateStepCompletionEvidence(
+  evidence: OutcomeEvidence,
+  requiredPostconditions: readonly string[]
+): readonly string[] {
+  assertPlainRecord(
+    evidence,
+    new Set(["postconditionsVerified", "reconciliationVerified"]),
+    ["postconditionsVerified"],
+    "Invalid Step completion evidence"
+  );
+  if (evidence.reconciliationVerified !== undefined && typeof evidence.reconciliationVerified !== "boolean") {
+    throw new DomainError("INVALID_VALUE", "Invalid Step reconciliation evidence");
+  }
+  const map = evidence.postconditionsVerified;
+  if (map === null || typeof map !== "object" || Array.isArray(map)) {
+    throw new DomainError("INVALID_VALUE", "Step postcondition evidence must be a plain record");
+  }
+  const prototype = Object.getPrototypeOf(map);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new DomainError("INVALID_VALUE", "Step postcondition evidence must be a plain record");
+  }
+  for (const key of Reflect.ownKeys(map)) {
+    const descriptor = Object.getOwnPropertyDescriptor(map, key);
+    if (typeof key !== "string" || !key.trim() || key.length > 256 ||
+        /[\u0000-\u001f]/.test(key) || !descriptor || !descriptor.enumerable ||
+        !("value" in descriptor) || typeof descriptor.value !== "boolean") {
+      throw new DomainError("INVALID_VALUE", "Malformed Step postcondition evidence entry");
+    }
+  }
+  if (requiredPostconditions.length === 0 ||
+      !requiredPostconditions.every(condition =>
+        Object.prototype.hasOwnProperty.call(map, condition) && map[condition] === true
+      )) {
+    throw new DomainError("PREMATURE_SUCCESS", "Every Step postcondition must have verified evidence before completion");
+  }
+  return Object.freeze([...requiredPostconditions]);
+}
+
+/**
+ * Builds task.step.completed only when a succeeded Attempt and explicit
+ * postcondition evidence support the exact verifying -> succeeded Step transition.
+ * A trusted verifier must establish the evidence before invoking this pure-domain
+ * builder; boolean claims supplied by an untrusted worker are not proof.
+ */
+export function createTaskStepCompletedEvent(
+  task: Task,
+  beforePlan: ExecutionPlan,
+  afterPlan: ExecutionPlan,
+  stepId: StepId,
+  attempt: Attempt,
+  evidence: OutcomeEvidence,
+  context: TaskStepCompletedEventContext
+): CanonicalTaskEvent {
+  validateTaskAggregate(task);
+  validateExecutionPlan(beforePlan);
+  validateExecutionPlan(afterPlan);
+  validateAttemptConsistency(task, beforePlan, [attempt]);
+  assertPlainRecord(
+    context,
+    TASK_STEP_COMPLETED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.step.completed event context"
+  );
+
+  if (
+    task.status !== "running" ||
+    !task.activePlanId ||
+    !task.activePlanVersion ||
+    task.activePlanId !== beforePlan.id ||
+    task.activePlanVersion !== beforePlan.version ||
+    beforePlan.taskId !== task.id ||
+    afterPlan.taskId !== task.id ||
+    afterPlan.id !== beforePlan.id ||
+    afterPlan.version !== beforePlan.version ||
+    beforePlan.activatedAt === undefined ||
+    afterPlan.activatedAt !== beforePlan.activatedAt ||
+    attempt.status !== "succeeded" ||
+    attempt.stepId !== stepId ||
+    attempt.updatedAt > context.occurredAt ||
+    !Object.isFrozen(attempt) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== task.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER ||
+    context.occurredAt < task.updatedAt ||
+    context.occurredAt < beforePlan.activatedAt ||
+    afterPlan === beforePlan ||
+    !Object.isFrozen(afterPlan) ||
+    !Object.isFrozen(afterPlan.steps)
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.step.completed requires the current running Task, succeeded Attempt, activated Plan, and current event cursor");
+  }
+
+  const beforeStep = beforePlan.steps.find(step => step.id === stepId);
+  if (!beforeStep || beforeStep.status !== "verifying") {
+    throw new DomainError("INVALID_TRANSITION", "task.step.completed requires a Step in verifying state");
+  }
+  const verifiedPostconditions = validateStepCompletionEvidence(evidence, beforeStep.postconditions);
+  const expected = transitionStep(beforePlan, stepId, "succeeded");
+  if (JSON.stringify(afterPlan) !== JSON.stringify(expected)) {
+    throw new DomainError("INVALID_VALUE", "task.step.completed requires the exact verifying-to-succeeded Step transition");
+  }
+  if (context.actorType === "principal" && context.actorId !== task.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  const payload = validateTaskStepCompletedEventPayload({
+    planId: beforePlan.id,
+    planVersion: beforePlan.version,
+    stepKey: beforeStep.key,
+    attemptOrdinal: attempt.ordinal,
+    verifiedPostconditions
+  });
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.step.completed",
+    schemaVersion: 1,
+    taskId: task.id,
+    accountId: task.accountId,
+    workspaceId: task.workspaceId ?? null,
+    stepId,
+    attemptId: attempt.id,
     sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
     occurredAt: context.occurredAt,
     actorType: context.actorType,
