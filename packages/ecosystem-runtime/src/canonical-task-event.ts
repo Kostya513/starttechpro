@@ -4,7 +4,7 @@ import { validateTaskAggregate, type Task } from "./task.js";
 import { transitionTask, type TaskTransition } from "./task-state-machine.js";
 import { transitionStep } from "./step-state-machine.js";
 import { validateAttemptConsistency, type Attempt } from "./attempt.js";
-import type { OutcomeEvidence } from "./outcome.js";
+import { evaluateTaskOutcome, type OutcomeEvidence } from "./outcome.js";
 import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
 import {
   identifier, positiveInteger, timestamp,
@@ -672,6 +672,141 @@ export function createTaskVerificationStartedEvent(
     taskId: after.id,
     accountId: after.accountId,
     workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
+
+/** Version 1 summary payload for a successful whole-Task verification. */
+export interface TaskVerificationPassedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly totalStepCount: number;
+  readonly requiredStepCount: number;
+  readonly verifiedStepCount: number;
+  readonly verifiedPostconditionCount: number;
+}
+
+const TASK_VERIFICATION_PASSED_PAYLOAD_FIELDS = new Set([
+  "planId", "planVersion", "totalStepCount", "requiredStepCount",
+  "verifiedStepCount", "verifiedPostconditionCount"
+]);
+
+/** Validates the bounded summary of an independently established successful Plan outcome. */
+export function validateTaskVerificationPassedEventPayload(
+  payload: TaskVerificationPassedEventPayload
+): TaskVerificationPassedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_VERIFICATION_PASSED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "totalStepCount", "requiredStepCount", "verifiedStepCount", "verifiedPostconditionCount"],
+    "Invalid task.verification.passed payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (
+    !Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1 ||
+    !Number.isSafeInteger(payload.totalStepCount) || payload.totalStepCount < 1 ||
+    !Number.isSafeInteger(payload.requiredStepCount) || payload.requiredStepCount < 0 ||
+    payload.requiredStepCount > payload.totalStepCount ||
+    !Number.isSafeInteger(payload.verifiedStepCount) || payload.verifiedStepCount < 1 ||
+    payload.verifiedStepCount > payload.totalStepCount ||
+    payload.verifiedStepCount < payload.requiredStepCount ||
+    !Number.isSafeInteger(payload.verifiedPostconditionCount) || payload.verifiedPostconditionCount < 0
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.verification.passed outcome summary");
+  }
+  return Object.freeze({ ...payload });
+}
+
+/** Trusted event facts plus the Task's previously persisted event cursor. */
+export interface TaskVerificationPassedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_VERIFICATION_PASSED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Records a successful independent verification while the Task remains verifying.
+ * The active immutable Plan must evaluate to succeeded using explicit postcondition
+ * evidence. The separate task.succeeded event records the later terminal transition.
+ * A trusted verifier must establish this evidence; an untrusted worker assertion
+ * is not proof. Persistence must append this fact with the current Task event cursor.
+ */
+export function createTaskVerificationPassedEvent(
+  task: Task,
+  plan: ExecutionPlan,
+  evidence: OutcomeEvidence,
+  context: TaskVerificationPassedEventContext
+): CanonicalTaskEvent {
+  validateTaskAggregate(task);
+  validateExecutionPlan(plan);
+  assertPlainRecord(
+    context,
+    TASK_VERIFICATION_PASSED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.verification.passed event context"
+  );
+
+  if (
+    task.status !== "verifying" ||
+    !task.activePlanId ||
+    !task.activePlanVersion ||
+    task.activePlanId !== plan.id ||
+    task.activePlanVersion !== plan.version ||
+    plan.taskId !== task.id ||
+    plan.activatedAt === undefined ||
+    !Object.isFrozen(plan) ||
+    !Object.isFrozen(plan.steps) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== task.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER ||
+    context.occurredAt < task.updatedAt ||
+    context.occurredAt < plan.activatedAt
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.verification.passed requires the current verifying Task, immutable active Plan, and current event cursor");
+  }
+
+  if (evaluateTaskOutcome(plan.steps, evidence) !== "succeeded") {
+    throw new DomainError("PREMATURE_SUCCESS", "task.verification.passed requires every mandatory postcondition to be independently verified");
+  }
+  if (context.actorType === "principal" && context.actorId !== task.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  const payload = validateTaskVerificationPassedEventPayload({
+    planId: plan.id,
+    planVersion: plan.version,
+    totalStepCount: plan.steps.length,
+    requiredStepCount: plan.steps.filter(step => step.required).length,
+    verifiedStepCount: plan.steps.filter(step => step.status === "succeeded").length,
+    verifiedPostconditionCount: plan.steps
+      .filter(step => step.status === "succeeded")
+      .reduce((count, step) => count + step.postconditions.length, 0)
+  });
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.verification.passed",
+    schemaVersion: 1,
+    taskId: task.id,
+    accountId: task.accountId,
+    workspaceId: task.workspaceId ?? null,
     sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
     occurredAt: context.occurredAt,
     actorType: context.actorType,
