@@ -1965,15 +1965,16 @@ describe("createTaskCancelRequestedEvent", () => {
       at: requestedAt,
       reason: "Planning has started"
     });
-    const running = transitionTask(planning, {
-      to: "queued",
+    const waiting = transitionTask(planning, {
+      to: "waiting",
       expectedRevision: planning.revision,
       at: timestamp("2026-12-22T10:02:00.000Z"),
-      reason: "Execution is ready"
+      reason: "Execution is paused",
+      waitingReason: "Awaiting an external dependency"
     });
     expect(createTaskCancelRequestedEvent(requested, context(), reason).eventType).toBe("task.cancel.requested");
     expect(createTaskCancelRequestedEvent(planning, context(), reason).eventType).toBe("task.cancel.requested");
-    expect(createTaskCancelRequestedEvent(running, context(), reason).eventType).toBe("task.cancel.requested");
+    expect(createTaskCancelRequestedEvent(waiting, context(), reason).eventType).toBe("task.cancel.requested");
   });
 
   it("continues the per-Task event cursor and rejects stale or exhausted sequences", () => {
@@ -1999,7 +2000,7 @@ describe("createTaskCancelRequestedEvent", () => {
     expect(() => createTaskCancelRequestedEvent(task, context({ unexpected: true }) as never, reason)).toThrow(DomainError);
     expect(() => createTaskCancelRequestedEvent(task, context({ actorType: "service" }) as never, reason)).toThrow(DomainError);
     expect(() => createTaskCancelRequestedEvent(task, context({ previousSequence: -1 }), reason)).toThrow(DomainError);
-    expect(() => createTaskCancelRequestedEvent(task, context({ occurredAt: "not-a-timestamp" }) as never, reason)).toThrow(DomainError);
+    expect(() => createTaskCancelRequestedEvent(task, context({ occurredAt: "not-a-timestamp" }) as never, reason)).toThrow(TypeError);
     expect(() => createTaskCancelRequestedEvent(task, context({ occurredAt: timestamp("2026-12-22T09:59:59.000Z") }), reason)).toThrow(DomainError);
 
     const withGetter = context() as Record<string, unknown>;
