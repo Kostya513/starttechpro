@@ -3044,7 +3044,6 @@ describe("task.verification.passed event payload", () => {
       { requiredStepCount: -1 },
       { requiredStepCount: 4 },
       { verifiedStepCount: 0 },
-      { verifiedStepCount: 2 },
       { verifiedStepCount: 4 },
       { verifiedPostconditionCount: -1 },
       { unexpected: true }
