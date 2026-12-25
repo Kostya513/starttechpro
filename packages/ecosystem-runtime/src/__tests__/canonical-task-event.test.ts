@@ -3779,23 +3779,26 @@ describe("createTaskCancelledEvent", () => {
     ...overrides
   });
 
-  const transitionToCancelled = (before: Task, cancellationReason = reason) => {
-    const cancelling = transitionTask(before, {
+  const makeCancellingTask = () => {
+    const running = makeRunningTask();
+    return transitionTask(running, {
       to: "cancelling",
-      expectedRevision: before.revision,
+      expectedRevision: running.revision,
       at: cancellingAt,
       reason: "Cancellation reconciliation started"
     });
-    return transitionTask(cancelling, {
+  };
+
+  const transitionToCancelled = (before: Task, cancellationReason = reason) =>
+    transitionTask(before, {
       to: "cancelled",
-      expectedRevision: cancelling.revision,
+      expectedRevision: before.revision,
       at: cancelledAt,
       reason: cancellationReason
     });
-  };
 
   it("builds task.cancelled from the exact cancelling-to-cancelled transition", () => {
-    const before = makeRunningTask();
+    const before = makeCancellingTask();
     const after = transitionToCancelled(before);
     const event = createTaskCancelledEvent(before, after, context(), reason);
 
@@ -3812,7 +3815,7 @@ describe("createTaskCancelledEvent", () => {
       dataClassification: "internal",
       payload: { reason }
     });
-    expect(before.status).toBe("running");
+    expect(before.status).toBe("cancelling");
     expect(after.status).toBe("cancelled");
     expect(Object.isFrozen(after)).toBe(true);
     expect(Object.isFrozen(event)).toBe(true);
@@ -3820,7 +3823,7 @@ describe("createTaskCancelledEvent", () => {
   });
 
   it("continues the per-Task event cursor and preserves optional causation", () => {
-    const before = { ...makeRunningTask(), lastEventSequence: 11 } as Task;
+    const before = { ...makeCancellingTask(), lastEventSequence: 11 } as Task;
     const after = transitionToCancelled(before);
     const causationId = id("cause-task-cancelled-1", "CausationId");
     const event = createTaskCancelledEvent(
