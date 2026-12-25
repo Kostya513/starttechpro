@@ -32,6 +32,8 @@ import {
   validateTaskCancelRequestedEventPayload,
   createTaskStepStartedEvent,
   validateTaskStepStartedEventPayload,
+  createTaskStepFailedEvent,
+  validateTaskStepFailedEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -2590,6 +2592,280 @@ describe("createTaskStepCompletedEvent", () => {
       fixture.task, fixture.verifyingPlan, fixture.completedPlan, stepId,
       { ...fixture.succeededAttempt } as Attempt,
       fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+  });
+});
+
+
+describe("task.step.failed event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    planId: id("plan-step-failed-1", "PlanId"),
+    planVersion: positiveInteger(1, "PlanVersion") as PlanVersion,
+    stepKey: "build.website",
+    attemptOrdinal: 1,
+    failureCode: "BUILD_FAILED",
+    ...overrides
+  });
+
+  it("accepts bounded failure payloads with an optional failure code", () => {
+    expect(validateTaskStepFailedEventPayload(validPayload())).toMatchObject(validPayload());
+    expect(validateTaskStepFailedEventPayload(validPayload({ failureCode: null })).failureCode).toBeNull();
+    expect(Object.isFrozen(validateTaskStepFailedEventPayload(validPayload()))).toBe(true);
+  });
+
+  it("rejects malformed identity, version, key, ordinal and failure codes", () => {
+    expect(() => validateTaskStepFailedEventPayload(validPayload({ planId: "bad id" } as never))).toThrow();
+    for (const planVersion of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => validateTaskStepFailedEventPayload(validPayload({ planVersion } as never))).toThrow(DomainError);
+    }
+    for (const stepKey of ["", "Build.Website", "1build", "build website", "a".repeat(65)]) {
+      expect(() => validateTaskStepFailedEventPayload(validPayload({ stepKey } as never))).toThrow(DomainError);
+    }
+    for (const attemptOrdinal of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => validateTaskStepFailedEventPayload(validPayload({ attemptOrdinal } as never))).toThrow(DomainError);
+    }
+    for (const failureCode of ["", "   ", "x".repeat(129), "bad" + String.fromCharCode(0) + "code"]) {
+      expect(() => validateTaskStepFailedEventPayload(validPayload({ failureCode } as never))).toThrow(DomainError);
+    }
+  });
+
+  it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
+    expect(() => validateTaskStepFailedEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskStepFailedEventPayload(withSymbol as never)).toThrow(DomainError);
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "stepKey", { enumerable: true, get: () => "build.website" });
+    expect(() => validateTaskStepFailedEventPayload(withGetter as never)).toThrow(DomainError);
+    const withHiddenField = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withHiddenField, "stepKey", { enumerable: false, value: "build.website" });
+    expect(() => validateTaskStepFailedEventPayload(withHiddenField as never)).toThrow(DomainError);
+    const nonPlain = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskStepFailedEventPayload(nonPlain as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskStepFailedEvent", () => {
+  const planAt = timestamp("2026-12-22T10:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
+  const startedAt = timestamp("2026-12-22T10:03:00.000Z");
+  const attemptCreatedAt = timestamp("2026-12-22T10:03:30.000Z");
+  const attemptLeasedAt = timestamp("2026-12-22T10:03:40.000Z");
+  const attemptRunningAt = timestamp("2026-12-22T10:03:50.000Z");
+  const attemptFailedAt = timestamp("2026-12-22T10:04:00.000Z");
+  const stepFailedAt = timestamp("2026-12-22T10:04:30.000Z");
+  const stepId = id("step-failed-1", "StepId");
+
+  const makeFixture = (sequence = 0) => {
+    const requested = createTask({
+      id: id("task-step-failed-1", "TaskId"),
+      principalId: id("principal-step-failed-1", "PrincipalId"),
+      accountId: id("account-step-failed-1", "AccountId"),
+      workspaceId: id("workspace-step-failed-1", "WorkspaceId"),
+      projectId: id("project-step-failed-1", "ProjectId"),
+      createdAt: occurredAt,
+      requestDigest: "e".repeat(64),
+      requestReference: "request:step-failed-001"
+    });
+    const planning = transitionTask(requested, {
+      to: "planning",
+      expectedRevision: requested.revision,
+      at: planAt,
+      reason: "Planning has started"
+    });
+    const draftPlan = createExecutionPlan({
+      id: id("plan-step-failed-1", "PlanId"),
+      taskId: planning.id,
+      version: positiveInteger(1, "PlanVersion") as PlanVersion,
+      schemaVersion: 1,
+      createdAt: planAt,
+      steps: [{
+        id: stepId,
+        key: "build.website",
+        required: true,
+        dependsOn: [],
+        postconditions: ["Website build passes"],
+        status: "pending"
+      }],
+      provenanceDigest: "b".repeat(64)
+    });
+    const activatedPlan = activateExecutionPlan(draftPlan, undefined, planAt);
+    const readyPlan = transitionStep(activatedPlan, stepId, "ready");
+    const queuedPlan = transitionStep(readyPlan, stepId, "queued");
+    const boundTask = activateTaskPlan(planning, activatedPlan, planning.revision, planAt);
+    const queuedTask = transitionTask(boundTask, {
+      to: "queued",
+      expectedRevision: boundTask.revision,
+      at: queuedAt,
+      reason: "Plan is ready for execution"
+    });
+    const runningTask = transitionTask(queuedTask, {
+      to: "running",
+      expectedRevision: queuedTask.revision,
+      at: startedAt,
+      reason: "Execution has started"
+    });
+    const task = (sequence === 0 ? runningTask : { ...runningTask, lastEventSequence: sequence }) as Task;
+
+    const attemptDraft = {
+      id: id("attempt-step-failed-1", "AttemptId"),
+      taskId: task.id,
+      planId: queuedPlan.id,
+      planVersion: queuedPlan.version,
+      stepId,
+      ordinal: 1,
+      status: "created" as const,
+      createdAt: attemptCreatedAt,
+      updatedAt: attemptCreatedAt,
+      failureCode: "BUILD_FAILED"
+    } satisfies Attempt;
+    const recordedAttempt = recordAttempt(attemptDraft, [], task, queuedPlan);
+    const leasedAttempt = transitionAttempt(recordedAttempt, "leased", attemptLeasedAt);
+    const runningAttempt = transitionAttempt(leasedAttempt, "running", attemptRunningAt);
+    const failedAttempt = transitionAttempt(runningAttempt, "failed", attemptFailedAt);
+
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    const failedPlan = transitionStep(runningPlan, stepId, "failed");
+    const context = (overrides: Record<string, unknown> = {}) => ({
+      eventId: id("event-step-failed-1", "TaskEventId"),
+      occurredAt: stepFailedAt,
+      actorType: "worker" as const,
+      actorId: "execution-worker-step-failed-1",
+      correlationId: id("correlation-step-failed-1", "CorrelationId"),
+      previousSequence: sequence,
+      ...overrides
+    });
+    return { task, queuedPlan, runningPlan, failedPlan, failedAttempt, runningAttempt, context };
+  };
+
+  it("builds task.step.failed from the exact executing-to-failed transition and matching failed Attempt", () => {
+    const fixture = makeFixture();
+    const event = createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      fixture.failedAttempt, fixture.context()
+    );
+    expect(event).toMatchObject({
+      eventType: "task.step.failed",
+      schemaVersion: 1,
+      taskId: fixture.task.id,
+      accountId: fixture.task.accountId,
+      workspaceId: fixture.task.workspaceId,
+      stepId,
+      attemptId: fixture.failedAttempt.id,
+      sequence: 1,
+      occurredAt: stepFailedAt,
+      actorType: "worker",
+      actorId: "execution-worker-step-failed-1",
+      dataClassification: "internal",
+      payload: {
+        planId: fixture.runningPlan.id,
+        planVersion: fixture.runningPlan.version,
+        stepKey: "build.website",
+        attemptOrdinal: 1,
+        failureCode: "BUILD_FAILED"
+      }
+    });
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("preserves the per-Task cursor and optional causation", () => {
+    const fixture = makeFixture(7);
+    const causationId = id("cause-step-failed-1", "CausationId");
+    const event = createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      fixture.failedAttempt, fixture.context({ causationId })
+    );
+    expect(event.sequence).toBe(8);
+    expect(event.causationId).toBe(causationId);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      fixture.failedAttempt, fixture.context({ previousSequence: 6 })
+    )).toThrow(DomainError);
+  });
+
+  it("rejects mismatched Task, Plan, Step and Attempt identities", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskStepFailedEvent(
+      { ...fixture.task, id: id("another-task", "TaskId") } as Task,
+      fixture.runningPlan, fixture.failedPlan, stepId, fixture.failedAttempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, { ...fixture.runningPlan, id: id("another-plan", "PlanId") } as ExecutionPlan,
+      fixture.failedPlan, stepId, fixture.failedAttempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, id("missing-step", "StepId"),
+      fixture.failedAttempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      { ...fixture.failedAttempt, taskId: id("another-task", "TaskId") } as Attempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      { ...fixture.failedAttempt, planVersion: 2 } as Attempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      { ...fixture.failedAttempt, stepId: id("another-step", "StepId") } as Attempt, fixture.context()
+    )).toThrow(DomainError);
+  });
+
+  it("rejects non-failed Attempts, mutable records and backdated outcomes", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      fixture.runningAttempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      { ...fixture.failedAttempt } as Attempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId,
+      { ...fixture.failedAttempt, updatedAt: timestamp("2026-12-22T10:05:00.000Z") } as Attempt,
+      fixture.context()
+    )).toThrow(DomainError);
+  });
+
+  it("rejects fabricated Plan transitions, non-executing source states and non-running Tasks", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.runningPlan, stepId,
+      fixture.failedAttempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, { ...fixture.failedPlan } as ExecutionPlan, stepId,
+      fixture.failedAttempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.queuedPlan, fixture.failedPlan, stepId,
+      fixture.failedAttempt, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      { ...fixture.task, status: "queued" } as Task,
+      fixture.runningPlan, fixture.failedPlan, stepId, fixture.failedAttempt, fixture.context()
+    )).toThrow(DomainError);
+  });
+
+  it("validates actor identity, event time and context structure", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId, fixture.failedAttempt,
+      fixture.context({ actorType: "principal", actorId: "another-principal" })
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId, fixture.failedAttempt,
+      fixture.context({ actorType: "service" }) as never
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId, fixture.failedAttempt,
+      fixture.context({ occurredAt: timestamp("2026-12-22T10:02:59.000Z") })
+    )).toThrow(DomainError);
+    expect(() => createTaskStepFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.failedPlan, stepId, fixture.failedAttempt,
+      fixture.context({ unexpected: true }) as never
     )).toThrow(DomainError);
   });
 });
