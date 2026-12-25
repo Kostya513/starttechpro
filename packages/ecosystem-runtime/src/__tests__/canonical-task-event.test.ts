@@ -3841,7 +3841,7 @@ describe("createTaskCancelledEvent", () => {
   });
 
   it("rejects a fabricated transition, wrong destination, or mismatched reason", () => {
-    const before = makeRunningTask();
+    const before = makeCancellingTask();
     const after = transitionToCancelled(before);
     const failed = transitionTask(before, {
       to: "failed", expectedRevision: before.revision, at: cancelledAt, reason
@@ -3860,7 +3860,7 @@ describe("createTaskCancelledEvent", () => {
   });
 
   it("requires the principal actor to match the Task creator and validates context", () => {
-    const before = makeRunningTask();
+    const before = makeCancellingTask();
     const after = transitionToCancelled(before);
 
     expect(() => createTaskCancelledEvent(
