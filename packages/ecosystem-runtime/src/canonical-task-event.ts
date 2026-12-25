@@ -2,6 +2,7 @@ import { DomainError } from "./errors.js";
 import { freezeJsonValue, validateJsonValue, type JsonValue } from "./json-value.js";
 import { validateTaskAggregate, type Task } from "./task.js";
 import { transitionTask, type TaskTransition } from "./task-state-machine.js";
+import { transitionStep } from "./step-state-machine.js";
 import { validateExecutionPlan, type ExecutionPlan } from "./execution-plan.js";
 import {
   identifier, positiveInteger, timestamp,
@@ -1239,6 +1240,140 @@ export function createTaskFailedEvent(
     taskId: after.id,
     accountId: after.accountId,
     workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
+
+/** Version 1 payload for task.step.started. Step identity is carried by the event envelope. */
+export interface TaskStepStartedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly stepKey: string;
+}
+
+const TASK_STEP_STARTED_PAYLOAD_FIELDS = new Set(["planId", "planVersion", "stepKey"]);
+
+/** Validates the immutable Plan version and stable Step key associated with the start fact. */
+export function validateTaskStepStartedEventPayload(
+  payload: TaskStepStartedEventPayload
+): TaskStepStartedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_STEP_STARTED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "stepKey"],
+    "Invalid task.step.started payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (!Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.started Plan version");
+  }
+  if (typeof payload.stepKey !== "string" || !/^[a-z][a-z0-9._-]{0,63}$/.test(payload.stepKey)) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.step.started Step key");
+  }
+  return Object.freeze({
+    planId: payload.planId,
+    planVersion: payload.planVersion,
+    stepKey: payload.stepKey
+  });
+}
+
+/** Trusted event facts plus the Task's previously persisted event cursor. */
+export interface TaskStepStartedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_STEP_STARTED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.step.started only from the exact queued -> running transition of a
+ * Step in the Task's current activated Plan. The TaskEvent envelope owns the
+ * Task scope and per-Task sequence; persistence must append it atomically with
+ * the corresponding Plan/Step snapshot update.
+ */
+export function createTaskStepStartedEvent(
+  task: Task,
+  beforePlan: ExecutionPlan,
+  afterPlan: ExecutionPlan,
+  stepId: StepId,
+  context: TaskStepStartedEventContext
+): CanonicalTaskEvent {
+  validateTaskAggregate(task);
+  validateExecutionPlan(beforePlan);
+  validateExecutionPlan(afterPlan);
+  assertPlainRecord(
+    context,
+    TASK_STEP_STARTED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.step.started event context"
+  );
+
+  if (
+    task.status !== "running" ||
+    !task.activePlanId ||
+    !task.activePlanVersion ||
+    task.activePlanId !== beforePlan.id ||
+    task.activePlanVersion !== beforePlan.version ||
+    beforePlan.taskId !== task.id ||
+    afterPlan.taskId !== task.id ||
+    afterPlan.id !== beforePlan.id ||
+    afterPlan.version !== beforePlan.version ||
+    beforePlan.activatedAt === undefined ||
+    afterPlan.activatedAt !== beforePlan.activatedAt ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== task.lastEventSequence ||
+    context.occurredAt < task.updatedAt ||
+    context.occurredAt < beforePlan.activatedAt ||
+    afterPlan === beforePlan ||
+    !Object.isFrozen(afterPlan) ||
+    !Object.isFrozen(afterPlan.steps)
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.step.started requires the current running Task, activated Plan, and current event cursor");
+  }
+
+  const beforeStep = beforePlan.steps.find(step => step.id === stepId);
+  if (!beforeStep || beforeStep.status !== "queued") {
+    throw new DomainError("INVALID_TRANSITION", "task.step.started requires a queued Step in the current Plan");
+  }
+  const expected = transitionStep(beforePlan, stepId, "running");
+  if (JSON.stringify(afterPlan) !== JSON.stringify(expected)) {
+    throw new DomainError("INVALID_VALUE", "task.step.started requires the exact queued-to-running Step transition");
+  }
+
+  if (context.actorType === "principal" && context.actorId !== task.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  const payload = validateTaskStepStartedEventPayload({
+    planId: beforePlan.id,
+    planVersion: beforePlan.version,
+    stepKey: beforeStep.key
+  });
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.step.started",
+    schemaVersion: 1,
+    taskId: task.id,
+    accountId: task.accountId,
+    workspaceId: task.workspaceId ?? null,
+    stepId,
     sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
     occurredAt: context.occurredAt,
     actorType: context.actorType,
