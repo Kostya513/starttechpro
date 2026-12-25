@@ -20,6 +20,7 @@ import {
   createTaskRequestedEvent,
   createTaskPlanningStartedEvent,
   createTaskPlanCreatedEvent,
+  createTaskReplannedEvent,
   validateTaskPlanCreatedEventPayload,
   createTaskStartedEvent,
   createTaskVerificationStartedEvent,
@@ -4025,6 +4026,177 @@ describe("createTaskExpiredEvent", () => {
     )).toThrow(DomainError);
     expect(() => createTaskExpiredEvent(
       before, after, context({ occurredAt: "not-a-timestamp" }) as never, reason
+    )).toThrow(DomainError);
+  });
+});
+
+
+describe("createTaskReplannedEvent", () => {
+  const planningAt = timestamp("2026-12-22T10:01:00.000Z");
+  const firstPlanAt = timestamp("2026-12-22T10:02:00.000Z");
+  const replannedAt = timestamp("2026-12-22T10:03:00.000Z");
+  const reason = "A required integration dependency changed";
+
+  const makePlanningTask = () => {
+    const requested = createTask({
+      id: id("task-replanned-1", "TaskId"),
+      principalId: id("principal-replanned-1", "PrincipalId"),
+      accountId: id("account-replanned-1", "AccountId"),
+      workspaceId: id("workspace-replanned-1", "WorkspaceId"),
+      projectId: id("project-replanned-1", "ProjectId"),
+      createdAt: occurredAt,
+      requestDigest: "a".repeat(64),
+      requestReference: "request:replanned-001"
+    });
+    return transitionTask(requested, {
+      to: "planning",
+      expectedRevision: requested.revision,
+      at: planningAt,
+      reason: "Planning started"
+    });
+  };
+
+  const makePlan = (
+    task: Task,
+    version: number,
+    planId: string,
+    createdAt: ReturnType<typeof timestamp>,
+    activatedAt: ReturnType<typeof timestamp>
+  ) => createExecutionPlan({
+    id: id(planId, "PlanId"),
+    taskId: task.id,
+    version: positiveInteger(version, "PlanVersion") as PlanVersion,
+    schemaVersion: 1,
+    createdAt,
+    activatedAt,
+    steps: [{
+      id: id(`step-${planId}`, "StepId"),
+      key: "build.website",
+      required: true,
+      dependsOn: [],
+      postconditions: ["Website build passes"],
+      status: "pending"
+    }],
+    provenanceDigest: version === 1 ? "b".repeat(64) : "c".repeat(64)
+  });
+
+  const makeFixture = (sequence = 0) => {
+    const planning = { ...makePlanningTask(), lastEventSequence: sequence } as Task;
+    const previousPlan = makePlan(planning, 1, "plan-replanned-old", firstPlanAt, firstPlanAt);
+    const before = activateTaskPlan(planning, previousPlan, planning.revision, firstPlanAt);
+    const nextPlan = makePlan(before, 2, "plan-replanned-new", replannedAt, replannedAt);
+    const after = activateTaskPlan(before, nextPlan, before.revision, replannedAt);
+    return { before, after, previousPlan, nextPlan };
+  };
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-task-replanned-1", "TaskEventId"),
+    occurredAt: replannedAt,
+    actorType: "worker" as const,
+    actorId: "planner-worker-replan-1",
+    correlationId: id("correlation-task-replanned-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  it("builds task.replanned only for the exact next activated immutable Plan binding", () => {
+    const fixture = makeFixture();
+    const event = createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, fixture.nextPlan, context(), reason
+    );
+
+    expect(event).toMatchObject({
+      eventType: "task.replanned",
+      schemaVersion: 1,
+      taskId: fixture.before.id,
+      accountId: fixture.before.accountId,
+      workspaceId: fixture.before.workspaceId,
+      sequence: 1,
+      occurredAt: replannedAt,
+      actorType: "worker",
+      actorId: "planner-worker-replan-1",
+      dataClassification: "internal",
+      payload: {
+        previousPlanId: fixture.previousPlan.id,
+        previousPlanVersion: 1,
+        planId: fixture.nextPlan.id,
+        planVersion: 2,
+        provenanceDigest: fixture.nextPlan.provenanceDigest,
+        reason
+      }
+    });
+    expect(fixture.before.activePlanId).toBe(fixture.previousPlan.id);
+    expect(fixture.after.activePlanId).toBe(fixture.nextPlan.id);
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("continues the Task event cursor and preserves optional causation", () => {
+    const fixture = makeFixture(7);
+    const causationId = id("cause-task-replanned-1", "CausationId");
+    const event = createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, fixture.nextPlan,
+      context({ previousSequence: 7, causationId }), reason
+    );
+    expect(event.sequence).toBe(8);
+    expect(event.causationId).toBe(causationId);
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, fixture.nextPlan,
+      context({ previousSequence: 6 }), reason
+    )).toThrow(DomainError);
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, fixture.nextPlan,
+      context({ previousSequence: Number.MAX_SAFE_INTEGER }), reason
+    )).toThrow(DomainError);
+  });
+
+  it("rejects a fabricated Task binding, wrong prior Plan, or non-sequential Plan version", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.before, fixture.previousPlan, fixture.nextPlan, context(), reason
+    )).toThrow(DomainError);
+    expect(() => createTaskReplannedEvent(
+      fixture.before,
+      { ...fixture.after, activePlanId: fixture.previousPlan.id } as Task,
+      fixture.previousPlan, fixture.nextPlan, context(), reason
+    )).toThrow(DomainError);
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after,
+      { ...fixture.previousPlan, id: id("another-old-plan", "PlanId") } as ExecutionPlan,
+      fixture.nextPlan, context(), reason
+    )).toThrow(DomainError);
+    const skippedVersion = makePlan(
+      fixture.before, 3, "plan-replanned-skipped", replannedAt, replannedAt
+    );
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, skippedVersion, context(), reason
+    )).toThrow(DomainError);
+  });
+
+  it("rejects wrong activation time, Task scope, reason, actor, and malformed context", () => {
+    const fixture = makeFixture();
+    const wrongTimePlan = makePlan(
+      fixture.before, 2, "plan-replanned-wrong-time", replannedAt,
+      timestamp("2026-12-22T10:03:01.000Z")
+    );
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, wrongTimePlan, context(), reason
+    )).toThrow(DomainError);
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan,
+      { ...fixture.nextPlan, taskId: id("another-task", "TaskId") } as ExecutionPlan,
+      context(), reason
+    )).toThrow(DomainError);
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, fixture.nextPlan, context(), " "
+    )).toThrow(DomainError);
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, fixture.nextPlan,
+      context({ actorType: "principal", actorId: "another-principal" }), reason
+    )).toThrow(DomainError);
+    expect(() => createTaskReplannedEvent(
+      fixture.before, fixture.after, fixture.previousPlan, fixture.nextPlan,
+      context({ unexpected: true }) as never, reason
     )).toThrow(DomainError);
   });
 });
