@@ -553,6 +553,137 @@ export function createTaskStartedEvent(
 }
 
 
+/** Version 1 payload for a Task entering independent verification. */
+export interface TaskVerificationStartedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly reason: string;
+}
+
+const TASK_VERIFICATION_STARTED_PAYLOAD_FIELDS = new Set(["planId", "planVersion", "reason"]);
+
+/** Validates the active Plan binding and bounded verification-start reason. */
+export function validateTaskVerificationStartedEventPayload(
+  payload: TaskVerificationStartedEventPayload
+): TaskVerificationStartedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_VERIFICATION_STARTED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "reason"],
+    "Invalid task.verification.started payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (!Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.verification.started Plan version");
+  }
+  if (
+    typeof payload.reason !== "string" ||
+    !payload.reason.trim() ||
+    payload.reason.length > 512 ||
+    Array.from(payload.reason).some(character => character.charCodeAt(0) <= 31)
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.verification.started reason");
+  }
+  return Object.freeze({
+    planId: payload.planId,
+    planVersion: payload.planVersion,
+    reason: payload.reason
+  });
+}
+
+/** Trusted event facts plus the Task's previously persisted event cursor. */
+export interface TaskVerificationStartedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_VERIFICATION_STARTED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.verification.started only for the exact running -> verifying
+ * transition of a Task bound to its current activated Plan. This records the
+ * start of verification; it does not assert that any postcondition passed.
+ */
+export function createTaskVerificationStartedEvent(
+  before: Task,
+  after: Task,
+  context: TaskVerificationStartedEventContext,
+  reason: string
+): CanonicalTaskEvent {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
+  assertPlainRecord(
+    context,
+    TASK_VERIFICATION_STARTED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.verification.started event context"
+  );
+
+  if (
+    before.status !== "running" ||
+    after.status !== "verifying" ||
+    !before.activePlanId ||
+    !before.activePlanVersion ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== before.lastEventSequence ||
+    after.lastEventSequence !== before.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.verification.started requires a running Task with an active Plan and current event cursor");
+  }
+
+  const payload = validateTaskVerificationStartedEventPayload({
+    planId: before.activePlanId,
+    planVersion: before.activePlanVersion,
+    reason
+  });
+  const expected = transitionTask(before, {
+    to: "verifying",
+    expectedRevision: before.revision,
+    at: context.occurredAt,
+    reason: payload.reason
+  });
+  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
+  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
+  if (
+    actualEntries.length !== expectedEntries.length ||
+    actualEntries.some(([key, value], index) =>
+      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
+    )
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.verification.started must describe the exact validated Task transition");
+  }
+  if (context.actorType === "principal" && context.actorId !== before.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.verification.started",
+    schemaVersion: 1,
+    taskId: after.id,
+    accountId: after.accountId,
+    workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
+
 /** Version 1 payload for a Task entering the waiting state. */
 export interface TaskWaitingEventPayload {
   readonly reason: string;
