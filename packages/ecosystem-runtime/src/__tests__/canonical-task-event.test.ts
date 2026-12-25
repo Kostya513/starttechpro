@@ -17,6 +17,8 @@ import {
   validateTaskWaitingEventPayload,
   createTaskQueuedEvent,
   validateTaskQueuedEventPayload,
+  createTaskRetryingEvent,
+  validateTaskRetryingEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -1224,5 +1226,216 @@ describe("createTaskQueuedEvent", () => {
     const withGetter = context() as Record<string, unknown>;
     Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "execution-worker-queued-1" });
     expect(() => createTaskQueuedEvent(before, after, withGetter as never, "Execution is ready")).toThrow(DomainError);
+  });
+});
+
+
+describe("task.retrying event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    reason: "A transient execution failure requires another attempt",
+    ...overrides
+  });
+
+  it("accepts and freezes a bounded retry reason", () => {
+    const payload = validateTaskRetryingEventPayload(validPayload());
+    expect(payload.reason).toBe("A transient execution failure requires another attempt");
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects empty, oversized and control-character reasons", () => {
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => validateTaskRetryingEventPayload(validPayload({ reason }))).toThrow(DomainError);
+    }
+  });
+
+  it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
+    expect(() => validateTaskRetryingEventPayload(validPayload({ unexpected: true }) as never)).toThrow(DomainError);
+
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskRetryingEventPayload(withSymbol as never)).toThrow(DomainError);
+
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "reason", { enumerable: true, get: () => "A retry is required" });
+    expect(() => validateTaskRetryingEventPayload(withGetter as never)).toThrow(DomainError);
+
+    const withHiddenField = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withHiddenField, "reason", { enumerable: false, value: "A retry is required" });
+    expect(() => validateTaskRetryingEventPayload(withHiddenField as never)).toThrow(DomainError);
+
+    const nonPlain = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskRetryingEventPayload(nonPlain as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskRetryingEvent", () => {
+  const planningAt = timestamp("2026-12-22T10:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
+  const startedAt = timestamp("2026-12-22T10:03:00.000Z");
+  const verifyingAt = timestamp("2026-12-22T10:04:00.000Z");
+  const retryingAt = timestamp("2026-12-22T10:05:00.000Z");
+
+  const makeTask = () => createTask({
+    id: id("task-retrying-1", "TaskId"),
+    principalId: id("principal-retrying-1", "PrincipalId"),
+    accountId: id("account-retrying-1", "AccountId"),
+    workspaceId: id("workspace-retrying-1", "WorkspaceId"),
+    projectId: id("project-retrying-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "e".repeat(64),
+    requestReference: "request:retrying-001"
+  });
+
+  const toRunnableTask = (task: Task) => {
+    const planning = transitionTask(task, {
+      to: "planning",
+      expectedRevision: task.revision,
+      at: planningAt,
+      reason: "Planning has started"
+    });
+    const withPlan = {
+      ...planning,
+      activePlanId: id("plan-retrying-1", "PlanId"),
+      activePlanVersion: positiveInteger(1, "PlanVersion") as PlanVersion
+    } as Task;
+    const queued = transitionTask(withPlan, {
+      to: "queued",
+      expectedRevision: withPlan.revision,
+      at: queuedAt,
+      reason: "Execution is ready"
+    });
+    return transitionTask(queued, {
+      to: "running",
+      expectedRevision: queued.revision,
+      at: startedAt,
+      reason: "Execution started"
+    });
+  };
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-retrying-1", "TaskEventId"),
+    occurredAt: retryingAt,
+    actorType: "worker" as const,
+    actorId: "execution-worker-retrying-1",
+    correlationId: id("correlation-retrying-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  const transitionToRetrying = (before: Task) => transitionTask(before, {
+    to: "retrying",
+    expectedRevision: before.revision,
+    at: retryingAt,
+    reason: "A transient execution failure requires another attempt"
+  });
+
+  it("builds task.retrying from the exact running-to-retrying transition", () => {
+    const before = toRunnableTask(makeTask());
+    const after = transitionToRetrying(before);
+    const event = createTaskRetryingEvent(
+      before,
+      after,
+      context(),
+      "A transient execution failure requires another attempt"
+    );
+
+    expect(event).toMatchObject({
+      eventType: "task.retrying",
+      schemaVersion: 1,
+      taskId: before.id,
+      accountId: before.accountId,
+      workspaceId: before.workspaceId,
+      sequence: 1,
+      occurredAt: retryingAt,
+      actorType: "worker",
+      actorId: "execution-worker-retrying-1",
+      dataClassification: "internal",
+      payload: { reason: "A transient execution failure requires another attempt" }
+    });
+    expect(Object.isFrozen(after)).toBe(true);
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("supports verifying-to-retrying and continues the per-Task event cursor", () => {
+    const running = toRunnableTask(makeTask());
+    const verifying = transitionTask(running, {
+      to: "verifying",
+      expectedRevision: running.revision,
+      at: verifyingAt,
+      reason: "Execution result requires verification"
+    });
+    const before = { ...verifying, lastEventSequence: 7 } as Task;
+    const after = transitionToRetrying(before);
+    const event = createTaskRetryingEvent(
+      before,
+      after,
+      context({ previousSequence: 7 }),
+      "Verification found an unmet postcondition"
+    );
+
+    expect(event.sequence).toBe(8);
+    expect(event.taskId).toBe(before.id);
+    expect(() => createTaskRetryingEvent(
+      before,
+      after,
+      context({ previousSequence: 6 }),
+      "Verification found an unmet postcondition"
+    )).toThrow(DomainError);
+  });
+
+  it("rejects invalid source states and fabricated or mutable destination aggregates", () => {
+    const running = toRunnableTask(makeTask());
+    const after = transitionToRetrying(running);
+    const requested = makeTask();
+    const waiting = transitionTask(running, {
+      to: "waiting",
+      expectedRevision: running.revision,
+      at: verifyingAt,
+      reason: "Execution is paused",
+      waitingReason: "External dependency is unavailable"
+    });
+
+    expect(() => createTaskRetryingEvent(requested, after, context(), "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(waiting, after, context(), "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(running, running, context(), "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(running, { ...after }, context(), "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(running, { ...after, revision: after.revision + 1 } as Task, context(), "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(running, { ...after, updatedAt: running.updatedAt } as Task, context(), "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(running, { ...after, lastEventSequence: 1 } as Task, context(), "Retry required")).toThrow(DomainError);
+  });
+
+  it("rejects invalid reasons, stale or exhausted cursors, and malformed contexts", () => {
+    const before = toRunnableTask(makeTask());
+    const after = transitionToRetrying(before);
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => createTaskRetryingEvent(before, after, context(), reason)).toThrow(DomainError);
+    }
+    expect(() => createTaskRetryingEvent(before, after, context({ previousSequence: -1 }), "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(before, after, context({ previousSequence: Number.MAX_SAFE_INTEGER }), "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(before, after, context({ unexpected: true }) as never, "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(before, after, context({ actorType: "service" }) as never, "Retry required")).toThrow(DomainError);
+    expect(() => createTaskRetryingEvent(before, after, context({ occurredAt: "not-a-timestamp" }) as never, "Retry required")).toThrow(DomainError);
+
+    const withGetter = context() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "execution-worker-retrying-1" });
+    expect(() => createTaskRetryingEvent(before, after, withGetter as never, "Retry required")).toThrow(DomainError);
+  });
+
+  it("requires a principal actor to match the Task creator", () => {
+    const before = toRunnableTask(makeTask());
+    const after = transitionToRetrying(before);
+    expect(() => createTaskRetryingEvent(
+      before,
+      after,
+      context({ actorType: "principal", actorId: "another-principal" }),
+      "Retry required"
+    )).toThrow(DomainError);
+    expect(createTaskRetryingEvent(
+      before,
+      after,
+      context({ actorType: "principal", actorId: before.principalId }),
+      "Retry required"
+    ).actorType).toBe("principal");
   });
 });
