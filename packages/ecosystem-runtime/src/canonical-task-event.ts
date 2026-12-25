@@ -847,6 +847,171 @@ export function createTaskSucceededEvent(
 }
 
 
+/** Version 1 summary payload for a reconciled partial Task outcome. */
+export interface TaskPartiallySucceededEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly totalStepCount: number;
+  readonly requiredStepCount: number;
+  readonly succeededStepCount: number;
+  readonly verifiedPostconditionCount: number;
+  readonly reconciliationVerified: true;
+}
+
+const TASK_PARTIALLY_SUCCEEDED_PAYLOAD_FIELDS = new Set([
+  "planId", "planVersion", "totalStepCount", "requiredStepCount",
+  "succeededStepCount", "verifiedPostconditionCount", "reconciliationVerified"
+]);
+
+/** Validates the bounded summary accompanying a reconciled partial outcome. */
+export function validateTaskPartiallySucceededEventPayload(
+  payload: TaskPartiallySucceededEventPayload
+): TaskPartiallySucceededEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_PARTIALLY_SUCCEEDED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "totalStepCount", "requiredStepCount", "succeededStepCount", "verifiedPostconditionCount", "reconciliationVerified"],
+    "Invalid task.partially_succeeded payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (
+    !Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1 ||
+    !Number.isSafeInteger(payload.totalStepCount) || payload.totalStepCount < 1 ||
+    !Number.isSafeInteger(payload.requiredStepCount) || payload.requiredStepCount < 0 ||
+    payload.requiredStepCount > payload.totalStepCount ||
+    !Number.isSafeInteger(payload.succeededStepCount) || payload.succeededStepCount < 1 ||
+    payload.succeededStepCount >= payload.totalStepCount ||
+    !Number.isSafeInteger(payload.verifiedPostconditionCount) || payload.verifiedPostconditionCount < 0 ||
+    payload.reconciliationVerified !== true
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.partially_succeeded outcome summary");
+  }
+  return Object.freeze({ ...payload });
+}
+
+/** Trusted event facts plus the Task's previously persisted event cursor. */
+export interface TaskPartiallySucceededEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_PARTIALLY_SUCCEEDED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.partially_succeeded only when the active immutable Plan has
+ * verified successful work, incomplete work, and explicit reconciliation.
+ * Persistence must append this event and the terminal Task snapshot atomically.
+ */
+export function createTaskPartiallySucceededEvent(
+  before: Task,
+  after: Task,
+  plan: ExecutionPlan,
+  evidence: OutcomeEvidence,
+  context: TaskPartiallySucceededEventContext
+): CanonicalTaskEvent {
+  validateTaskAggregate(before);
+  validateTaskAggregate(after);
+  validateExecutionPlan(plan);
+  assertPlainRecord(
+    context,
+    TASK_PARTIALLY_SUCCEEDED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.partially_succeeded event context"
+  );
+
+  if (
+    (before.status !== "verifying" && before.status !== "cancelling") ||
+    after.status !== "partially_succeeded" ||
+    !Object.isFrozen(after) ||
+    !before.activePlanId ||
+    !before.activePlanVersion ||
+    before.activePlanId !== plan.id ||
+    before.activePlanVersion !== plan.version ||
+    plan.taskId !== before.id ||
+    plan.activatedAt === undefined ||
+    !Object.isFrozen(plan) ||
+    !Object.isFrozen(plan.steps) ||
+    !Object.isFrozen(plan.topologicalOrder) ||
+    plan.steps.some(step =>
+      !Object.isFrozen(step) ||
+      !Object.isFrozen(step.dependsOn) ||
+      !Object.isFrozen(step.postconditions)
+    ) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== before.lastEventSequence ||
+    after.lastEventSequence !== before.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER ||
+    context.occurredAt < before.updatedAt ||
+    context.occurredAt < plan.activatedAt ||
+    after.terminalReason === undefined
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.partially_succeeded requires the current verifying or cancelling Task, immutable active Plan, and current event cursor");
+  }
+
+  if (evaluateTaskOutcome(plan.steps, evidence) !== "partially_succeeded" || evidence.reconciliationVerified !== true) {
+    throw new DomainError("INVALID_RECONCILIATION", "task.partially_succeeded requires verified successful work and explicit reconciliation evidence");
+  }
+
+  const expected = transitionTask(before, {
+    to: "partially_succeeded",
+    expectedRevision: before.revision,
+    at: context.occurredAt,
+    reason: after.terminalReason,
+    reconciliationVerified: true
+  });
+  const actualEntries = Object.entries(after).sort(([a], [b]) => a.localeCompare(b));
+  const expectedEntries = Object.entries(expected).sort(([a], [b]) => a.localeCompare(b));
+  if (
+    actualEntries.length !== expectedEntries.length ||
+    actualEntries.some(([key, value], index) =>
+      key !== expectedEntries[index][0] || value !== expectedEntries[index][1]
+    )
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.partially_succeeded must describe the exact validated Task transition");
+  }
+  if (context.actorType === "principal" && context.actorId !== before.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  const payload = validateTaskPartiallySucceededEventPayload({
+    planId: plan.id,
+    planVersion: plan.version,
+    totalStepCount: plan.steps.length,
+    requiredStepCount: plan.steps.filter(step => step.required).length,
+    succeededStepCount: plan.steps.filter(step => step.status === "succeeded").length,
+    verifiedPostconditionCount: plan.steps
+      .filter(step => step.status === "succeeded")
+      .reduce((count, step) => count + step.postconditions.length, 0),
+    reconciliationVerified: true
+  });
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.partially_succeeded",
+    schemaVersion: 1,
+    taskId: after.id,
+    accountId: after.accountId,
+    workspaceId: after.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
+
 /** Version 1 summary payload for a successful whole-Task verification. */
 export interface TaskVerificationPassedEventPayload {
   readonly planId: PlanId;
