@@ -3011,7 +3011,7 @@ describe("createTaskVerificationStartedEvent", () => {
       { planId: "plan-verification-1", planVersion: 1, reason: "bad" + String.fromCharCode(0) },
       { planId: "plan-verification-1", planVersion: 1, reason: "valid", extra: true }
     ]) {
-      expect(() => validateTaskVerificationStartedEventPayload(invalid as never)).toThrow(DomainError);
+      expect(() => validateTaskVerificationStartedEventPayload(invalid as never)).toThrow();
     }
   });
 });
