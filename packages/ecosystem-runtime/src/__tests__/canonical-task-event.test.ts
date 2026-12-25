@@ -21,6 +21,8 @@ import {
   validateTaskRetryingEventPayload,
   createTaskCancellingEvent,
   validateTaskCancellingEventPayload,
+  createTaskFailedEvent,
+  validateTaskFailedEventPayload,
   type CanonicalTaskEvent
 } from "../canonical-task-event.js";
 
@@ -1659,5 +1661,208 @@ describe("createTaskCancellingEvent", () => {
     const withGetter = context() as Record<string, unknown>;
     Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "execution-worker-cancelling-1" });
     expect(() => createTaskCancellingEvent(before, after, withGetter as never, "Cancellation requested")).toThrow(DomainError);
+  });
+});
+
+
+describe("task.failed event payload", () => {
+  const validPayload = (overrides: Record<string, unknown> = {}) => ({
+    reason: "Execution could not satisfy the required postconditions",
+    ...overrides
+  });
+
+  it("accepts and freezes a bounded failure reason", () => {
+    const payload = validateTaskFailedEventPayload(validPayload());
+    expect(payload.reason).toBe("Execution could not satisfy the required postconditions");
+    expect(Object.isFrozen(payload)).toBe(true);
+  });
+
+  it("rejects empty, oversized and control-character reasons", () => {
+    for (const reason of ["", "   ", "r".repeat(513), "reason" + String.fromCharCode(0), "reason" + String.fromCharCode(31)]) {
+      expect(() => validateTaskFailedEventPayload(validPayload({ reason }) as never)).toThrow(DomainError);
+    }
+  });
+
+  it("rejects unknown keys, symbols, accessors, hidden fields and non-plain records", () => {
+    expect(() => validateTaskFailedEventPayload(validPayload({ unexpected: true }) as never).toThrow(DomainError);
+
+    const withSymbol = validPayload() as Record<string | symbol, unknown>;
+    withSymbol[Symbol("unexpected")] = true;
+    expect(() => validateTaskFailedEventPayload(withSymbol as never)).toThrow(DomainError);
+
+    const withGetter = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "reason", { enumerable: true, get: () => "Execution failed" });
+    expect(() => validateTaskFailedEventPayload(withGetter as never)).toThrow(DomainError);
+
+    const withHiddenField = validPayload() as Record<string, unknown>;
+    Object.defineProperty(withHiddenField, "reason", { enumerable: false, value: "Execution failed" });
+    expect(() => validateTaskFailedEventPayload(withHiddenField as never)).toThrow(DomainError);
+
+    const nonPlain = Object.assign(Object.create({ inherited: true }), validPayload());
+    expect(() => validateTaskFailedEventPayload(nonPlain as never)).toThrow(DomainError);
+  });
+});
+
+describe("createTaskFailedEvent", () => {
+  const planningAt = timestamp("2026-12-22T11:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T11:02:00.000Z");
+  const startedAt = timestamp("2026-12-22T11:03:00.000Z");
+  const waitingAt = timestamp("2026-12-22T11:04:00.000Z");
+  const verifyingAt = timestamp("2026-12-22T11:05:00.000Z");
+  const retryingAt = timestamp("2026-12-22T11:06:00.000Z");
+  const cancellingAt = timestamp("2026-12-22T11:07:00.000Z");
+  const failedAt = timestamp("2026-12-22T11:08:00.000Z");
+  const reason = "Execution could not satisfy the required postconditions";
+
+  const makeTask = () => createTask({
+    id: id("task-failed-1", "TaskId"),
+    principalId: id("principal-failed-1", "PrincipalId"),
+    accountId: id("account-failed-1", "AccountId"),
+    workspaceId: id("workspace-failed-1", "WorkspaceId"),
+    projectId: id("project-failed-1", "ProjectId"),
+    createdAt: occurredAt,
+    requestDigest: "e".repeat(64),
+    requestReference: "request:failed-001"
+  });
+
+  const toPlanning = (task: Task) => transitionTask(task, {
+    to: "planning", expectedRevision: task.revision, at: planningAt, reason: "Planning has started"
+  });
+
+  const toRunnableTask = (task: Task) => {
+    const planning = toPlanning(task);
+    const withPlan = {
+      ...planning,
+      activePlanId: id("plan-failed-1", "PlanId"),
+      activePlanVersion: positiveInteger(1, "PlanVersion") as PlanVersion
+    } as Task;
+    const queued = transitionTask(withPlan, {
+      to: "queued", expectedRevision: withPlan.revision, at: queuedAt, reason: "Execution is ready"
+    });
+    return transitionTask(queued, {
+      to: "running", expectedRevision: queued.revision, at: startedAt, reason: "Execution started"
+    });
+  };
+
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    eventId: id("event-failed-1", "TaskEventId"),
+    occurredAt: failedAt,
+    actorType: "worker" as const,
+    actorId: "execution-worker-failed-1",
+    correlationId: id("correlation-failed-1", "CorrelationId"),
+    previousSequence: 0,
+    ...overrides
+  });
+
+  const transitionToFailed = (before: Task, failureReason = reason) => transitionTask(before, {
+    to: "failed",
+    expectedRevision: before.revision,
+    at: failedAt,
+    reason: failureReason
+  });
+
+  it("builds task.failed from the exact terminal transition and validated Task scope", () => {
+    const before = toRunnableTask(makeTask());
+    const after = transitionToFailed(before);
+    const event = createTaskFailedEvent(before, after, context(), reason);
+
+    expect(event).toMatchObject({
+      eventType: "task.failed",
+      schemaVersion: 1,
+      taskId: before.id,
+      accountId: before.accountId,
+      workspaceId: before.workspaceId,
+      sequence: 1,
+      occurredAt: failedAt,
+      actorType: "worker",
+      actorId: "execution-worker-failed-1",
+      dataClassification: "internal",
+      payload: { reason }
+    });
+    expect(Object.isFrozen(after)).toBe(true);
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("supports every source state with an approved transition to failed", () => {
+    const requested = makeTask();
+    const planning = toPlanning(makeTask());
+    const running = toRunnableTask(makeTask());
+    const waiting = transitionTask(running, {
+      to: "waiting", expectedRevision: running.revision, at: waitingAt,
+      reason: "Execution is paused", waitingReason: "External dependency is unavailable"
+    });
+    const verifying = transitionTask(running, {
+      to: "verifying", expectedRevision: running.revision, at: verifyingAt,
+      reason: "Execution result requires verification"
+    });
+    const retrying = transitionTask(running, {
+      to: "retrying", expectedRevision: running.revision, at: retryingAt,
+      reason: "A retry is required"
+    });
+    const cancelling = transitionTask(running, {
+      to: "cancelling", expectedRevision: running.revision, at: cancellingAt,
+      reason: "Cancellation is being reconciled"
+    });
+
+    for (const before of [requested, planning, running, waiting, verifying, retrying, cancelling]) {
+      const after = transitionToFailed(before);
+      expect(createTaskFailedEvent(before, after, context(), reason).eventType).toBe("task.failed");
+    }
+  });
+
+  it("continues the per-Task event cursor and rejects stale or exhausted sequences", () => {
+    const before = { ...toRunnableTask(makeTask()), lastEventSequence: 7 } as Task;
+    const after = transitionToFailed(before);
+    expect(createTaskFailedEvent(before, after, context({ previousSequence: 7 }), reason).sequence).toBe(8);
+    expect(() => createTaskFailedEvent(before, after, context({ previousSequence: 6 }), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(before, after, context({ previousSequence: 8 }), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(before, after, context({ previousSequence: Number.MAX_SAFE_INTEGER }), reason)).toThrow(DomainError);
+  });
+
+  it("rejects non-failure destinations, mutable or fabricated transitions and mismatched reasons", () => {
+    const requested = makeTask();
+    const running = toRunnableTask(makeTask());
+    const after = transitionToFailed(running);
+    const succeeded = transitionTask(
+      transitionTask(running, {
+        to: "verifying", expectedRevision: running.revision, at: verifyingAt,
+        reason: "Execution result requires verification"
+      }),
+      {
+        to: "succeeded", expectedRevision: running.revision + 1, at: failedAt,
+        reason: "All mandatory postconditions verified"
+      }
+    );
+
+    expect(() => createTaskFailedEvent(requested, after, context(), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(running, running, context(), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(running, { ...after }, context(), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(running, Object.freeze({ ...after, terminalReason: "Fabricated failure" }), context(), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(running, after, context(), "A different reason")).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(running, succeeded, context(), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(running, { ...after, revision: after.revision + 1 } as Task, context(), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(running, { ...after, lastEventSequence: 1 } as Task, context(), reason)).toThrow(DomainError);
+  });
+
+  it("requires principal actors to match the Task creator and validates event context", () => {
+    const before = toRunnableTask(makeTask());
+    const after = transitionToFailed(before);
+
+    expect(() => createTaskFailedEvent(
+      before, after, context({ actorType: "principal", actorId: "another-principal" }), reason
+    )).toThrow(DomainError);
+    expect(createTaskFailedEvent(
+      before, after, context({ actorType: "principal", actorId: before.principalId }), reason
+    ).actorType).toBe("principal");
+
+    expect(() => createTaskFailedEvent(before, after, context({ unexpected: true }) as never, reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(before, after, context({ actorType: "service" }) as never, reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(before, after, context({ previousSequence: -1 }), reason)).toThrow(DomainError);
+    expect(() => createTaskFailedEvent(before, after, context({ occurredAt: "not-a-timestamp" }) as never, reason)).toThrow(DomainError);
+
+    const withGetter = context() as Record<string, unknown>;
+    Object.defineProperty(withGetter, "actorId", { enumerable: true, get: () => "execution-worker-failed-1" });
+    expect(() => createTaskFailedEvent(before, after, withGetter as never, reason)).toThrow(DomainError);
   });
 });
