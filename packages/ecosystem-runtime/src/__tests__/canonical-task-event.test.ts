@@ -2446,7 +2446,7 @@ describe("createTaskStepCompletedEvent", () => {
     });
     expect(Object.isFrozen(event)).toBe(true);
     expect(Object.isFrozen(event.payload)).toBe(true);
-    expect(Object.isFrozen((event.payload as { verifiedPostconditions: readonly string[] }).verifiedPostconditions)).toBe(true);
+    expect(Object.isFrozen((event.payload as unknown as { verifiedPostconditions: readonly string[] }).verifiedPostconditions)).toBe(true);
   });
 
   it("preserves the per-Task event cursor and optional causation", () => {
