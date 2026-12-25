@@ -1040,6 +1040,102 @@ export function createTaskCancellingEvent(
   }, context.previousSequence);
 }
 
+/** Version 1 payload for an accepted request to cancel a non-terminal Task. */
+export interface TaskCancelRequestedEventPayload {
+  readonly reason: string;
+}
+
+const TASK_CANCEL_REQUESTED_PAYLOAD_FIELDS = new Set(["reason"]);
+
+/** Validates the bounded reason accompanying a cancellation request. */
+export function validateTaskCancelRequestedEventPayload(
+  payload: TaskCancelRequestedEventPayload
+): TaskCancelRequestedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_CANCEL_REQUESTED_PAYLOAD_FIELDS,
+    ["reason"],
+    "Invalid task.cancel.requested payload"
+  );
+  if (
+    typeof payload.reason !== "string" ||
+    !payload.reason.trim() ||
+    payload.reason.length > 512 ||
+    Array.from(payload.reason).some(character => character.charCodeAt(0) <= 31)
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.cancel.requested reason");
+  }
+  return Object.freeze({ reason: payload.reason });
+}
+
+/** Trusted request facts plus the previously persisted per-Task event cursor. */
+export interface TaskCancelRequestedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_CANCEL_REQUESTED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Builds task.cancel.requested for a non-terminal Task without changing its
+ * lifecycle state. This records the request, not entry into cancelling or
+ * successful cancellation. A trusted adapter must authorize the requesting
+ * principal/device/worker before invoking this pure-domain builder.
+ */
+export function createTaskCancelRequestedEvent(
+  task: Task,
+  context: TaskCancelRequestedEventContext,
+  reason: string
+): CanonicalTaskEvent {
+  validateTaskAggregate(task);
+  assertPlainRecord(
+    context,
+    TASK_CANCEL_REQUESTED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.cancel.requested event context"
+  );
+
+  if (
+    ["succeeded", "partially_succeeded", "failed", "cancelled", "expired"].includes(task.status) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== task.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.cancel.requested requires a non-terminal Task and the current event cursor");
+  }
+
+  if (context.occurredAt < task.createdAt) {
+    throw new DomainError("INVALID_TIMESTAMP", "task.cancel.requested cannot precede Task creation");
+  }
+
+  const payload = validateTaskCancelRequestedEventPayload({ reason });
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.cancel.requested",
+    schemaVersion: 1,
+    taskId: task.id,
+    accountId: task.accountId,
+    workspaceId: task.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
 /** Version 1 payload for a Task entering the terminal failed state. */
 export interface TaskFailedEventPayload {
   readonly reason: string;
