@@ -8,6 +8,7 @@ import { transitionStep } from "../step-state-machine.js";
 import { recordAttempt, transitionAttempt, type Attempt } from "../attempt.js";
 import { validateTaskStepCompletedEventPayload, createTaskStepCompletedEvent } from "../canonical-task-event.js";
 import { createTaskVerificationPassedEvent, validateTaskVerificationPassedEventPayload } from "../canonical-task-event.js";
+import { createTaskVerificationFailedEvent, validateTaskVerificationFailedEventPayload } from "../canonical-task-event.js";
 import { createTaskSucceededEvent, validateTaskSucceededEventPayload } from "../canonical-task-event.js";
 import { createTaskPartiallySucceededEvent, validateTaskPartiallySucceededEventPayload } from "../canonical-task-event.js";
 import { createTaskExpiredEvent, validateTaskExpiredEventPayload } from "../canonical-task-event.js";
@@ -3249,6 +3250,229 @@ describe("createTaskVerificationPassedEvent", () => {
 });
 
 
+
+
+describe("createTaskVerificationFailedEvent", () => {
+  const planAt = timestamp("2026-12-22T10:01:00.000Z");
+  const queuedAt = timestamp("2026-12-22T10:02:00.000Z");
+  const runningAt = timestamp("2026-12-22T10:03:00.000Z");
+  const verifyingAt = timestamp("2026-12-22T10:04:00.000Z");
+  const eventAt = timestamp("2026-12-22T10:05:00.000Z");
+  const stepId = id("step-verification-failed-1", "StepId");
+
+  const makeFixture = (sequence = 0) => {
+    const requested = createTask({
+      id: id("task-verification-failed-1", "TaskId"),
+      principalId: id("principal-verification-failed-1", "PrincipalId"),
+      accountId: id("account-verification-failed-1", "AccountId"),
+      workspaceId: id("workspace-verification-failed-1", "WorkspaceId"),
+      projectId: id("project-verification-failed-1", "ProjectId"),
+      createdAt: occurredAt,
+      requestDigest: "f".repeat(64),
+      requestReference: "request:verification-failed-001"
+    });
+    const planning = transitionTask(requested, {
+      to: "planning", expectedRevision: requested.revision, at: planAt, reason: "Planning started"
+    });
+    const draftPlan = createExecutionPlan({
+      id: id("plan-verification-failed-1", "PlanId"),
+      taskId: planning.id,
+      version: positiveInteger(1, "PlanVersion") as PlanVersion,
+      schemaVersion: 1,
+      createdAt: planAt,
+      steps: [{
+        id: stepId,
+        key: "verify.website",
+        required: true,
+        dependsOn: [],
+        postconditions: ["Website is reachable", "Build artifact is present"],
+        status: "pending"
+      }],
+      provenanceDigest: "d".repeat(64)
+    });
+    const activatedPlan = activateExecutionPlan(draftPlan, undefined, planAt);
+    const readyPlan = transitionStep(activatedPlan, stepId, "ready");
+    const queuedPlan = transitionStep(readyPlan, stepId, "queued");
+    const runningPlan = transitionStep(queuedPlan, stepId, "running");
+    const verifyingPlan = transitionStep(runningPlan, stepId, "verifying");
+    const succeededPlan = transitionStep(verifyingPlan, stepId, "succeeded");
+    const boundTask = activateTaskPlan(planning, activatedPlan, planning.revision, planAt);
+    const queuedTask = transitionTask(boundTask, {
+      to: "queued", expectedRevision: boundTask.revision, at: queuedAt, reason: "Plan queued"
+    });
+    const runningTask = transitionTask(queuedTask, {
+      to: "running", expectedRevision: queuedTask.revision, at: runningAt, reason: "Execution started"
+    });
+    const verifyingTask = transitionTask(runningTask, {
+      to: "verifying", expectedRevision: runningTask.revision, at: verifyingAt, reason: "Independent verification started"
+    });
+    const task = (sequence === 0 ? verifyingTask : { ...verifyingTask, lastEventSequence: sequence }) as Task;
+    const evidence: OutcomeEvidence = {
+      postconditionsVerified: {
+        "Website is reachable": true,
+        "Build artifact is present": false
+      }
+    };
+    const context = (overrides: Record<string, unknown> = {}) => ({
+      eventId: id("event-verification-failed-1", "TaskEventId"),
+      occurredAt: eventAt,
+      actorType: "worker" as const,
+      actorId: "independent-verifier-1",
+      correlationId: id("correlation-verification-failed-1", "CorrelationId"),
+      previousSequence: sequence,
+      ...overrides
+    });
+    return { task, succeededPlan, evidence, context };
+  };
+
+  it("builds a failed verification fact without failing or mutating the Task", () => {
+    const fixture = makeFixture();
+    const event = createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan, fixture.evidence, fixture.context()
+    );
+    expect(event).toMatchObject({
+      eventType: "task.verification.failed",
+      schemaVersion: 1,
+      taskId: fixture.task.id,
+      accountId: fixture.task.accountId,
+      workspaceId: fixture.task.workspaceId,
+      sequence: 1,
+      occurredAt: eventAt,
+      actorType: "worker",
+      actorId: "independent-verifier-1",
+      dataClassification: "internal",
+      payload: {
+        planId: fixture.succeededPlan.id,
+        planVersion: fixture.succeededPlan.version,
+        totalPostconditionCount: 2,
+        checkedPostconditionCount: 2,
+        failedPostconditionCount: 1
+      }
+    });
+    expect(fixture.task.status).toBe("verifying");
+    expect(Object.isFrozen(event)).toBe(true);
+    expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("continues the Task event cursor and preserves optional causation", () => {
+    const fixture = makeFixture(12);
+    const causationId = id("cause-verification-failed-1", "CausationId");
+    const event = createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ causationId })
+    );
+    expect(event.sequence).toBe(13);
+    expect(event.causationId).toBe(causationId);
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ previousSequence: 11 })
+    )).toThrow(DomainError);
+  });
+
+  it("requires at least one explicit failed postcondition and rejects unknown or non-boolean evidence", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan,
+      { postconditionsVerified: {
+        "Website is reachable": true,
+        "Build artifact is present": true
+      } },
+      fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan,
+      { postconditionsVerified: { "Unknown postcondition": false } },
+      fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan,
+      { postconditionsVerified: {
+        "Website is reachable": true,
+        "Build artifact is present": "false"
+      } as never },
+      fixture.context()
+    )).toThrow(DomainError);
+  });
+
+  it("rejects a Task or Plan outside the current active verification scope", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskVerificationFailedEvent(
+      { ...fixture.task, status: "running" } as Task,
+      fixture.succeededPlan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskVerificationFailedEvent(
+      { ...fixture.task, activePlanVersion: 2 } as Task,
+      fixture.succeededPlan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task,
+      { ...fixture.succeededPlan, taskId: id("another-task", "TaskId") } as ExecutionPlan,
+      fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ occurredAt: timestamp("2026-12-22T10:03:59.000Z") })
+    )).toThrow(DomainError);
+  });
+
+  it("rejects shallow-frozen Plans whose nested Step data remains mutable", () => {
+    const fixture = makeFixture();
+    const mutableStep = {
+      ...fixture.succeededPlan.steps[0],
+      dependsOn: [...fixture.succeededPlan.steps[0].dependsOn],
+      postconditions: [...fixture.succeededPlan.steps[0].postconditions]
+    };
+    const shallowPlan = Object.freeze({
+      ...fixture.succeededPlan,
+      steps: Object.freeze([mutableStep])
+    }) as unknown as ExecutionPlan;
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, shallowPlan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
+  });
+
+  it("validates bounded failure summaries and rejects impossible counters", () => {
+    const fixture = makeFixture();
+    const payload = validateTaskVerificationFailedEventPayload({
+      planId: fixture.succeededPlan.id,
+      planVersion: 1,
+      totalPostconditionCount: 2,
+      checkedPostconditionCount: 1,
+      failedPostconditionCount: 1
+    });
+    expect(Object.isFrozen(payload)).toBe(true);
+    expect(() => validateTaskVerificationFailedEventPayload({
+      planId: fixture.succeededPlan.id,
+      planVersion: 1,
+      totalPostconditionCount: 2,
+      checkedPostconditionCount: 3,
+      failedPostconditionCount: 1
+    })).toThrow(DomainError);
+    expect(() => validateTaskVerificationFailedEventPayload({
+      planId: fixture.succeededPlan.id,
+      planVersion: 1,
+      totalPostconditionCount: 2,
+      checkedPostconditionCount: 2,
+      failedPostconditionCount: 0
+    })).toThrow(DomainError);
+  });
+
+  it("rejects a mismatched principal actor and malformed event context", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ actorType: "principal", actorId: "another-principal" })
+    )).toThrow(DomainError);
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ actorType: "service" }) as never
+    )).toThrow(DomainError);
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.succeededPlan, fixture.evidence,
+      fixture.context({ unexpected: true }) as never
+    )).toThrow(DomainError);
+  });
+});
 
 describe("task.succeeded event payload", () => {
   const validPayload = (overrides: Record<string, unknown> = {}) => ({
