@@ -729,3 +729,58 @@ The Runtime/Event Contract owner must decide before implementation:
 After acceptance, implementation must remain staged: add typed payload validators/builders and tests in the existing canonical TaskEvent module; update the canonical event list only with approved names; update package exports/tests as needed. Each file change is a separate commit followed by full CI before the next change.
 
 This proposal is documentation-only. It does not authorize Attempt persistence, lease/outbox implementation, SQL/DDL, migrations, API routes, workers, queues, provider/device integrations, live database access, Yandex resources or production activation. WP-17.2A.8 and the separate WP-17.2B gate remain in force.
+
+
+## 15. Attempt State-Transition Crosswalk — review proposal
+
+This section maps the implemented pure-domain Attempt state machine to the candidate events in §14. It is a contract crosswalk, not authorization to emit or persist events.
+
+### 15.1 Exact transition mapping
+
+| Domain operation | Before | After | Candidate TaskEvent | Required fact |
+|---|---|---|---|---|
+| Record a new Attempt | absent | `created` | `task.attempt.created` | `recordAttempt` accepted the next ordinal for the exact active Plan Step |
+| Acquire execution lease | `created` | `leased` | `task.attempt.leased` (or owner-approved `task.attempt.lease.acquired`) | Lease authority confirms current lease and fencing generation |
+| Start execution | `leased` | `running` | `task.attempt.started` | Trusted executor confirms start under the current lease |
+| Complete successfully | `running` | `succeeded` | `task.attempt.succeeded` | Trusted execution outcome; not Step or Task success |
+| Fail execution | `running` | `failed` | `task.attempt.failed` | Trusted failure classification |
+| Reach timeout | `running` | `timed_out` | `task.attempt.timed_out` | Authoritative timeout/recovery decision |
+| Cancel before or during execution | `created` / `leased` / `running` | `cancelled` | `task.attempt.cancelled` | Authoritative stop/cancel fact for the Attempt |
+| Abandon before or during execution | `created` / `leased` / `running` | `abandoned` | `task.attempt.abandoned` | Authoritative abandonment/recovery decision |
+
+The crosswalk follows the current `AttemptStatus` and `transitionAttempt` contract. In particular, the current pure-domain state machine does not allow `created → running`, `leased → succeeded`, or any transition out of a terminal state. The event builder must reject any event whose before/after records do not match one of the allowed transitions.
+
+### 15.2 Important distinction: creation is not a transition
+
+`task.attempt.created` represents successful creation/recording of a new Attempt, not a `transitionAttempt` call. Its builder must validate the new Attempt together with the prior Attempt history, Task, active immutable Plan and target Step. It must prove the next contiguous per-Step ordinal and reject a second active Attempt for the same Step.
+
+The five terminal event names represent terminal destination states, not a generic `task.attempt.finished` event with a caller-supplied status. Distinct names preserve queryability and prevent untrusted payloads from selecting a terminal outcome.
+
+### 15.3 Current evidence boundary
+
+The existing `Attempt` type contains identity, Task/Plan/Step binding, ordinal, status, timestamps, optional failure code and optional diagnostic reference. It does not contain lease proof, fencing generation, executor dispatch identity, external receipt or verified postcondition evidence.
+
+Consequently, the pure-domain Attempt transition is necessary but not sufficient evidence for every proposed event:
+
+- `created` can be grounded in validated `recordAttempt` output and immutable aggregate linkage.
+- `leased` requires a separately defined authoritative lease result; a transition to status `leased` by itself is not proof of a valid distributed lease.
+- `started` requires trusted executor/lease context; the status mutation alone cannot establish that a worker really began.
+- `succeeded` / `failed` / `timed_out` / `cancelled` / `abandoned` require a trusted outcome or recovery decision. The domain status is the validated result, not the external evidence source.
+- None of these facts substitutes for a resource-domain receipt, Step completion, independent verification or Task terminal event.
+
+### 15.4 Test coverage gap confirmed
+
+The current canonical Task event test suite covers the envelope, Task lifecycle, Plan lifecycle, Step lifecycle, verification, cancellation, expiry and replan builders. It has dedicated tests proving that Step completion/failure references a matching immutable Attempt. It does not currently contain Attempt-specific event payload or builder suites, matching the absence of Attempt names from `CANONICAL_TASK_EVENT_TYPES`.
+
+This is an intentional implementation gap at the current stage, not a reason to add speculative event names to the production type union. After the owner accepts the vocabulary and evidence boundaries, the new tests must cover every row in §15.1 plus malformed contexts, scope forgery, stale event cursor, mutable Attempt snapshots, duplicate identity/ordinal, prior active Attempt, terminal re-transition, and untrusted lease/outcome claims.
+
+### 15.5 Recommended owner decision
+
+Recommended for review:
+
+1. Adopt the eight candidate event names in §14, choosing exactly one lease spelling. Prefer `task.attempt.leased` because it matches the existing domain state `leased`; document that it is emitted only when the lease authority supplies verifiable evidence.
+2. Emit one TaskEvent for Attempt creation and one for each accepted Attempt state transition. Do not emit heartbeat/renewal events into the Task lifecycle stream.
+3. Keep the Task-level retry decision, Step-level lifecycle and Attempt-level facts distinct. Their ordering and atomic append requirements must be decided as part of the durable runtime transaction design; this document does not invent that transaction.
+4. Do not implement Attempt builders until the owner accepts this crosswalk and the lease/outcome evidence contracts are defined sufficiently to prevent a status-only assertion from being treated as proof.
+
+The recommendation is not an approval record. All implementation and infrastructure restrictions in §§13–14 remain in force.
