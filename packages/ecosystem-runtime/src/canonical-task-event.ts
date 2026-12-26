@@ -1247,6 +1247,7 @@ export function createTaskVerificationFailedEvent(
       !Object.isFrozen(step.dependsOn) ||
       !Object.isFrozen(step.postconditions)
     ) ||
+    !plan.steps.every(step => ["succeeded", "failed", "skipped", "cancelled"].includes(step.status)) ||
     !Number.isSafeInteger(context.previousSequence) ||
     context.previousSequence < 0 ||
     context.previousSequence !== task.lastEventSequence ||
