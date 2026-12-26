@@ -784,3 +784,97 @@ Recommended for review:
 4. Do not implement Attempt builders until the owner accepts this crosswalk and the lease/outcome evidence contracts are defined sufficiently to prevent a status-only assertion from being treated as proof.
 
 The recommendation is not an approval record. All implementation and infrastructure restrictions in §§13–14 remain in force.
+
+
+## 16. Lease, fencing and retry-transaction cross-audit — review proposal
+
+**Status:** cross-document audit and recommendations; not an accepted persistence or lease contract.  
+**Inputs reconciled:** this document §§14–15; WP-17.2 Durable Task Runtime Design §§4.2, 4.4, 5.1–5.4 and 7.2; current pure-domain `task.ts`, `attempt.ts` and `canonical-task-event.ts`.  
+**Scope:** identify the remaining contract decisions needed to make Attempt event facts consistent with durable concurrency and recovery. No persistence implementation is authorized.
+
+### 16.1 Verified current facts
+
+1. The accepted WP-17.2 design requires Task aggregate serialization, expected-revision checks, contiguous per-Task event sequencing, atomic aggregate/event/outbox commits, worker leases and monotonically increasing fencing.
+2. WP-17.2 §5.1 explicitly leaves the global lock order to be fixed later. Its example is Task → Step → Attempt.
+3. WP-17.2 §4.4 requires an Attempt result operation to lock and validate the Attempt/Task, verify lease owner/expiry/fencing, persist Attempt and Step outcomes, append TaskEvent(s), and commit atomically. It does not explicitly define the lock order, so it must be reconciled with §5.1 before implementation.
+4. The current pure-domain Attempt record has no lease owner, lease ID, expiry, heartbeat, fencing generation, dispatch identity or receipt. Its `leased` status is therefore not proof of a durable lease.
+5. `recordAttempt` validates the exact Task/active Plan/queued Step binding, rejects duplicate identity or ordinal, requires contiguous per-Step ordinals, and rejects creation while a prior Attempt for that Step remains active.
+6. The current `task.retrying` builder accepts only Task `running | verifying → retrying`. The current `task.queued` builder accepts `retrying → queued`. The current `recordAttempt` requires a queued Step, but does not itself establish a durable Task retry transaction or lease.
+7. The existing event vocabulary and crosswalk do not yet specify the total ordering of `task.retrying`, `task.queued`, `task.attempt.created`, Attempt lease acquisition and Step lifecycle facts.
+
+These observations describe checked-in source and approved design documents only. They do not prove a deployed lease implementation or database behavior.
+
+### 16.2 Concurrency and fencing gaps that must be closed
+
+| Concern | Current design/source state | Required decision before implementation |
+|---|---|---|
+| Global row-lock order | Task → Step → Attempt is an example, not a binding rule; Attempt-result wording is underspecified. | Define one global order for claim, result, retry, cancellation and recovery; prohibit reverse-order acquisition. |
+| Multiple Step locks | No deterministic order for operations touching more than one Step is stated. | If multiple Steps must be locked, sort by stable Step ID and apply the same order in every code path. |
+| Attempt ordinal allocation | Pure domain checks contiguous ordinals; concurrency serialization is not implemented there. | Serialize allocation under the Step lock and retain a database uniqueness constraint as a final guard. |
+| Fencing generation scope | WP-17.2 says monotonically increasing for the execution scope, but does not define that scope precisely. | Choose and document whether generation is monotonic per Step execution slot or another rigorously defined scope; it must supersede prior owners and never be reused. |
+| Lease identity and renewal | Owner, expiry, heartbeat and token are logical fields only. | Define authoritative lease identity, claim/renew/expire/reclaim semantics, maximum duration and the exact linearization point. |
+| Stale external execution | Fencing can reject stale writes only where the receiving boundary checks the token. It cannot by itself stop an already-dispatched external side effect. | Require downstream fencing where supported; otherwise use stable command idempotency, authoritative receipts and reconciliation before retry. |
+| Attempt event evidence | Attempt status alone cannot prove lease acquisition, worker start or external outcome. | Bind each event to trusted lease/executor/recovery evidence; never accept a worker's self-asserted status as proof. |
+
+### 16.3 Recommended global transaction discipline — owner review
+
+The recommended lock order for any transaction mutating a Task execution aggregate is:
+
+1. lock the Task row and validate its immutable scope, lifecycle, expected revision and current event cursor;
+2. lock every affected Step row in stable ascending Step ID order;
+3. lock every affected Attempt row in a deterministic order (Step ID, then Attempt ordinal, then Attempt ID);
+4. validate the current lease owner, expiry and fencing generation while the relevant rows remain locked;
+5. apply the validated Task/Step/Attempt changes and allocate the next contiguous Task event sequence(s);
+6. append all corresponding immutable TaskEvents and required outbox intents;
+7. commit before any network, model, provider, device or tool operation is attempted.
+
+This is a proposed global order, not an approved implementation contract. No transaction may hold an Attempt lock and then acquire its parent Task lock. Outbox delivery and external execution must happen outside the aggregate transaction; acknowledgement/reconciliation returns through a new transaction using the same lock order.
+
+The same discipline must be used by worker claim, result commit, retry scheduling, cancellation and lease recovery. A single documented order is required; separate per-operation lock orders are not acceptable.
+
+### 16.4 Retry and event ordering remain an explicit owner decision
+
+The current domain contracts establish these separate facts:
+
+- `task.retrying`: Task moves from `running` or `verifying` to `retrying`;
+- `task.queued`: Task moves from `retrying` to `queued`;
+- `task.attempt.created` (candidate only): a new Attempt is recorded for a queued Step on the exact active Plan;
+- `task.attempt.leased` (candidate only): the authoritative lease is acquired;
+- `task.step.started`: the Step moves from `queued` to `running` under its existing validated contract.
+
+The following must not be conflated: deciding to retry, making the Task eligible for scheduling, recording the next Attempt, acquiring a lease, and actually starting a Step.
+
+**Recommended atomicity invariant:** a committed retry decision must never leave the runtime in a state where the Task says retrying but the required retry/reconciliation work has been lost; likewise, a new Attempt must never be committed without the exact active Plan, eligible queued Step, contiguous ordinal and corresponding event/outbox intent. Whether the retry decision and Attempt creation belong to one transaction or to two explicitly recoverable transactions must be decided against the final scheduler/lease protocol.
+
+Before persistence work, the owner must approve a deterministic event order for each supported path, including at minimum:
+- retry decision followed by scheduling and Attempt creation;
+- first claim of a newly created Attempt;
+- successful/failed Attempt result with its corresponding Step transition;
+- lease expiry, abandonment and creation of a replacement Attempt;
+- cancellation racing with claim, result or recovery.
+
+All facts committed in one transaction must use one contiguous per-Task sequence and a documented order. No event may be emitted before its authoritative fact is committed. Do not infer the ordering from source-code call order or event names.
+
+### 16.5 Required race and crash tests before durable-runtime acceptance
+
+- Two workers concurrently claim the same eligible Attempt: at most one current lease/fencing generation.
+- Old worker reports after reclaim: stale internal write rejected; no stale Task/Step/Attempt event appended.
+- Old worker completes an external side effect after lease loss: outcome remains subject to receipt lookup/reconciliation; no blind duplicate dispatch.
+- Two concurrent retry requests: at most one next Attempt ordinal and one committed retry decision for the same expected Task revision.
+- Crash before transaction commit: no partial Task, Step, Attempt, event or outbox state.
+- Crash after commit but before dispatch: outbox recovery dispatches the same stable command identity.
+- Crash after dispatch but before receipt: same execution identity is reconciled; no second effect is assumed safe.
+- Cancellation races with claim/result/recovery: one serialized outcome, with uncertain side effects explicitly reconciled.
+- Deadlock pressure across different Steps in the same Task: all code paths obey the same deterministic lock order.
+- Event sequence allocation under concurrent Task mutations: no gaps, duplicates or unlocked MAX(sequence)+1 allocation.
+
+### 16.6 Acceptance boundary
+
+This audit closes no owner decision by itself. Before Attempt event builders or durable persistence are implemented, the Runtime/Event and Policy/Security owners must explicitly accept:
+1. the final Attempt event vocabulary and evidence contracts from §§14–15;
+2. the global lock order and deterministic multi-Step/Attempt ordering;
+3. the fencing-generation scope and lease claim/renew/reclaim linearization rules;
+4. the retry/Attempt/Step event ordering and transaction boundary;
+5. the downstream stale-command, receipt and unknown-side-effect reconciliation contract.
+
+Until then, this remains a review proposal. It does not authorize TypeScript event builders, lease fields in the pure-domain aggregate, repositories, SQL/DDL, migrations, RLS, outbox, workers, queues, API routes, provider/device connections, live database access, Yandex resources, deployment or production activation. WP-17.2A.8 and the separate WP-17.2B gate remain unchanged.
