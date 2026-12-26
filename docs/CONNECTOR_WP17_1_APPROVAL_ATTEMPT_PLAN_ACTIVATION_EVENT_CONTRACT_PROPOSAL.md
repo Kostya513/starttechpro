@@ -376,3 +376,83 @@ The implementation must choose and document a consistency boundary that prevents
 ### 11.6 Gate and non-authorization
 
 This proposal is ready for architecture review only. It does not approve implementation, create a new package, introduce a second identity/policy/approval model, or authorize SQL/DDL, migrations, persistence, APIs, workers, queues, external providers, live database access, Yandex resources or production activation. The next implementation package requires separate explicit scope approval and must preserve WP-17.2A.7 and the WP-17.2A.8 deployed-catalog gate.
+
+
+## 12. Normative architecture reconciliation — Policy & Security / Task Runtime
+
+**Status:** source-reconciled design addendum; no executable Approval or Policy contract is accepted by this section.  
+**Reconciliation baseline:** current canonical domain model, ADR-002, WP-16.2, accepted WP-17.2A.3/2A.6/2A.7 decisions and the audits recorded above.  
+**Purpose:** separate decisions already settled by accepted architecture from implementation semantics that remain genuinely open.
+
+### 12.1 Reconciled ownership and authority matrix
+
+| Concern | Normative owner / source of truth | Required rule | Task Runtime boundary |
+|---|---|---|---|
+| Human/system identity and Principal lifecycle | Shared Identity | Resolve authenticated Principal and lifecycle from trusted identity context; ineligible identities fail closed | Carry trusted actor provenance; never derive identity from request text, Task payload or worker claims |
+| Account / Workspace membership | Shared Identity & Access; Workspace membership authority | Account governance and Workspace content access are distinct; Workspace membership is explicit and independently revocable | Preserve validated immutable Task scope; Task ownership or Account membership does not manufacture Workspace access |
+| Capability grants | Shared Identity & Access / Policy & Security | Resolve role-to-capability centrally; a capability is necessary but may not be sufficient | Request authorization for the exact operation; do not store a competing grant authority |
+| Resource ownership and classification | Authoritative resource domain | Project, Artifact, Device, Integration, Finance and Secret access follow their own owner/domain and explicit scope | Cross-domain references are references only; a Task relation does not transfer ownership or access |
+| Policy decision | Policy & Security | Require a current positive decision for the exact action; evaluate and revalidate at execution time; missing, stale, ambiguous or unavailable evidence denies | Request and correlate the decision; do not author, cache as permanent authority, or reinterpret it |
+| Action Approval | Shared Policy & Security | Separate approval authority from task creation and execution; bind approval to the exact consequential action; revalidate immediately before execution | Record only a verified fact/reference from the owning boundary; do not own Approval lifecycle or treat `awaiting_approval` as evidence |
+| Side effect and domain receipt | Trusted narrow execution adapter and owning external domain | Execute only with current execution authority; distinguish known success, known failure and unknown outcome | Coordinate Attempt/Task progress; never treat a worker's success string as a verified receipt |
+| Task/Plan/Step/Attempt lifecycle | CONNECTOR Task Runtime | Own execution progress, retries, cancellation/reconciliation and canonical per-Task event sequence | Remain the single runtime lifecycle owner; do not duplicate Policy/Approval state |
+| Audit and security evidence | Shared Audit & Observability plus authoritative domain facts | Preserve actor, target, decision, trace and immutable security history | Carry correlation/causation and references; do not manufacture policy or approval facts |
+
+This matrix reconciles the ownership described in the Canonical Domain Model, WP-16.2 shared-record proposal and WP-17.2A.7 capability/resource model. WP-16.2's Policy/Approval ports in `packages/ecosystem-runtime` are dependency interfaces only; they do not transfer aggregate ownership into Task Runtime.
+
+### 12.2 Decisions closed by accepted architecture
+
+The following are settled and must not be reopened by implementation convenience:
+
+1. **One shared authorization/approval authority.** Policy & Security is the authority for grants, policy decisions, approvals, expiry and revocation. Do not create a CONNECTOR-specific parallel approval or permission system.
+2. **Shared ecosystem records, not CONNECTOR duplicates.** WP-16.2 resolves the earlier naming conflict in favor of shared concepts/records `permission_grants`, `action_approvals` and `policy_decisions`. These names are architecture-level direction, not permission to create physical tables before the deployed-catalog gate.
+3. **Separate capabilities.** `connector.task.create`, `connector.action.approve` and `connector.action.execute` are distinct authority checks. Task creation does not imply approval or execution; approval does not imply execution; execution grant does not manufacture a required Approval.
+4. **Explicit scope and resource authority.** Resolve Principal, Account, Workspace, membership, resource owner/domain, classification and device/session authority from trusted sources. Account Owner/Admin, Workspace Admin, task assignment, ProjectScopeBinding or UI visibility do not implicitly grant content, secret, device, Finance or high-impact execution access.
+5. **Fail closed and revalidate.** Missing, stale, contradictory, expired, suspended, revoked or unverifiable identity/scope/grant/policy/approval/device evidence denies the protected action. Critical conditions are rechecked immediately before mutation or external side effect.
+6. **Finance remains authoritative.** Existing Finance authorization and Financial Core remain the only authority for money movement. CONNECTOR roles, approvals or task permissions cannot bypass or replace Finance policy.
+7. **No untrusted self-authorization.** Models, agents, workers, Local Agents, clients and Task payloads cannot issue grants, approve their own actions by default, elevate authority or prove an external side effect.
+
+### 12.3 Approval binding: constraints present versus semantics still open
+
+The Canonical Domain Model already records the intended Approval binding dimensions: exact Task and Step, concrete action/tool, target resource, canonicalized action-parameter digest, approving actor, expiry, one-time nonce, decision vocabulary (`approved`, `denied`, `revoked`, `expired`) and policy version. A parameter change invalidates the approval.
+
+These are binding design constraints for subsequent contract work; they are not evidence that an executable Approval aggregate, persistence model or lifecycle exists. The one-time nonce must remain an anti-replay constraint. The exact consumption/linearization rule (including whether a particular approval can authorize one execution only, and when it becomes consumed relative to side-effect start) remains to be specified explicitly; do not silently broaden it into reusable approval.
+
+Still open before executable contracts:
+
+- canonical action-intent serialization and digest algorithm/version, including resource identity, tool/version, parameter normalization and treatment of absent/null values;
+- exact Approval identity and reference contract across Policy & Security and TaskEvent;
+- precise decision transition rules and whether revocation/expiry are terminal facts or derived validity conditions;
+- single-use consumption point, concurrency behavior and atomicity boundary against duplicate executors;
+- policy decision freshness/version rules and invalidation when policy, membership, capability, resource ownership or device posture changes;
+- approver authentication assurance, delegation and segregation-of-duties exceptions;
+- how to linearize approval expiry/revocation against execution start without pretending a database transaction can include an external provider side effect;
+- audit fact ownership and correlation so Policy & Security and Task Runtime do not emit competing claims.
+
+### 12.4 Canonical event boundary
+
+- The already accepted TaskEvent envelope, Task scope derivation and contiguous per-Task sequence remain unchanged.
+- `task.approval.required` and `task.approval.decided` remain the approved event names. Their typed payloads/builders are not yet accepted.
+- TaskEvent may record an Approval fact only after Policy & Security has authoritatively committed or verified that fact. A Task state, UI click, caller boolean or worker assertion is insufficient.
+- TaskEvent should carry bounded references/evidence metadata, not a duplicate Approval aggregate, credentials, secrets, raw prompts or unrestricted action parameters.
+- Approval decision, approval revocation/expiry, execution authorization, side-effect receipt and verification are distinct facts.
+- No new Attempt event names and no Plan activation event name are approved by this reconciliation. Existing Step events must not be weakened or duplicated. `task.plan.created` remains Plan snapshot creation, not activation; `task.replanned` semantics remain as already implemented and tested.
+
+### 12.5 Readiness decision and next design sequence
+
+| Item | Reconciled disposition |
+|---|---|
+| Policy & Security ownership boundary | **Closed at architecture level** |
+| Shared authorization/approval ownership; no duplicate CONNECTOR domain | **Closed at architecture level** |
+| Capability separation and fail-closed execution order | **Closed at architecture level** |
+| Exact Approval aggregate, lifecycle and consumption protocol | **Open — requires authoritative owner contract** |
+| Action digest canonicalization and policy freshness protocol | **Open — requires explicit deterministic specification** |
+| Approval TaskEvent payload/builders | **Blocked on the open Approval contract** |
+| Attempt event vocabulary and payloads | **Open — separate vocabulary decision required** |
+| Plan activation event | **Open — no event name approved** |
+| WP-17.2A.8 deployed-catalog reconciliation | **Blocked — authorized sanitized operator export not supplied/verified** |
+| WP-17.2B physical persistence | **Blocked — catalog gate and separate implementation authorization** |
+
+Recommended next design artifact: a narrowly scoped **Action Approval Lifecycle & Execution Authorization Protocol** owned by Policy & Security, defining the action-intent digest, decision freshness, one-time consumption/linearization, revocation/expiry races, actor assurance, audit ownership and unknown side-effect reconciliation. It must consume the accepted WP-17.2A.7 model and this boundary matrix; it must not introduce new Identity, Account, Workspace, Finance or Task ownership.
+
+This addendum is documentation-only. It does not authorize code, SQL/DDL, migrations, persistence, API routes, workers, queues, provider connections, live database access, Yandex resources, deployment or production activation.
