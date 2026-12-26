@@ -306,3 +306,73 @@ The owning boundary is already defined at the architecture level as **Policy & A
 That contract must resolve policy-decision freshness, approval consumption/reuse, parameter digest canonicalization, expiry/revocation races, separation of duties, actor identity provenance, audit correlation and failure-closed behavior before any event payload or builder is implemented.
 
 This is a documentation/design next step only. It does not authorize a new runtime package, application enforcement, API, schema, migration, persistence, provider connection, live database access or production activation. WP-17.2A.8 remains independently blocked by its authorized operator-export gate.
+
+## 11. Policy & Security ↔ Task Runtime boundary contract — design proposal
+
+**Status:** PROPOSED BOUNDARY CONTRACT; not an accepted executable API or event payload schema. This section records the responsibility split and mandatory interaction invariants without inventing Approval identifiers, lifecycle states, storage fields or transport details.
+
+### 11.1 Ownership split
+
+| Concern | Authoritative owner | Task Runtime responsibility |
+|---|---|---|
+| Principal identity and lifecycle | Shared Identity | Supply authenticated actor context from a trusted boundary; never assert identity from task payload |
+| Account / Workspace membership and capability grants | Shared Identity & Access / Policy & Security | Supply immutable task scope as context; do not infer membership from task ownership |
+| Action intent and execution target | Task/Plan/Step plus trusted action adapter | Bind intent to the exact active Task, Step, Plan version and target |
+| Policy evaluation and decision freshness | Policy & Security | Request a decision and require a current positive result at execution time |
+| Approval grant, decision, expiry and revocation | Policy & Security | Consume only verifiable approval evidence bound to the exact action intent |
+| Side effect and its receipt | Trusted execution adapter / owning external domain | Coordinate Attempt lifecycle; never treat a worker assertion as independent proof |
+| Task progress and canonical TaskEvent sequence | Task Runtime | Record task-scoped facts using validated Task scope and trusted evidence references |
+| Audit/security trail | Shared Audit & Observability, with domain facts from owners | Preserve correlation/causation and references; do not manufacture policy or approval facts |
+
+No owner may duplicate another owner's source of truth. Task Runtime must not become a second Policy & Security database, and Policy & Security must not own Task/Step/Attempt execution state.
+
+### 11.2 Required interaction before a consequential side effect
+
+The trusted executor boundary must perform the following logical protocol. Exact port names, transport, persistence and transaction mechanics remain open design decisions.
+
+1. **Resolve intent:** obtain the canonical action/tool, resource identity, action parameters and immutable Task/Step/Plan binding from trusted runtime state. Reject caller-supplied scope or approval flags as proof.
+2. **Resolve actor and scope:** establish authenticated Principal provenance and current lifecycle; resolve authoritative resource owner/domain, Account/Workspace scope and active memberships from their owning authorities.
+3. **Resolve capability and policy:** ask Policy & Security to evaluate the exact requested action against current capabilities, resource-specific grants, risk and policy. Missing, ambiguous, stale or unavailable evidence means deny.
+4. **Obtain required approval:** if policy requires approval, require a recorded Action Approval from an actor with separate approval authority. Enforce configured segregation-of-duties rules. The approval must be bound to the exact canonical action intent, not merely to a Task or a human-review pause.
+5. **Revalidate immediately before execution:** re-check Principal and membership lifecycle, grant/revocation, policy freshness, approval validity and expiry, action-parameter digest, resource scope and device/session posture. A prior planning-time decision is not sufficient.
+6. **Execute through a narrow adapter:** only the trusted adapter with the required execution grant may invoke the side effect. Agents, model output, user-supplied identifiers and Local Agent messages do not carry authority by themselves.
+7. **Verify and record:** collect a domain-verifiable receipt/result; distinguish known success, known failure and unknown side-effect outcome. Record Task/Attempt facts and references to authoritative policy/approval evidence with shared correlation/causation. Never report success solely because a worker returned a success string.
+
+### 11.3 Mandatory race and replay properties
+
+The eventual implementation contract must define and test:
+- approval revocation or expiry racing with execution;
+- membership, capability or device-grant revocation while a Task is queued or running;
+- policy version changes between planning, approval and execution;
+- parameter mutation after approval, including canonicalization edge cases;
+- duplicate approval submissions and duplicate executor delivery;
+- concurrent attempts to consume the same approval;
+- executor crash before side effect, after side effect but before receipt, and after receipt but before TaskEvent publication;
+- cancellation racing with an external side effect;
+- approver/executor identity equality and configured segregation-of-duties exceptions.
+
+The implementation must choose and document a consistency boundary that prevents a stale approval or policy result from authorizing a later side effect. A simple read-then-act sequence without an enforceable freshness/consumption mechanism is insufficient. Do not assume a database transaction can atomically include an external provider side effect; use domain-specific idempotency and reconciliation evidence.
+
+### 11.4 Event contract constraints
+
+- `task.approval.required` and `task.approval.decided` remain reserved canonical vocabulary; this proposal does not finalize their payloads.
+- A TaskEvent may record an approval fact only after the owning Policy & Security boundary has committed/verified that fact. A Task Runtime caller or worker cannot self-assert approval.
+- The event should carry references and evidence metadata sufficient for traceability, not duplicate the authoritative Approval aggregate or leak secrets, credentials, raw prompts or unrestricted action parameters.
+- Approval decision, approval revocation/expiry and execution authorization are distinct facts; they must not be collapsed into one generic status-change event.
+- TaskEvent sequence remains per Task. The shared envelope and validated Task scope remain unchanged.
+- No event name, Approval ID, Policy Decision ID, status vocabulary, payload field list or builder signature is approved by this proposal.
+
+### 11.5 Decisions still required before executable contracts
+
+1. What exact domain action creates an ActionRequest, and is it a durable aggregate or a decision input?
+2. Is an Approval single-use, bounded-use or reusable, and what exact event consumes it?
+3. How are policy-decision freshness and policy-version changes represented and invalidated?
+4. What canonical JSON/action digest algorithm and version are authoritative, including resource identity and tool version?
+5. What is the atomic/linearizable rule for approval revocation or expiry racing with side-effect start?
+6. Which actor identity and authentication assurance are required for approval, and how are delegated/operator actions represented?
+7. Which audit owner emits the authoritative approval and policy facts, and how are TaskEvent references correlated without dual-writing competing facts?
+8. How are unknown external side-effect outcomes reconciled before retry or cancellation is finalized?
+
+### 11.6 Gate and non-authorization
+
+This proposal is ready for architecture review only. It does not approve implementation, create a new package, introduce a second identity/policy/approval model, or authorize SQL/DDL, migrations, persistence, APIs, workers, queues, external providers, live database access, Yandex resources or production activation. The next implementation package requires separate explicit scope approval and must preserve WP-17.2A.7 and the WP-17.2A.8 deployed-catalog gate.
