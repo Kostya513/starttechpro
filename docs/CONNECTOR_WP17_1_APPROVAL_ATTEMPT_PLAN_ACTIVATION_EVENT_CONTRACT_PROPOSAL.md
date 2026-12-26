@@ -250,3 +250,59 @@ Therefore:
 5. This finding does not authorize a new parallel Approval model inside Task Runtime, nor any schema, migration, API, persistence, provider or live-database work.
 
 Audit limitation: this pass did not inspect a deployed catalog, query a database, or claim exhaustive review of every legacy application route. WP-17.2A.8 remains independently blocked by its operator-export gate.
+
+## 10. Application Policy & Security boundary audit — outcome
+
+Audit baseline: `connector/architecture-foundation` HEAD `bc3cac54652912dd5cefde6ae0614205901977d0`. This pass reviewed the accepted WP-17.2A.7 authorization baseline, the existing API/security inventory, the legacy orchestrator's human-review path, selected API handlers and the existing financial policy modules. It did not query a database or inspect deployed state.
+
+### 10.1 Normative authorization model is accepted, but not implemented
+
+The accepted WP-17.2A.7 document is explicit that it is an architecture specification, not an authorization implementation or grant of production permissions. It defines the decision order: trusted Principal and lifecycle; authoritative resource/domain; Account/Workspace lifecycle and explicit membership; centrally resolved capability; resource-specific grants; policy and required approval; execution-time revalidation and audit.
+
+It also defines distinct capability identifiers:
+- `connector.action.approve`;
+- `connector.action.execute`;
+- separate task create/read/cancel/reconcile capabilities;
+- separate device, integration and secret capabilities.
+
+The specification requires approval authority and execution authority to remain separate. A positive capability alone is insufficient; current policy, required approvals, scope and runtime safety checks must all pass. This accepted baseline governs future design, but its own exclusions prohibit treating it as application enforcement.
+
+### 10.2 Legacy human review is not an Action Approval
+
+The inspected `packages/orchestrator/src/orchestrator.ts` implements a legacy in-memory production chain. Its `needsHumanReview` method pauses after the Architect and Designer roles. Its `resumeAfterReview` method merely changes the in-memory orchestrator status from `paused` to `running`.
+
+That path does not record or validate:
+- an authenticated reviewing Principal;
+- a distinct approval grant or Policy Decision;
+- an Approval identity or lifecycle;
+- the exact Task/Step/action/resource binding;
+- canonical action-parameter digest;
+- expiry, revocation or policy version;
+- separation-of-duties constraints;
+- an immutable audit/event record.
+
+It is therefore a user-interface/workflow pause, **not evidence of an authorization decision** and must not be adapted into `task.approval.decided`. The same legacy orchestrator currently uses simulated agent output in non-production and throws in production when a provider is not configured; it is not the canonical CONNECTOR Task Runtime.
+
+### 10.3 Existing application authorization is legacy and domain-specific
+
+- `apps/internal/src/lib/admin-auth.ts` authenticates the user and checks an `ADMIN_EMAILS` allowlist. This is a legacy administrative gate, not the accepted Account/Workspace capability and Policy Decision service.
+- `apps/internal/src/app/api/admin/tasks/route.ts` operates the legacy `tasks` table through a service client after that admin check. These are AdminTask records, not CONNECTOR ExecutionTasks or Action Approvals.
+- `apps/portal/src/app/api/orchestrator/provision/route.ts` authenticates the user but deliberately returns `503 PROVISIONING_UNAVAILABLE`; it does not create a policy decision or execute provisioning.
+- The existing API inventory classifies 24 route handlers and explicitly records that there is no unified lifecycle for Task/Plan/Step/Attempt/Approval/Artifact. Its Policy & Approvals bounded context is a proposed canonical boundary, not an existing route or implementation.
+
+### 10.4 Do not reuse Financial Policy as CONNECTOR Policy
+
+`packages/financial-engine/src/policy.ts` resolves immutable, versioned pricing policies for financial calculations. `packages/financial-ledger/src/policy-row.ts` maps and validates persisted financial pricing-policy rows and source-event evidence. These are part of the existing Financial Core and must remain authoritative for their financial purpose. They are not a general authorization engine, Action Approval aggregate or CONNECTOR Policy Decision service and must not be repurposed.
+
+### 10.5 Updated ownership conclusion and next design gate
+
+**Conclusion:** the repository contains an accepted normative Policy & Security authorization model and several separate legacy/domain-specific controls, but no authoritative executable CONNECTOR Policy Decision / Action Approval implementation was identified in the reviewed application and package surfaces.
+
+The owning boundary is already defined at the architecture level as **Policy & Approvals / Policy & Security**, separate from Task Runtime. Therefore the next work is not to create Approval inside `ecosystem-runtime`; it is to produce a focused owner-boundary contract that specifies the interface between:
+1. the Policy & Security owner (identity, capabilities, grants, policy decision and Action Approval evidence);
+2. Task Runtime (immutable action intent/scope and event recording);
+3. trusted execution adapters (revalidation immediately before side effects, with no self-granted authority).
+
+That contract must resolve policy-decision freshness, approval consumption/reuse, parameter digest canonicalization, expiry/revocation races, separation of duties, actor identity provenance, audit correlation and failure-closed behavior before any event payload or builder is implemented.
+
+This is a documentation/design next step only. It does not authorize a new runtime package, application enforcement, API, schema, migration, persistence, provider connection, live database access or production activation. WP-17.2A.8 remains independently blocked by its authorized operator-export gate.
