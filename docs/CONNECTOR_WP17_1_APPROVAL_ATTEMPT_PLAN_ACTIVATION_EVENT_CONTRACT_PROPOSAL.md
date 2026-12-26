@@ -1120,3 +1120,103 @@ The adapter may pass a positive precondition to a pure-domain function only afte
 ### 19.5 Acceptance boundary
 
 This section records verified source gaps and review recommendations only. It does not approve a new event name or payload, change the Task/Step state machines, change builder guards, create Approval types/builders, introduce persistence or authorization adapters, or authorize SQL/DDL, migrations, RLS, outbox, workers, queues, API routes, integrations, live database access, Yandex resources, deployment or production activation. Sections 12–19 remain subject to their stated acceptance boundaries; the WP-17.2A.8 and WP-17.2B gates remain unchanged.
+
+ 
+## 20. Consolidated owner decision register — cross-section closure plan
+
+**Status:** consolidated review register; no owner decision is presumed accepted.  
+**Baseline:** §§12–19 of this document, the accepted WP-17.2 design and the current pure-domain source observations.  
+**Purpose:** turn the distributed open questions into a traceable sequence of decisions, prerequisites and acceptance evidence. This register is a coordination aid; it does not change any canonical contract or implementation gate.
+
+### 20.1 Decision package A — authoritative Approval and execution authorization
+
+**Owning boundary:** Policy & Security, with Task Runtime and Orchestrator integration owners.
+
+Decisions required:
+
+1. Identify the authoritative Approval aggregate and its stable identity, lifecycle, revision and ownership boundary. Confirm whether an implementation already exists outside the inspected package surface before proposing a new implementation.
+2. Define the canonical Action Intent representation and deterministic serialization rules, including normalization, versioning, domain separation and test vectors for its digest.
+3. Define exact Approval binding to Task, Step, resource, action, tool and version, parameters, execution scope and policy version. Specify which fields are immutable and which changes invalidate the decision.
+4. Define decision lifecycle and terminality, including approved, denied, expired, revoked and superseded outcomes; specify whether revocation is a new record, a state transition or a separate authoritative fact.
+5. Define approver authentication, authority, separation of duties, actor assurance and any prohibition on self-approval.
+6. Define one-time consumption and its linearization point, including concurrent claims and expiry/revocation races.
+7. Define the trusted adapter evidence contract and the exact pre-dispatch revalidation obligations. The pure-domain approvalVerified boolean must remain a narrow precondition, never the evidence or authorization record.
+8. Define the boundary between approval, policy permission, execution capability and the actual execution claim. A positive Approval must not override a denied/currently stale Policy Decision.
+
+**Closure evidence:** an owner-approved, versioned Approval/Action Intent/Policy integration contract; deterministic digest test vectors; lifecycle and race-condition test matrix; explicit adapter trust boundary. Until then, Approval payloads/builders and executable authorization remain blocked.
+
+### 20.2 Decision package B — canonical event vocabulary and fact semantics
+
+**Owning boundary:** canonical domain/event contract owner, with Task Runtime and Policy & Security owners.
+
+Decisions required:
+
+1. Specify typed payloads and trusted evidence for the already-approved task.approval.required and task.approval.decided names, without inventing an Approval model in Task Runtime.
+2. Accept, revise or reject each candidate Attempt event name in §14, including the single lease spelling, and define which facts are observable and authoritative.
+3. Decide whether Plan activation is a canonical TaskEvent. If yes, approve its exact name, schema version, minimal payload and distinction between initial activation and replan. Do not overload task.plan.created.
+4. Define Step waiting and re-queued facts required by §18, including exact event names or an explicitly approved alternative representation.
+5. Define the Task/Step approval-release event path identified in §19. State-machine transitions and canonical event builders must agree; do not widen a builder guard without a corresponding approved fact contract.
+6. Define the relationship between Task-level approval and Step-level approval, including whether they are separate decisions or one decision with explicitly scoped bindings.
+7. Preserve one TaskEvent envelope, one contiguous per-Task sequence, scope derived from validated aggregates and strict bounded immutable payloads.
+
+**Closure evidence:** an accepted vocabulary table with schema versions, actor/fact semantics, payload schemas, trusted evidence requirements and positive/negative test vectors. Candidate names in §§14–15 remain proposals until this evidence is approved.
+
+### 20.3 Decision package C — Attempt, lease, fencing and external-effect identity
+
+**Owning boundary:** Task Runtime / execution-coordination owner, with Local Agent, Computer Use and service-adapter owners.
+
+Decisions required:
+
+1. Confirm the ownership boundary of the authoritative lease service and whether it is part of Task Runtime or a separately governed adapter.
+2. Approve the lease identity, fencing-generation scope and monotonicity rules proposed in §17, including replan behavior and stale-owner rejection.
+3. Define maximum lease duration, renewal cadence, clock-skew tolerance, expiry semantics and recovery grace period.
+4. Define how an expired or lost Attempt is classified (abandoned, timed_out or another already-approved outcome) based on observed evidence, not assumption.
+5. Define the stable external command/effect idempotency identity, retention window and relationship to Task/Plan/Step/Attempt identities.
+6. For each external adapter class, specify downstream fencing, durable idempotency, authoritative receipt lookup or mandatory reconciliation/manual-intervention behavior.
+7. Define how policy/approval freshness, device revocation and cancellation are serialized against claim and dispatch.
+
+**Closure evidence:** owner-approved lease/fencing/command identity contract; adapter capability matrix; concurrency, stale-owner, crash-recovery and unknown-outcome test plan. A lease generation must never be described as proof that an external system enforced fencing.
+
+### 20.4 Decision package D — deterministic Task/Step/Attempt event and transaction ordering
+
+**Owning boundary:** Task Runtime and Orchestrator, with persistence/transaction owner when that scope is separately authorized.
+
+Decisions required:
+
+1. Define retryable Attempt failure separately from terminal Step failure and specify the approved Step waiting/requeue path.
+2. Define whether Task start, Attempt claim/start and Step start are distinct facts or one atomic operation; bind every fact to the exact Task, active Plan, Step and Attempt.
+3. Specify deterministic event ordering and cursor progression for operations that append multiple TaskEvents in one transaction.
+4. Define which facts commit together across retry decision, Step re-eligibility, Task queueing, next Attempt creation, lease claim, Attempt outcome and Step outcome.
+5. Define idempotency keys and crash recovery at every boundary so concurrent retry/recovery cannot duplicate Attempt ordinals or leave inconsistent lifecycle state.
+6. Require independent verification before Task success; Attempt success and Step completion alone are not proof that Task postconditions hold.
+
+**Closure evidence:** accepted operation/transaction matrix, event ordering examples, idempotency and recovery contract, plus tests for concurrency, rollback, duplicate delivery, crash points and sequence continuity.
+
+### 20.5 Decision package E — prerequisite and authorization gates
+
+The following gates are independent and must not be conflated:
+
+| Gate | Required evidence | Current disposition |
+|---|---|---|
+| WP-17.2A.8 deployed-catalog reconciliation | Sanitized read-only catalog export supplied by an authorized operator using the approved procedure | **Blocked** |
+| Approval/event contract acceptance | Explicit owner decisions closing packages A and B | **Open** |
+| Attempt/lease/retry contract acceptance | Explicit owner decisions closing packages C and D | **Open** |
+| WP-17.2B physical persistence | WP-17.2A.8 and all required design prerequisites closed, followed by separate implementation authorization | **Not authorized** |
+| WP-17.2C/D runtime and adapters | Accepted persistence/runtime contracts and separate scope authorization | **Not authorized** |
+
+CI success verifies the checked-in code and configured checks for the tested commit. It does not close any owner decision, prove deployed-catalog parity, establish live authorization behavior or waive a prerequisite gate.
+
+### 20.6 Recommended decision sequence
+
+1. Close package A first, because event payloads and trusted Approval evidence cannot be safely designed without the authoritative Approval and Policy boundary.
+2. Close package B using the now-defined domain identities and evidence references.
+3. Close package C, including the execution adapter capability matrix and external-effect identity.
+4. Close package D using the accepted event facts and lease semantics.
+5. Independently obtain and reconcile the WP-17.2A.8 operator-supplied deployed-catalog export.
+6. Reassess WP-17.2B readiness only after all applicable prerequisites are satisfied and a separate implementation authorization is granted.
+
+This sequence is a dependency recommendation, not an approval to implement any package.
+
+### 20.7 Non-negotiable boundaries
+
+Until the relevant owner decisions and gates are closed, do not add Approval or Attempt aggregates to Task Runtime, invent canonical event names, change state machines or event builders, add persistence fields, or introduce a parallel Policy & Security domain. This register does not authorize SQL/DDL, migrations, RLS, outbox, repositories, workers, queues, APIs, live database access, provider connections, Yandex resources, deployment or production activation. ecosystem-v1 remains untouched; Financial Core remains the sole source of truth for money movement.
