@@ -1063,3 +1063,60 @@ Required tests include: retryable Attempt failure without terminal Step failure;
 ### 18.6 Acceptance boundary
 
 This section is a review proposal only. It does not approve new canonical event names, payload schemas, Attempt or Step fields, batch builders, repositories, SQL/DDL, migrations, RLS, outbox, workers, queues, API routes, integrations, live database access, Yandex resources, deployment or production activation. It does not alter the approved WP-17.2 design baseline, WP-17.2A.8 catalog gate or separate WP-17.2B authorization requirement.
+
+
+## 19. Approval gate booleans and awaiting-approval event-path cross-audit — review proposal
+
+**Status:** verified pure-domain source audit; findings require owner disposition before any contract or code change.  
+**Baseline checked:** `task-state-machine.ts`, `step-state-machine.ts`, `canonical-task-event.ts`, WP-17.2 design and §§12–18 of this document.  
+**Purpose:** verify that approval-gated state transitions cannot be mistaken for proof of authorization and that every permitted Task/Step transition has a coherent canonical event path.
+
+### 19.1 Verified source facts
+
+1. `TaskTransition` accepts an optional `approvalVerified: boolean`. `transitionTask` permits `awaiting_approval → queued` only when this value is exactly `true`.
+2. `transitionStep` likewise accepts an optional `approvalVerified: boolean` and permits `awaiting_approval → queued` only when it is exactly `true`.
+3. Neither pure-domain function receives an Approval record, approval ID, canonical Action Intent digest, approver identity, current Policy Decision, expiry/revocation state, or trusted verification receipt. The boolean is therefore a caller-supplied gate assertion; it is not cryptographic or authoritative evidence that approval exists, is current, or is bound to the exact action.
+4. `transitionTask` allows `awaiting_approval → queued`, but `createTaskQueuedEvent` currently accepts only source Task states `planning`, `waiting` and `retrying`. Its guard excludes `awaiting_approval`. Thus the direct state transition allowed by the Task state machine has no matching `task.queued` builder path in the current canonical event implementation.
+5. The Step state machine allows `awaiting_approval → queued`, but the current canonical event vocabulary/builders have no dedicated Step queued/approval-resolved event path. This overlaps the missing Step waiting/requeue facts identified in §18.
+6. The event builder for `task.queued` independently reconstructs the expected Task transition without passing `approvalVerified`; this is consistent for its currently allowed source states, but it does not resolve the missing direct approval-release path.
+7. The approved Policy & Security boundary in §12 and the proposed protocol in §13 require exact-action approval, current policy, authenticated actor/executor, and revalidation at the execution boundary. A bare boolean cannot satisfy those requirements.
+
+### 19.2 Security interpretation
+
+The booleans are acceptable only as narrow pure-domain preconditions when a trusted adapter has already verified authoritative evidence. They must never be treated as the evidence itself.
+
+Before any transition is admitted to a durable execution path, the trusted boundary must independently establish, at minimum:
+
+- the authoritative Approval identity and lifecycle state;
+- authenticated approver and separation-of-duties requirements;
+- exact binding to the current Task, Step, resource, action, tool/version, parameters and execution scope;
+- a current positive Policy Decision and active capability/resource authorization;
+- expiry, revocation and one-time-consumption/race semantics;
+- revalidation immediately before dispatch, with denial on missing, stale, ambiguous or unavailable evidence.
+
+The adapter may pass a positive precondition to a pure-domain function only after these checks. Persisted Task/Step status, event payloads, model output, worker claims or a client-supplied boolean must not be accepted as a substitute.
+
+### 19.3 Contract gaps and owner decisions
+
+| Gap | Required disposition |
+|---|---|
+| Boolean precondition vs authoritative approval | Confirm the trusted adapter contract and evidence reference; document that the boolean itself is not auditable proof. |
+| Task `awaiting_approval → queued` event mismatch | Decide whether this transition is intentionally disallowed, must be represented by an explicit approval-resolution event followed by another state transition, or requires an approved `task.queued` builder path. Do not silently widen the builder guard. |
+| Step `awaiting_approval → queued` event gap | Define the canonical Step approval-resolution/queue event fact and payload, or explicitly define an alternative canonical representation. |
+| Approval consumption and race handling | Resolve the one-time claim, revocation/expiry race and exact-action binding decisions in §13 before executable approval events or dispatch authorization. |
+| Step and Task approval relationship | Specify whether Task approval and Step approval are separate approvals, one aggregate decision with scoped bindings, or an explicit dependency; never infer one from the other. |
+
+### 19.4 Required verification cases
+
+- `approvalVerified: true` without a trusted adapter verification is rejected at the execution boundary.
+- Missing, stale, expired, revoked, mismatched or already-consumed Approval fails closed.
+- A valid Approval for another Task, Step, resource, tool/version or parameter digest cannot release this gate.
+- Concurrent approval consumption permits at most one authorized execution claim.
+- Revocation/expiry racing with dispatch has a deterministic linearization point.
+- The Task state machine and canonical TaskEvent builder agree on every permitted approval-release transition.
+- Every persisted Step approval/queue transition has exactly one accepted canonical event representation and participates in the Task sequence atomically.
+- No model, worker, Local Agent or caller can self-assert approval authority.
+
+### 19.5 Acceptance boundary
+
+This section records verified source gaps and review recommendations only. It does not approve a new event name or payload, change the Task/Step state machines, change builder guards, create Approval types/builders, introduce persistence or authorization adapters, or authorize SQL/DDL, migrations, RLS, outbox, workers, queues, API routes, integrations, live database access, Yandex resources, deployment or production activation. Sections 12–19 remain subject to their stated acceptance boundaries; the WP-17.2A.8 and WP-17.2B gates remain unchanged.
