@@ -4060,15 +4060,13 @@ describe("createTaskReplannedEvent", () => {
     task: Task,
     version: number,
     planId: string,
-    createdAt: ReturnType<typeof timestamp>,
-    activatedAt: ReturnType<typeof timestamp>
+    createdAt: ReturnType<typeof timestamp>
   ) => createExecutionPlan({
     id: id(planId, "PlanId"),
     taskId: task.id,
     version: positiveInteger(version, "PlanVersion") as PlanVersion,
     schemaVersion: 1,
     createdAt,
-    activatedAt,
     steps: [{
       id: id(`step-${planId}`, "StepId"),
       key: "build.website",
@@ -4082,9 +4080,9 @@ describe("createTaskReplannedEvent", () => {
 
   const makeFixture = (sequence = 0) => {
     const planning = { ...makePlanningTask(), lastEventSequence: sequence } as Task;
-    const previousPlan = makePlan(planning, 1, "plan-replanned-old", firstPlanAt, firstPlanAt);
+    const previousPlan = makePlan(planning, 1, "plan-replanned-old", firstPlanAt);
     const before = activateTaskPlan(planning, previousPlan, planning.revision, firstPlanAt);
-    const nextPlan = makePlan(before, 2, "plan-replanned-new", replannedAt, replannedAt);
+    const nextPlan = makePlan(before, 2, "plan-replanned-new", replannedAt);
     const after = activateTaskPlan(before, nextPlan, before.revision, replannedAt);
     return { before, after, previousPlan, nextPlan };
   };
