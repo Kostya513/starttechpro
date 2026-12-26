@@ -208,3 +208,45 @@ WP-17.2A.8 remains blocked until an authorized operator supplies the sanitized r
 No SQL/DDL, migrations, persistence, workers, queues, API routes, provider connections, Yandex resources, production activation or changes to `ecosystem-v1` are authorized here.
 
 All implementation remains one file per commit, after checking branch HEAD and target blob SHA, with complete CI required before the next change.
+
+## 9. Action Approval model audit — outcome
+
+Audit baseline: branch HEAD `7a9fcd83f4cb8615a70ac2822a89529cc63e775c`. Reviewed the pure-domain runtime source, the existing orchestrator package surface and the canonical domain/security design documents. This is a checked-in source/design audit only; it is not a deployed-catalog or live-database inspection.
+
+### 9.1 What exists as normative design
+
+`docs/CONNECTOR_CANONICAL_DOMAIN_MODEL.md` places Approval in the **Policy & Security** bounded context and lists the following target entities: `ActionRequest`, `PermissionGrant`, `Approval`, `PolicyDecision` and `Revocation`.
+
+Its approval-binding section specifies that an approval is tied to:
+- the exact Task and Step;
+- the concrete action/tool;
+- the target resource;
+- a digest of canonicalized action parameters;
+- the approving actor;
+- expiry;
+- decision (`approved`, `denied`, `revoked`, `expired`);
+- policy version.
+
+The same design states that a change to approved parameters invalidates the approval. It also says that client-supplied approval state or tool permission must never be trusted without server-side membership and policy resolution.
+
+These are valuable domain constraints, but the document describes a target canonical model and proposed logical tables; it does not establish an implemented Approval aggregate or an executable contract.
+
+### 9.2 What exists in inspected code
+
+- `packages/ecosystem-runtime/src/attempt.ts` implements Attempt identity, Plan/Step binding, lifecycle states, transition validation and per-Step ordinal rules.
+- `packages/ecosystem-runtime/src/canonical-task-event.ts` contains the shared TaskEvent envelope and the already-approved approval event names, but no typed Approval payload contract or Approval builders.
+- The inspected `packages/orchestrator/src` package exposes existing orchestration/billing/agent/provisioning modules; no authoritative Action Approval aggregate, repository, policy decision contract or approval lifecycle module was identified in that package.
+- The inspected pure-domain runtime has no separate Approval aggregate/module. Its existing Task state `awaiting_approval` is not itself proof of an Approval record or authorization decision.
+
+### 9.3 Consequence for the event proposal
+
+**Audit conclusion: the authoritative Action Approval implementation model is not present in the inspected code surface.** The canonical domain document supplies normative design constraints, not a concrete implementation whose IDs, lifecycle transitions, revision semantics and trusted evidence can safely be consumed by event builders.
+
+Therefore:
+1. Do not invent an Approval ID type, status transition graph, policy-decision reference shape, expiry/revocation revision rules or builder evidence object.
+2. Do not treat the design's decision labels as a fully specified lifecycle; in particular, the relationship between a decision record and later revocation/expiry must be defined by the owning aggregate.
+3. Keep `task.approval.required` and `task.approval.decided` names reserved as already-approved vocabulary, while their payloads/builders remain blocked.
+4. The next prerequisite is a focused design/implementation audit of the owning Policy & Security boundary and its intended integration point with Task Runtime. That work must first establish whether the owner is already represented elsewhere in the application or must be introduced as a new bounded-context implementation under separate scope approval.
+5. This finding does not authorize a new parallel Approval model inside Task Runtime, nor any schema, migration, API, persistence, provider or live-database work.
+
+Audit limitation: this pass did not inspect a deployed catalog, query a database, or claim exhaustive review of every legacy application route. WP-17.2A.8 remains independently blocked by its operator-export gate.
