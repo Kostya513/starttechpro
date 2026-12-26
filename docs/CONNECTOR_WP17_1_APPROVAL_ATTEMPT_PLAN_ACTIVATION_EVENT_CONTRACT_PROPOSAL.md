@@ -1398,3 +1398,64 @@ The architecture owner must explicitly record:
 This section records a static read-only source audit and a proposed owner-decision boundary. No source runtime code, schema, migration, RLS policy, API behavior, worker, queue or provider adapter was changed. No database was queried, no Supabase client was invoked, no credentials were requested and no external provider was connected.
 
 This section does not authorize SQL/DDL, migrations, RLS, persistence, a new package, API routes, repositories, workers, queues, service connections, Yandex resources, deployment or production activation. WP-17.2A.8 remains blocked pending the authorized sanitized deployed-catalog export. WP-17.2B remains gated and separately unauthorized. `ecosystem-v1` remains untouched; Financial Core remains unchanged.
+
+
+## 23. Privileged API and Financial boundary — focused cross-domain authorization audit
+
+**Status:** static read-only source cross-audit; architecture constraints only.  
+**Baseline:** branch HEAD `5b25089d8d18f3cdbad35f4995ee4d88db3ce603`; proposal document blob SHA `39489db89843fdd5f5e8a523a46cc2b54d05c759`; current route source SHAs are recorded below.  
+**Purpose:** verify that the Policy & Security integration proposal preserves existing privileged application boundaries, especially service-role access and Financial Core ownership.
+
+### 23.1 Exact routes inspected
+
+| Route | Source blob SHA | Verified behavior |
+|---|---|---|
+| `apps/portal/src/app/api/wallet/balance/route.ts` | `5e8b749092fae1b7e72a9f79197dea1c46b79f1f` | Authenticates Principal, then reads the wallet through service-role client filtered by `user_id = user.id`; read failure returns 503 and does not create financial state |
+| `apps/portal/src/app/api/wallet/transactions/route.ts` | `911660cc51766022da21aeef51dc7d471cb1ec97` | Authenticates Principal, validates pagination and transaction type, then reads only rows filtered by the authenticated `user.id` |
+| `apps/portal/src/app/api/wallet/topup/route.ts` | `aa5fdf090ede19b87443ca2dcc14d8517abb4e3d` | Feature-gated; authenticates Principal, checks lifecycle, bounds amount, requires idempotency key, persists payment intent and verifies/reconciles canonical provider payment |
+| `apps/portal/src/app/api/yookassa/refund/route.ts` | `5c0e3ec2513e31c18d5706c20f46241f58e1c5a5` | Authenticates Principal, requires confirmed email and legacy `ADMIN_EMAILS` allowlist, validates Origin/idempotency, checks stored payment and canonical provider state before refund processing |
+| `apps/portal/src/app/api/yookassa/webhook/route.ts` | `21e56fbf60af67d6a31fb9506ecd147d18dcb5ba` | Public provider ingress; retrieves canonical payment/refund objects from YooKassa over authenticated HTTPS, reconciles intents and delegates financial state changes to dedicated RPC paths |
+| `apps/portal/src/app/api/notifications/welcome/route.ts` | `5b051e07651fa1a12b6e2d33a04e8794f1e77470` | Authenticates Principal, checks lifecycle, claims a unique delivery record before sending email/admin notification; not a general automation permission model |
+
+### 23.2 Security interpretation
+
+1. A service-role client is a privileged server credential boundary, not a user or agent capability. Every use must remain behind authenticated, narrowly scoped server operations and explicit resource predicates or domain-owned RPCs.
+2. The wallet read routes demonstrate why "uses service role" alone is not enough to classify a route as unsafe: the inspected handlers authenticate first and constrain the requested wallet/transactions to the authenticated Principal. The service-role bypass still makes the handler itself a critical authorization boundary requiring tests.
+3. Top-up is not a generic wallet mutation API. It is feature-gated and uses a payment-intent/idempotency/provider-reconciliation path. CONNECTOR must never be given direct wallet/payment table access or the provider secret.
+4. Refund is a high-impact financial operation. Its current email allowlist is a legacy administrative guard, not a canonical CONNECTOR Approval or general Policy Decision. Any future refund workflow must call the Finance-owned application boundary and satisfy Finance's own authorization/approval policy; generic CONNECTOR approval cannot directly mutate ledger state.
+5. The webhook is an external event ingress, not proof supplied by the caller. The handler retrieves canonical provider objects and reconciles them with local intent before financial settlement. This pattern and the existing atomic Finance RPC boundary must remain Finance-owned.
+6. Notification delivery has its own uniqueness claim and partial-delivery status. It is an application operation with a bounded idempotency pattern, not evidence that a general Automation/Task Runtime already exists.
+7. Principal lifecycle checks, Project ownership predicates, admin allowlists, provider verification and Finance RPCs solve different problems. A shared Policy & Security context may provide common decisions, but must not collapse these domain-owned checks into a generic boolean or permit policy code to bypass the domain service.
+
+### 23.3 Required cross-domain contract
+
+The future Policy & Security authority may answer whether an actor is permitted to request an operation and whether a CONNECTOR action is approved for execution. It must not itself become the owner of the underlying business mutation.
+
+- Finance owns payment intent, wallet/ledger mutations, refund eligibility, settlement and financial reconciliation.
+- Project domain owns Project lifecycle and resource ownership until an explicitly approved migration changes that boundary.
+- Identity owns Principal identity/lifecycle; Account and Workspace membership remain governed by the accepted shared foundation.
+- Policy & Security owns common grants, policy decisions, action approvals and execution authorization evidence.
+- Task Runtime owns Task/Plan/Step/Attempt lifecycle and consumes trusted authorization evidence; it does not settle money or own approval records.
+- Orchestrator coordinates work and invokes narrow domain-owned ports; it cannot use service-role credentials as an execution privilege.
+- External provider adapters own provider protocol, canonical fetch/verification and provider-specific idempotency; they do not become a second Finance ledger.
+
+For any consequential Finance action initiated through CONNECTOR, the required flow is therefore: authenticated actor and scoped Task → Policy & Security decision/required Approval → Finance-owned application command with its own authorization and idempotency checks → canonical provider verification/reconciliation where applicable → Finance-owned result/evidence returned to Task Runtime. The exact API and event contract remains subject to owner acceptance.
+
+### 23.4 Decisions and tests still required
+
+Before implementation, owners must specify:
+
+- whether Finance exposes a narrow command port for approved CONNECTOR-initiated operations, and which operations are explicitly excluded;
+- how Finance independently authenticates the calling service and verifies its scoped authority without trusting a caller-supplied approval boolean;
+- how the Finance domain records Policy/Approval evidence references without transferring ledger ownership;
+- how the system handles policy revocation or Task cancellation after a Finance command has been accepted;
+- how unknown provider outcomes are reconciled without blind retry or duplicate financial effect;
+- how cross-domain tests prove that generic Account/Workspace roles, Task ownership, Agent identity or Local Agent device grants cannot authorize wallet, refund, payout, transfer or investment mutations.
+
+Required negative tests include direct service-role exposure to agents/tools, cross-Principal wallet reads, refund with missing/stale/mismatched approval, Finance mutation without Finance authorization, replayed provider notifications, duplicate idempotency keys with different payloads and unknown provider outcomes.
+
+### 23.5 Scope and safety boundary
+
+This section is a source-level audit only. No database was queried, no Supabase client was invoked, no credentials were requested, and no provider was contacted. No runtime code, SQL, schema, migration, RLS, API behavior or Financial Core implementation was changed.
+
+This section does not authorize new Finance endpoints, a Policy & Security package, approval records, persistence, SQL/DDL, migrations, RLS, workers, queues, integrations, provider connections, Yandex resources, deployment or production activation. The deployed-catalog gate WP-17.2A.8 remains blocked; WP-17.2B remains separately gated and unauthorized. `ecosystem-v1` remains untouched.
