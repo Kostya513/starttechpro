@@ -47,6 +47,17 @@ export interface CanonicalTaskEvent {
   readonly payload: JsonValue;
 }
 
+function isDeepFrozenExecutionPlanSnapshot(plan: ExecutionPlan): boolean {
+  return Object.isFrozen(plan) &&
+    Object.isFrozen(plan.steps) &&
+    Object.isFrozen(plan.topologicalOrder) &&
+    plan.steps.every(step =>
+      Object.isFrozen(step) &&
+      Object.isFrozen(step.dependsOn) &&
+      Object.isFrozen(step.postconditions)
+    );
+}
+
 const EVENT_TYPES = new Set<string>(CANONICAL_TASK_EVENT_TYPES);
 const EVENT_FIELDS = new Set([
   "eventId", "eventType", "schemaVersion", "taskId", "accountId", "workspaceId",
@@ -397,8 +408,11 @@ export function createTaskPlanCreatedEvent(
 
   if (
     task.status !== "planning" ||
+    task.activePlanId !== undefined ||
     plan.taskId !== task.id ||
+    plan.version !== 1 ||
     plan.activatedAt !== undefined ||
+    !isDeepFrozenExecutionPlanSnapshot(plan) ||
     plan.createdAt !== context.occurredAt ||
     plan.steps.some(step => step.status !== "pending") ||
     !Number.isSafeInteger(context.previousSequence) ||
@@ -529,7 +543,9 @@ export function createTaskReplannedEvent(
     before.activePlanVersion !== previousPlan.version ||
     previousPlan.taskId !== before.id ||
     previousPlan.activatedAt === undefined ||
+    !isDeepFrozenExecutionPlanSnapshot(previousPlan) ||
     nextPlan.taskId !== before.id ||
+    !isDeepFrozenExecutionPlanSnapshot(nextPlan) ||
     nextPlan.id === previousPlan.id ||
     nextPlan.version !== previousPlan.version + 1 ||
     nextPlan.activatedAt !== context.occurredAt ||
