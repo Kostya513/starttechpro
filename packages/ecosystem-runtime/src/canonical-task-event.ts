@@ -1156,6 +1156,165 @@ export function createTaskPartiallySucceededEvent(
 }
 
 
+/** Version 1 summary payload for an independently failed verification. */
+export interface TaskVerificationFailedEventPayload {
+  readonly planId: PlanId;
+  readonly planVersion: PlanVersion;
+  readonly totalPostconditionCount: number;
+  readonly checkedPostconditionCount: number;
+  readonly failedPostconditionCount: number;
+}
+
+const TASK_VERIFICATION_FAILED_PAYLOAD_FIELDS = new Set([
+  "planId", "planVersion", "totalPostconditionCount",
+  "checkedPostconditionCount", "failedPostconditionCount"
+]);
+
+/** Validates a bounded summary that includes at least one explicitly failed postcondition. */
+export function validateTaskVerificationFailedEventPayload(
+  payload: TaskVerificationFailedEventPayload
+): TaskVerificationFailedEventPayload {
+  assertPlainRecord(
+    payload,
+    TASK_VERIFICATION_FAILED_PAYLOAD_FIELDS,
+    ["planId", "planVersion", "totalPostconditionCount", "checkedPostconditionCount", "failedPostconditionCount"],
+    "Invalid task.verification.failed payload"
+  );
+  identifier(payload.planId, "PlanId");
+  if (
+    !Number.isSafeInteger(payload.planVersion) || payload.planVersion < 1 ||
+    !Number.isSafeInteger(payload.totalPostconditionCount) || payload.totalPostconditionCount < 1 ||
+    !Number.isSafeInteger(payload.checkedPostconditionCount) || payload.checkedPostconditionCount < 1 ||
+    payload.checkedPostconditionCount > payload.totalPostconditionCount ||
+    !Number.isSafeInteger(payload.failedPostconditionCount) || payload.failedPostconditionCount < 1 ||
+    payload.failedPostconditionCount > payload.checkedPostconditionCount
+  ) {
+    throw new DomainError("INVALID_VALUE", "Invalid task.verification.failed outcome summary");
+  }
+  return Object.freeze({ ...payload });
+}
+
+/** Trusted verifier facts plus the Task's previously persisted event cursor. */
+export interface TaskVerificationFailedEventContext {
+  readonly eventId: TaskEventId;
+  readonly occurredAt: Timestamp;
+  readonly actorType: CanonicalEventActorType;
+  readonly actorId: string;
+  readonly correlationId: CorrelationId;
+  readonly causationId?: CausationId;
+  readonly previousSequence: number;
+}
+
+const TASK_VERIFICATION_FAILED_CONTEXT_FIELDS = new Set([
+  "eventId", "occurredAt", "actorType", "actorId", "correlationId", "causationId", "previousSequence"
+]);
+
+/**
+ * Records an independently established verification failure without deciding
+ * whether the Orchestrator should retry, replan, cancel, or fail the Task.
+ * The Task remains in verifying; a trusted adapter must establish verifier identity
+ * and evidence before this pure-domain builder is called.
+ */
+export function createTaskVerificationFailedEvent(
+  task: Task,
+  plan: ExecutionPlan,
+  evidence: OutcomeEvidence,
+  context: TaskVerificationFailedEventContext
+): CanonicalTaskEvent {
+  validateTaskAggregate(task);
+  validateExecutionPlan(plan);
+  assertPlainRecord(
+    context,
+    TASK_VERIFICATION_FAILED_CONTEXT_FIELDS,
+    ["eventId", "occurredAt", "actorType", "actorId", "correlationId", "previousSequence"],
+    "Invalid task.verification.failed event context"
+  );
+
+  if (
+    task.status !== "verifying" ||
+    !task.activePlanId ||
+    !task.activePlanVersion ||
+    task.activePlanId !== plan.id ||
+    task.activePlanVersion !== plan.version ||
+    plan.taskId !== task.id ||
+    plan.activatedAt === undefined ||
+    !Object.isFrozen(plan) ||
+    !Object.isFrozen(plan.steps) ||
+    !Object.isFrozen(plan.topologicalOrder) ||
+    plan.steps.some(step =>
+      !Object.isFrozen(step) ||
+      !Object.isFrozen(step.dependsOn) ||
+      !Object.isFrozen(step.postconditions)
+    ) ||
+    !Number.isSafeInteger(context.previousSequence) ||
+    context.previousSequence < 0 ||
+    context.previousSequence !== task.lastEventSequence ||
+    context.previousSequence >= Number.MAX_SAFE_INTEGER ||
+    context.occurredAt < task.updatedAt ||
+    context.occurredAt < plan.activatedAt
+  ) {
+    throw new DomainError("INVALID_VALUE", "task.verification.failed requires the current verifying Task, immutable active Plan, and current event cursor");
+  }
+
+  assertPlainRecord(
+    evidence,
+    new Set(["postconditionsVerified", "reconciliationVerified"]),
+    ["postconditionsVerified"],
+    "Invalid task.verification.failed evidence envelope"
+  );
+  if (evidence.reconciliationVerified !== undefined && typeof evidence.reconciliationVerified !== "boolean") {
+    throw new DomainError("INVALID_VALUE", "Invalid task.verification.failed reconciliation evidence");
+  }
+  const expectedPostconditions = new Set(plan.steps.flatMap(step => step.postconditions));
+  const postconditionEvidence = evidence.postconditionsVerified;
+  assertPlainRecord(
+    postconditionEvidence,
+    expectedPostconditions,
+    [],
+    "Verification evidence contains an unknown postcondition"
+  );
+  let failedPostconditionCount = 0;
+  for (const key of Reflect.ownKeys(postconditionEvidence)) {
+    if (typeof key !== "string") {
+      throw new DomainError("INVALID_VALUE", "Invalid task.verification.failed postcondition evidence");
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(postconditionEvidence, key);
+    if (!descriptor || typeof descriptor.value !== "boolean") {
+      throw new DomainError("INVALID_VALUE", "Postcondition verification evidence must be boolean");
+    }
+    if (descriptor.value === false) failedPostconditionCount += 1;
+  }
+  const checkedPostconditionCount = Reflect.ownKeys(postconditionEvidence).length;
+  const payload = validateTaskVerificationFailedEventPayload({
+    planId: plan.id,
+    planVersion: plan.version,
+    totalPostconditionCount: expectedPostconditions.size,
+    checkedPostconditionCount,
+    failedPostconditionCount
+  });
+
+  if (context.actorType === "principal" && context.actorId !== task.principalId) {
+    throw new DomainError("INVALID_VALUE", "Principal actor must match the Task creator");
+  }
+
+  return validateCanonicalTaskEvent({
+    eventId: context.eventId,
+    eventType: "task.verification.failed",
+    schemaVersion: 1,
+    taskId: task.id,
+    accountId: task.accountId,
+    workspaceId: task.workspaceId ?? null,
+    sequence: positiveInteger(context.previousSequence + 1, "EventSequence") as Sequence,
+    occurredAt: context.occurredAt,
+    actorType: context.actorType,
+    actorId: context.actorId,
+    correlationId: context.correlationId,
+    ...(context.causationId !== undefined ? { causationId: context.causationId } : {}),
+    dataClassification: "internal",
+    payload: { ...payload }
+  }, context.previousSequence);
+}
+
 /** Version 1 summary payload for a successful whole-Task verification. */
 export interface TaskVerificationPassedEventPayload {
   readonly planId: PlanId;
