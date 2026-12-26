@@ -983,3 +983,83 @@ These are required owner decisions, not implementation details to guess during c
 ### 17.8 Acceptance boundary
 
 This section is a recommendation for review only. It does not approve the proposed scope, add fields to the pure-domain Attempt, add Attempt event names, or authorize lease repositories, SQL/DDL, migrations, RLS, outbox, workers, queues, APIs, provider/device integrations, live database access, Yandex resources, deployment or production activation. The WP-17.2A.8 deployed-catalog gate and separate WP-17.2B authorization remain unchanged.
+
+
+## 18. Retry, Step lifecycle and multi-event transaction ordering — review proposal
+
+**Status:** source/design cross-audit; recommendations require explicit owner acceptance.  
+**Baseline checked:** WP-17.2 §§3.4–3.5, 4.2–4.4, 5.1–5.4, 6, 7.1–7.3; current `task-state-machine.ts`, `step-state-machine.ts`, `attempt.ts` and `canonical-task-event.ts`.  
+**Purpose:** identify the missing event and transaction contracts between retry decisions, Step re-eligibility, Attempt creation/claim/start and TaskEvent sequencing. This section does not authorize implementation.
+
+### 18.1 Verified source facts
+
+1. `transitionTask` permits Task transitions `running | verifying → retrying → queued → running`. The current Task event builders separately represent `task.retrying`, `task.queued` and `task.started`; each builder validates one Task transition and one previous Task event cursor.
+2. `transitionStep` permits `running → waiting` and `waiting → queued`. A Step in `failed`, `succeeded`, `skipped` or `cancelled` is terminal and cannot be re-queued. Therefore a retryable Attempt failure must not be represented as a terminal Step failure if the same Step is to be retried.
+3. `recordAttempt` creates only a `created` Attempt, requires the exact current activated Plan and a Step already in `queued`, and enforces contiguous per-Step ordinals plus no overlapping active Attempt.
+4. `transitionAttempt` permits `created → leased → running`, with terminal outcomes from `running`; it does not itself persist a lease, owner, expiry, fencing generation, dispatch identity or receipt.
+5. The current canonical Task event vocabulary contains Task-level retry/queue/start events and Step-level `task.step.started`, `task.step.completed`, `task.step.failed`. It contains no Step waiting/re-queued event and no accepted Attempt lifecycle event.
+6. `createTaskStepStartedEvent` validates the exact queued-to-running Step transition and current Task/Plan/event cursor, but does not accept or validate an Attempt. By contrast, Step completion/failure builders receive a matching Attempt. Thus the current Step-start fact cannot, by itself, prove which Attempt started that Step.
+7. The existing `task.retrying` builder explicitly treats creation of the next Attempt as a separate lifecycle fact. The `task.queued` builder separately validates retrying-to-queued. Neither builder coordinates a multi-event batch or a Task/Step/Attempt transaction.
+8. WP-17.2 requires state changes, TaskEvents and required outbox intents to commit atomically; §5.1 requires lease claim to transition Attempt/Task as required and append event(s) in the same transaction. §7.2 requires each retry to create a new Attempt and event.
+
+These are checked-in source/design observations. They do not establish a durable repository, lease service or database implementation.
+
+### 18.2 Concrete contract gaps
+
+| Gap | Why it matters | Required closure |
+|---|---|---|
+| Retryable Attempt failure vs terminal Step failure | A failed Step cannot be re-queued by the current state machine. | Define a retryable path that preserves the Step as non-terminal (for example, through its approved waiting/requeue lifecycle) and reserves `task.step.failed` for terminal Step failure. |
+| Step waiting/re-queued facts | WP-17.2 says Step state changes are evented, but the current vocabulary has no Step waiting or Step queued event. | Approve explicit event names/payloads or another canonical representation for each persisted Step transition; do not silently reuse Task-level events. |
+| Attempt lifecycle facts | `created/leased/running/terminal` Attempt transitions have no accepted dedicated TaskEvent contract. | Owner must accept the vocabulary/evidence crosswalk in §§14–15 before any Attempt event builder is added. |
+| Step start ↔ Attempt binding | The current Step-start builder does not accept an Attempt identity, unlike completion/failure. | Decide whether to extend the Step-start contract to bind the exact running Attempt, or require a separately accepted Attempt-start event and a transaction-level invariant that binds both facts. |
+| Task start ↔ first claim | `task.started` represents Task queued-to-running but does not identify the claimed Attempt. | Define whether Task start and first Attempt claim are one atomic operation and how their facts are linked without treating Task start as proof of lease acquisition. |
+| Multi-event cursor progression | Builders validate a single `previousSequence` against the supplied Task cursor. There is no pure-domain batch contract that reserves and validates a deterministic sequence for several facts in one transaction. | Specify a transaction-level event batch contract: deterministic event order, one contiguous sequence, one revision/cursor progression, rollback of all facts together. |
+| Retry transaction split | `task.retrying`, `task.queued`, Step re-eligibility, new Attempt creation and lease claim are distinct facts, but their recoverable transaction boundaries are unspecified. | Decide which facts commit together and define idempotent recovery between transactions; never leave a Task/Step stranded or create duplicate Attempt ordinals. |
+
+### 18.3 Proposed semantic separation
+
+The following facts must remain distinct:
+
+- **Retry decision:** Orchestrator decides that a failed/timed-out Attempt is retryable and that the Step is not terminally failed.
+- **Task retry state:** Task enters `retrying`; `task.retrying` records that Task transition.
+- **Step retry eligibility:** Step enters an approved waiting/requeue path and becomes `queued`; these Step facts need an accepted event representation.
+- **Task scheduling eligibility:** Task enters `queued`; `task.queued` records the Task transition.
+- **Attempt creation:** a new Attempt with the next per-Step ordinal is recorded against the exact active Plan and queued Step.
+- **Lease claim:** an authoritative lease claim creates a new Lease ID and fencing generation; Attempt becomes `leased`.
+- **Execution start:** the current lease holder starts the Attempt; Attempt becomes `running`, and the Step becomes `running`. These facts must be linked to the same Task/Plan/Step/Attempt and committed consistently.
+- **Attempt outcome:** the Attempt reaches a terminal state. A retryable outcome does not automatically make the Step terminally failed or the Task terminally failed.
+- **Step outcome and Task outcome:** Step completion/failure and Task verification/success remain separate evidence-backed decisions.
+
+No event name or state transition should be inferred from another layer's status.
+
+### 18.4 Candidate ordering to validate, not yet approve
+
+A possible retry path, subject to the final Orchestrator and transaction design, is:
+
+1. Record the prior Attempt's authenticated outcome; if retryable, do not emit terminal `task.step.failed`.
+2. In a serialized operation, record the Task retry decision (`task.retrying`) and the Step's approved non-terminal waiting state, with the exact event order and atomicity to be decided.
+3. Schedule the Step and Task back to their eligible queued states, recording the Step re-queue fact and `task.queued` under the approved ordering.
+4. Create exactly one next Attempt (`task.attempt.created`, candidate only) for that queued Step and exact active Plan.
+5. Claim the Attempt with authoritative lease evidence (`task.attempt.leased`, candidate only); allocate a new Lease ID and fencing generation.
+6. Start execution only after claim and pre-dispatch policy/approval/device checks; bind the Attempt-running and Step-running facts to the same identities. The exact relation to `task.started` and `task.step.started` remains an owner decision.
+7. On result, atomically validate current lease/fencing and persist Attempt outcome, Step outcome, event batch and outbox intents. Independent verification remains a separate gate before Task success.
+
+This is not a required seven-transaction sequence. Several adjacent facts may belong to one transaction, while other boundaries may be separate and recoverable. The owner decision must specify the linearization point and idempotency key for each operation.
+
+### 18.5 Minimum acceptance decisions and tests
+
+Before Attempt builders or durable persistence are implemented, owners must approve:
+
+1. the canonical Step waiting/requeue event representation and its payloads;
+2. the Attempt event vocabulary and trusted evidence for create, lease, start and each terminal outcome;
+3. the exact Attempt identity binding on Step start;
+4. whether `task.started`, Attempt claim and Step start are separate facts or an atomic event batch, with deterministic order;
+5. retry transaction boundaries, including crash recovery between Task retry, Step requeue, Task queue, Attempt creation and lease claim;
+6. per-Task event sequence/cursor progression for a multi-event transaction;
+7. idempotency and concurrency rules for simultaneous retry, claim and recovery.
+
+Required tests include: retryable Attempt failure without terminal Step failure; no requeue from terminal Step states; exactly one next Attempt under concurrent retry; no duplicate ordinal after crash/recovery; no Step start without the exact current running Attempt; no Task start treated as lease proof; deterministic contiguous event order under concurrent Task mutations; full rollback when any member of a multi-fact transaction fails; stale lease/fencing rejection; and unknown external outcome reconciliation without blind redispatch.
+
+### 18.6 Acceptance boundary
+
+This section is a review proposal only. It does not approve new canonical event names, payload schemas, Attempt or Step fields, batch builders, repositories, SQL/DDL, migrations, RLS, outbox, workers, queues, API routes, integrations, live database access, Yandex resources, deployment or production activation. It does not alter the approved WP-17.2 design baseline, WP-17.2A.8 catalog gate or separate WP-17.2B authorization requirement.
