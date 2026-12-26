@@ -1220,3 +1220,68 @@ This sequence is a dependency recommendation, not an approval to implement any p
 ### 20.7 Non-negotiable boundaries
 
 Until the relevant owner decisions and gates are closed, do not add Approval or Attempt aggregates to Task Runtime, invent canonical event names, change state machines or event builders, add persistence fields, or introduce a parallel Policy & Security domain. This register does not authorize SQL/DDL, migrations, RLS, outbox, repositories, workers, queues, APIs, live database access, provider connections, Yandex resources, deployment or production activation. ecosystem-v1 remains untouched; Financial Core remains the sole source of truth for money movement.
+
+
+## 21. Policy & Security owner-surface inventory — focused source audit
+
+**Status:** checked-in source/package inventory; architecture finding only.  
+**Baseline:** branch HEAD `cebfcb304956e5f0377ea8b99738450ec30eb3c2`; repository tree and the exact source files listed below.  
+**Purpose:** establish whether the authoritative Approval and Policy Decision owner required by §20.1 already has an identifiable implementation boundary, without creating a parallel domain or connecting to external infrastructure.
+
+### 21.1 Package inventory result
+
+The checked-in `packages/` tree at this baseline contains the following relevant package families:
+
+- `@starttechpro/ecosystem-runtime`: pure Task, Plan, Step, Attempt and TaskEvent domain primitives. No Approval aggregate, Policy Decision aggregate, Permission Grant resolver or trusted authorization adapter is present in this package.
+- `@starttechpro/orchestrator`: legacy orchestration, provisioning, billing and Principal lifecycle modules. The package does not expose an authoritative Action Approval lifecycle or a general CONNECTOR action-policy service.
+- `@starttechpro/financial-engine`: `src/policy.ts` resolves immutable, effective-dated **financial pricing policies** for financial calculations. It is not a user/action authorization policy engine and must not be repurposed as one.
+- `@starttechpro/financial-ledger`: `src/policy-row.ts` validates financial source/policy evidence rows. It is part of financial evidence handling, not CONNECTOR Permission Grants or Action Approval.
+- No dedicated Policy & Security package or checked-in Approval/authorization implementation file was identified in the package inventory.
+
+This is a repository-tree/source-surface finding. It does not prove that no related behavior exists in every application route, migration, deployed service or external system. It does establish that the inspected package boundary does not currently provide a canonical Approval implementation for Task Runtime to consume.
+
+### 21.2 Existing mechanisms and their actual scope
+
+| Existing source | Verified responsibility | Why it is not the authoritative CONNECTOR Approval owner |
+|---|---|---|
+| `packages/orchestrator/src/principal-lifecycle.ts` | Checks Principal lifecycle state and resolves a Project owner before allowing selected legacy operations | Does not resolve Account/Workspace membership, capabilities, resource grants, action policy or Approval lifecycle |
+| `packages/orchestrator/src/orchestrator.ts` | In-memory legacy agent chain; pauses after selected roles and resumes when `resumeAfterReview()` is called | No authenticated approver, Approval identity, action digest, policy decision, expiry/revocation, one-time consumption or immutable approval audit |
+| `apps/internal/src/lib/admin-auth.ts` | Authenticates a user and checks an `ADMIN_EMAILS` allowlist | Legacy administrative admission guard, not action-level authorization or an approval workflow |
+| `apps/internal/src/middleware.ts` | Protects the internal UI using authenticated user and admin-email allowlist | Route/UI access gate; it does not authorize a specific Task action or external effect |
+| `packages/financial-engine/src/policy.ts` | Selects exactly one approved effective financial pricing policy and validates its digest/version | Financial calculation policy only; unrelated to Principal capabilities and action approvals |
+| `packages/financial-ledger/src/policy-row.ts` | Validates financial policy/source evidence rows | Financial ledger evidence only; not a generic policy decision or Approval aggregate |
+
+The legacy orchestrator's human-review pause must therefore remain a workflow checkpoint, not be adapted into `task.approval.decided`. Likewise, an authenticated admin or an active Principal is not, by itself, proof that the actor may approve or execute a particular CONNECTOR action.
+
+### 21.3 Ownership conclusion
+
+**Focused audit conclusion:** the accepted architecture assigns Approval and PolicyDecision to the Policy & Security bounded context, but the inspected checked-in package surface does not yet contain that authoritative implementation. The existing mechanisms are narrower legacy controls or financial-domain policies.
+
+Consequences:
+
+1. Do not add an Approval aggregate, approval repository or policy resolver inside `packages/ecosystem-runtime`; that would make Task Runtime the owner of a domain assigned elsewhere.
+2. Do not reuse the financial pricing policy engine or financial-ledger policy evidence for CONNECTOR action authorization.
+3. Do not treat the legacy human-review pause, admin email allowlist or Principal-active check as approval evidence.
+4. Do not infer that a new `packages/policy-security` package is already approved. Its ownership, scope, dependencies and integration contract require explicit architecture authorization.
+5. Before defining Approval event payloads/builders, the owner decision must identify the intended Policy & Security implementation boundary (existing application service, a separately owned package, or another explicitly governed boundary), its authoritative records and its trusted adapter interface.
+6. Until that owner decision exists, §20.1 package A remains open and Approval event payloads/builders remain blocked.
+
+### 21.4 Required owner response and acceptance evidence
+
+The Policy & Security owner must explicitly decide:
+
+- which bounded context/service owns Approval, PermissionGrant and PolicyDecision records;
+- where that owner is or will be implemented, and which existing code is only a legacy adapter;
+- the authoritative identifiers, lifecycle/revision semantics and source-of-truth guarantees;
+- how authenticated actor assurance, approval authority and separation of duties are established;
+- how exact Action Intent binding, canonical digest, expiry, revocation and one-time consumption are verified;
+- how Task Runtime receives a minimal trusted evidence reference without owning or duplicating the Approval aggregate;
+- which application and concurrency tests prove denial on missing, stale, mismatched, expired, revoked or already-consumed evidence.
+
+**Acceptance evidence:** an owner-approved boundary/contract decision and testable integration specification. A document-only architecture proposal is not evidence that application enforcement exists.
+
+### 21.5 Scope and safety boundary
+
+This was a static read-only repository audit. No database was queried, no Supabase client was invoked, no credentials were requested, and no provider or external service was connected. No source code, schema, migration, API, worker or runtime behavior was changed by this audit section.
+
+This section does not authorize a new package, Approval or PolicyDecision implementation, SQL/DDL, migrations, RLS, persistence, API routes, queues, workers, external integrations, Yandex resources, deployment or production activation. WP-17.2A.8 and the separate WP-17.2B authorization gate remain unchanged. `ecosystem-v1` remains untouched; Financial Core remains unchanged.
