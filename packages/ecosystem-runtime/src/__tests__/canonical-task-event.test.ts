@@ -3435,7 +3435,7 @@ describe("createTaskVerificationFailedEvent", () => {
     const fixture = makeFixture();
     const payload = validateTaskVerificationFailedEventPayload({
       planId: fixture.succeededPlan.id,
-      planVersion: 1,
+      planVersion: fixture.succeededPlan.version,
       totalPostconditionCount: 2,
       checkedPostconditionCount: 1,
       failedPostconditionCount: 1
@@ -3443,14 +3443,14 @@ describe("createTaskVerificationFailedEvent", () => {
     expect(Object.isFrozen(payload)).toBe(true);
     expect(() => validateTaskVerificationFailedEventPayload({
       planId: fixture.succeededPlan.id,
-      planVersion: 1,
+      planVersion: fixture.succeededPlan.version,
       totalPostconditionCount: 2,
       checkedPostconditionCount: 3,
       failedPostconditionCount: 1
     })).toThrow(DomainError);
     expect(() => validateTaskVerificationFailedEventPayload({
       planId: fixture.succeededPlan.id,
-      planVersion: 1,
+      planVersion: fixture.succeededPlan.version,
       totalPostconditionCount: 2,
       checkedPostconditionCount: 2,
       failedPostconditionCount: 0
