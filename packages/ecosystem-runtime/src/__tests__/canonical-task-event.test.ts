@@ -3322,7 +3322,7 @@ describe("createTaskVerificationFailedEvent", () => {
       previousSequence: sequence,
       ...overrides
     });
-    return { task, succeededPlan, evidence, context };
+    return { task, runningPlan, succeededPlan, evidence, context };
   };
 
   it("builds a failed verification fact without failing or mutating the Task", () => {
@@ -3352,6 +3352,13 @@ describe("createTaskVerificationFailedEvent", () => {
     expect(fixture.task.status).toBe("verifying");
     expect(Object.isFrozen(event)).toBe(true);
     expect(Object.isFrozen(event.payload)).toBe(true);
+  });
+
+  it("rejects failed verification while any Plan step is non-terminal", () => {
+    const fixture = makeFixture();
+    expect(() => createTaskVerificationFailedEvent(
+      fixture.task, fixture.runningPlan, fixture.evidence, fixture.context()
+    )).toThrow(DomainError);
   });
 
   it("continues the Task event cursor and preserves optional causation", () => {
