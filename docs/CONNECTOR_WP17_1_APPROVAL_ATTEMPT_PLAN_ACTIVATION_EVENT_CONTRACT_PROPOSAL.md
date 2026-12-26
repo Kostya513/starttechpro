@@ -1285,3 +1285,116 @@ The Policy & Security owner must explicitly decide:
 This was a static read-only repository audit. No database was queried, no Supabase client was invoked, no credentials were requested, and no provider or external service was connected. No source code, schema, migration, API, worker or runtime behavior was changed by this audit section.
 
 This section does not authorize a new package, Approval or PolicyDecision implementation, SQL/DDL, migrations, RLS, persistence, API routes, queues, workers, external integrations, Yandex resources, deployment or production activation. WP-17.2A.8 and the separate WP-17.2B authorization gate remain unchanged. `ecosystem-v1` remains untouched; Financial Core remains unchanged.
+
+
+## 22. Application authorization surface — cross-application source audit
+
+**Status:** static read-only inspection of the checked-in application/API boundary; architecture finding only.  
+**Baseline:** branch HEAD `1719b7695e14a41b7988ccb9aa041ccce31120f6`; file blob SHA `2d876a2dbe3aa0036b248f4bb3a9682d5b4d7661`; repository tree was complete (296 blob entries, not truncated).  
+**Purpose:** extend §21 beyond `packages/` and determine whether existing Portal/Internal application guards provide the authoritative CONNECTOR action authorization required by §20.1.
+
+### 22.1 Inspected source surfaces
+
+The focused inspection covered:
+
+- Portal middleware and the server-side Supabase client factory;
+- project read/list/create API routes;
+- legacy orchestrator provisioning API route;
+- Principal account-closure API route;
+- Internal middleware, `requireAdmin()`, service-role client factory and AdminTask API route;
+- the existing `docs/CONNECTOR_DOMAIN_API_SECURITY_AUDIT.md` inventory, used as a cross-check rather than as a substitute for source inspection.
+
+Relevant current source blob SHAs:
+
+| Source | Blob SHA |
+|---|---|
+| `apps/portal/src/middleware.ts` | `ba856c442c2ca29fe3fb5e161d180d01c6f9ad0f` |
+| `apps/portal/src/app/api/projects/[id]/route.ts` | `9ce04629b63db162c06eb08814544a2824b14982` |
+| `apps/portal/src/app/api/projects/create/route.ts` | `94026b2c9470bfcc4098c0f7f5f9fdf514e9fbaa` |
+| `apps/portal/src/app/api/projects/list/route.ts` | `c5f77fae118071bb94e384f136801e6c540ce27d` |
+| `apps/portal/src/app/api/orchestrator/provision/route.ts` | `db71406ed693b23b9638f45244098d7c097cb100` |
+| `apps/portal/src/app/api/account/closure/route.ts` | `ddfe70aa140c98084be3aca9bd55c4fb4d517382` |
+| `apps/internal/src/lib/admin-auth.ts` | `27af0fb039ff83e9d859dca44aca0c426a94ebae` |
+| `apps/internal/src/middleware.ts` | `c235614b5f6b6ba1cafdc65c16666bc25348f98a` |
+| `apps/internal/src/app/api/admin/tasks/route.ts` | `eff017ece73ed4e4f18b44fed75a72ced7f8e1fa` |
+
+### 22.2 Verified application authorization behavior
+
+| Surface | Observed behavior | Architectural classification |
+|---|---|---|
+| Portal middleware | Resolves the authenticated user for page navigation; explicitly passes `/api/*` through so API handlers must enforce their own authentication/authorization | Session and UI-navigation guard, not a universal API policy engine |
+| Project detail API | Authenticates the Principal and filters the Project by both requested ID and `user_id = user.id` | Existing Principal-owned Project authorization |
+| Project list API | Authenticates the Principal and filters the collection by `user_id = user.id`; paginates results | Existing Principal-owned Project authorization |
+| Project creation API | Authenticates the Principal but returns `503 PROVISIONING_UNAVAILABLE`; does not create a Project row or start provisioning | Explicit fail-closed legacy product boundary |
+| Orchestrator provisioning API | Authenticates the Principal but returns `503 PROVISIONING_UNAVAILABLE`; documents that no project or financial data is mutated | Explicit fail-closed provisioning boundary |
+| Account closure API | Authenticates the Principal and invokes dedicated lifecycle RPCs for request/withdrawal; validates confirmation/idempotency or request identity | Principal lifecycle workflow; not AccountMembership or generic action authorization |
+| Internal `requireAdmin()` | Authenticates the user and checks the configured `ADMIN_EMAILS` allowlist | Legacy administrative admission guard |
+| Internal middleware | Protects non-API UI routes using authentication and the same email allowlist; API handlers must call their own guard | UI admission guard, not action-level authorization |
+| Internal AdminTask API | Calls `requireAdmin()` before using a service-role client; exposes legacy `tasks` records | Internal AdminTask administration; not CONNECTOR ExecutionTask Runtime |
+
+### 22.3 Service-role and trust-boundary observations
+
+The inspected server-side client factories expose a service-role client factory to server code. In the inspected AdminTask route, `requireAdmin()` runs before the service-role client is created and used. This is a narrow legacy administrative pattern, not evidence of a reusable CONNECTOR authorization boundary.
+
+The following distinctions are mandatory:
+
+1. Authentication proves which Principal is making a request; it does not establish every capability for every resource.
+2. Project ownership through `user_id` is a legacy resource rule; it is not an Account/Workspace membership decision and must not be silently reinterpreted as one.
+3. An `ADMIN_EMAILS` allowlist is not an Approval record, Policy Decision, Permission Grant or action-specific execution authorization.
+4. A service-role client bypasses ordinary row-level access controls at the database client boundary; it must remain behind narrow trusted server operations and must never become an agent/user capability.
+5. A middleware pass-through for API routes means each route must own and test its own server-side authorization. Middleware presence is not a substitute for route-level checks.
+6. Account-closure RPCs are a specialized lifecycle boundary and must not be generalized into a generic authorization service.
+7. The current `503` provisioning gates must remain closed until the durable execution, provider adapter, authorization, approval, idempotency, verification and separate activation prerequisites are satisfied.
+
+### 22.4 Cross-application ownership conclusion
+
+The inspected Portal and Internal application surfaces contain authentication, legacy Project ownership checks, administrative allowlisting and specialized lifecycle workflows. They do **not** provide the authoritative general-purpose CONNECTOR Policy & Security owner required to resolve:
+
+- Account and Workspace membership plus role-to-capability resolution;
+- resource-specific authorization and classification;
+- current Policy Decision evaluation;
+- Action Approval lifecycle, exact Action Intent binding and one-time consumption;
+- execution-time revalidation and trusted evidence references;
+- device/session grants and privileged integration/secret access;
+- action-level authorization shared consistently by Portal, Internal, Orchestrator, Task Runtime and local execution adapters.
+
+This conclusion is bounded to the checked-in tree and the exact source surfaces inspected. It is not a claim about every possible external service or deployed environment. No external database or service was queried.
+
+### 22.5 Integration-boundary recommendation for owner decision
+
+The architecture should retain one logical Policy & Security bounded context as the authority for capability resolution, policy decisions, approval and execution authorization. Its physical implementation location remains an explicit owner decision:
+
+- **Option A — existing application service boundary:** extend a clearly identified server-side application service only if its ownership, shared-consumer model, testability and dependency direction can serve Portal, Internal and CONNECTOR without duplicating policy logic.
+- **Option B — separately owned shared package/service:** establish a shared Policy & Security implementation boundary only after explicit approval of its ownership, public contracts, persistence authority and dependency rules. A package name or service deployment is not pre-approved by this audit.
+- **Option C — another governed boundary:** document the actual existing owner if the repository/application architecture has a canonical location not identified in this focused inspection, then prove its authoritative records and adapter contract.
+
+Whichever option is selected, preserve these dependency rules:
+
+- Task Runtime consumes a minimal trusted authorization/approval evidence interface; it does not own Approval or PolicyDecision records.
+- Orchestrator coordinates work but cannot manufacture approval or policy authority.
+- Portal and Internal are consumers/adapters, not independent sources of policy truth.
+- Local Agent, Computer Use and service adapters revalidate authorization at the actual execution boundary; a UI/API admission check alone is insufficient.
+- Identity/Account/Workspace remain shared platform foundations; do not create duplicate identity, tenant, membership or project domains.
+- Financial Core/Ledger remains the sole authority for money movement; generic Account/Workspace or CONNECTOR capabilities cannot bypass Finance authorization.
+- Existing Principal-owned Project access remains authoritative until a separately approved, additive migration and parity verification.
+
+### 22.6 Owner decisions required before contract or implementation work
+
+The architecture owner must explicitly record:
+
+1. The selected Policy & Security implementation owner and why it is the canonical authority.
+2. The authoritative sources and identifiers for PermissionGrant, PolicyDecision and ActionApproval, including lifecycle and revision semantics.
+3. The shared application interface and its trust model for authenticated Principal, resource resolution, action intent, policy result and approval evidence.
+4. Which checks occur at request admission, planning, approval, execution claim and immediately before external dispatch.
+5. How Portal, Internal, Orchestrator, Task Runtime, Local Agent and Computer Use consume the same authority without copying policy logic.
+6. How service identities and service-role operations are constrained, audited and prevented from becoming end-user or agent privilege escalation.
+7. The migration/compatibility strategy from current `user_id` Project ownership and `ADMIN_EMAILS` admission without prematurely granting Account/Workspace access.
+8. The test ownership and cross-application matrix proving deny-by-default, revocation freshness, resource isolation, approval separation, stale evidence rejection and service-boundary enforcement.
+
+**Recommended disposition:** keep §20.1 package A open. First accept the implementation owner and cross-application trust contract; only then refine Action Approval payloads and Task Runtime's minimal evidence interface. Do not add a new package, schema or API merely to make the architecture appear complete.
+
+### 22.7 Scope and safety boundary
+
+This section records a static read-only source audit and a proposed owner-decision boundary. No source runtime code, schema, migration, RLS policy, API behavior, worker, queue or provider adapter was changed. No database was queried, no Supabase client was invoked, no credentials were requested and no external provider was connected.
+
+This section does not authorize SQL/DDL, migrations, RLS, persistence, a new package, API routes, repositories, workers, queues, service connections, Yandex resources, deployment or production activation. WP-17.2A.8 remains blocked pending the authorized sanitized deployed-catalog export. WP-17.2B remains gated and separately unauthorized. `ecosystem-v1` remains untouched; Financial Core remains unchanged.
