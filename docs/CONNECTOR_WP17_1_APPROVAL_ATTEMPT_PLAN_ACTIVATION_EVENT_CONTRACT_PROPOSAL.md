@@ -878,3 +878,108 @@ This audit closes no owner decision by itself. Before Attempt event builders or 
 5. the downstream stale-command, receipt and unknown-side-effect reconciliation contract.
 
 Until then, this remains a review proposal. It does not authorize TypeScript event builders, lease fields in the pure-domain aggregate, repositories, SQL/DDL, migrations, RLS, outbox, workers, queues, API routes, provider/device connections, live database access, Yandex resources, deployment or production activation. WP-17.2A.8 and the separate WP-17.2B gate remain unchanged.
+
+
+## 17. Lease identity and fencing-generation scope — review proposal
+
+**Status:** recommended contract for owner review; not an accepted lease implementation specification.  
+**Inputs reconciled:** WP-17.2 §§3.4, 4.4, 5.1–5.4, 7.1–7.2 and 10; this document §16; the current pure-domain Attempt state machine.  
+**Purpose:** make the phrase “monotonically increasing fencing token for the execution scope” precise enough to review without introducing persistence fields or implementation.
+
+### 17.1 Separate identities that must not be conflated
+
+The runtime should distinguish four identifiers:
+
+1. **Attempt ID / ordinal** — identifies one logical execution try for one Step. A retry creates a new Attempt and a new ordinal.
+2. **Lease ID** — identifies one successful lease claim/ownership period. A reclaim creates a new Lease ID; renewal does not.
+3. **Fencing generation** — monotonically orders lease ownership periods for one execution slot. It is not a secret and must not be reused.
+4. **Command / effect idempotency identity** — identifies the intended external operation across transport retries and recovery. It must not be treated as the lease identity or as proof that an external effect occurred.
+
+A random lease bearer secret, if ever needed, is separate again: it is secret material, stored only as a hash where appropriate, never placed in TaskEvents or worker-visible logs, and never substitutes for fencing.
+
+### 17.2 Recommended fencing scope
+
+**Recommendation for review:** allocate fencing generations monotonically within the immutable execution slot identified by:
+
+`(TaskId, PlanId, StepId)`
+
+The scope is deliberately narrower than Account or Task and broader than an individual Attempt:
+
+- all Attempts for the same Step in the same immutable Plan share one generation sequence;
+- a new claim/reclaim that supersedes the prior owner increments the generation;
+- a lease renewal by the same current owner retains its generation;
+- a retry creates a new Attempt ordinal but does not reset the slot's generation;
+- a replan uses its new immutable Plan/Step identity; the active-Plan check and Task revision prevent an old-Plan Attempt from committing against the new active Plan;
+- generation allocation must be serialized by the authoritative lease operation, not calculated from an unlocked read.
+
+This recommendation assumes Step IDs are immutable and bound to exactly one Task and Plan. If repository-wide identity constraints do not guarantee that, the lease scope must include every parent key required to make the tuple unambiguous.
+
+### 17.3 Claim, renewal, reclaim and result acceptance
+
+| Operation | Lease identity | Fencing generation | Required acceptance rule |
+|---|---|---|---|
+| First claim | Create new Lease ID | Allocate next generation for the slot | Atomically prove eligible Attempt/Step, active Plan, non-terminal Task and current policy/device eligibility |
+| Renewal | Preserve current Lease ID | Preserve current generation | Only current owner with unexpired lease and matching generation may renew; bounded by maximum lease duration |
+| Reclaim after expiry | Create a new Lease ID | Increment generation before new owner may act | Recheck expiry, cancellation, terminal state, policy and device revocation under the same serialization boundary |
+| Worker result | Must match current Lease ID | Must match current generation | Reject stale owner/generation, expired lease, wrong Attempt/Plan/Step or stale Task revision |
+| Late result after reclaim | Old Lease ID | Old generation | Reject as a runtime state mutation; route any external-effect evidence to reconciliation without allowing it to overwrite current state |
+
+A claim is not authorization. Policy and approval must be revalidated independently at the appropriate execution boundary. A lease is coordination state only.
+
+### 17.4 Why generation must not be per Attempt
+
+If each new Attempt starts its own fencing counter at an initial value, a delayed worker from a previous Attempt may present a numerically equal token to a later Attempt. A per-slot monotonic sequence avoids this ABA-style ambiguity within the same Step execution slot.
+
+Attempt identity and fencing generation therefore answer different questions:
+
+- Attempt ID: “which try is reporting?”
+- Lease ID: “which ownership period is reporting?”
+- Fencing generation: “is this ownership period newer than every superseded owner for this slot?”
+
+The receiving persistence boundary must compare the full slot identity, current Lease ID/owner and current generation. Comparing a token number without its scope is insufficient.
+
+### 17.5 Internal fencing does not fence external side effects
+
+A database check can reject stale internal writes. It cannot retroactively stop an already-dispatched browser action, device command, payment request or other external side effect.
+
+Therefore every external command needs a separate stable command identity and the receiving adapter/resource owner must provide one of:
+
+- downstream fencing support that validates the current generation;
+- durable idempotency keyed by the stable command identity;
+- an authoritative receipt lookup that determines whether the effect already occurred;
+- explicit reconciliation/manual intervention when the outcome remains unknown.
+
+A replacement Attempt must not blindly repeat an uncertain external effect merely because its predecessor's lease expired. The lease generation must never be represented as proof that the external system observed or enforced fencing.
+
+### 17.6 Required concurrency and recovery tests
+
+Before acceptance, tests must prove:
+
+- two simultaneous claims for one execution slot cannot both become current;
+- every successful reclaim strictly increases the slot generation;
+- renewal preserves Lease ID and generation and cannot resurrect an expired lease;
+- a stale owner cannot renew, start, complete, fail, cancel or otherwise mutate the current Attempt after reclaim;
+- a result from an old Plan is rejected after replan, even if its worker still holds a previously valid lease;
+- two concurrent retry/reclaim operations cannot allocate duplicate Attempt ordinals or duplicate current generations;
+- generation allocation survives transaction rollback without publishing a partially committed owner;
+- external dispatch retry reuses the same command idempotency identity where it represents the same intended effect;
+- an unknown external outcome enters reconciliation rather than causing an automatic duplicate side effect;
+- cancellation and device/policy revocation are rechecked before a replacement dispatch.
+
+These tests require independent database sessions/transactions when persistence is eventually authorized; pure-domain unit tests alone cannot prove the lease race properties.
+
+### 17.7 Owner decisions still open
+
+The recommendation does not settle:
+1. whether the authoritative lease service is implemented inside the future Task Runtime repository boundary or as a separately owned execution-coordination adapter;
+2. the exact maximum lease duration, renewal cadence, clock-skew tolerance and recovery grace period;
+3. whether every downstream adapter can enforce fencing or must rely on idempotency/receipt reconciliation;
+4. the canonical stable command identity and its retention window;
+5. whether an expired Attempt becomes `abandoned` or `timed_out` in each observed-evidence case;
+6. how policy/approval freshness and device revocation are serialized against claim and dispatch.
+
+These are required owner decisions, not implementation details to guess during coding.
+
+### 17.8 Acceptance boundary
+
+This section is a recommendation for review only. It does not approve the proposed scope, add fields to the pure-domain Attempt, add Attempt event names, or authorize lease repositories, SQL/DDL, migrations, RLS, outbox, workers, queues, APIs, provider/device integrations, live database access, Yandex resources, deployment or production activation. The WP-17.2A.8 deployed-catalog gate and separate WP-17.2B authorization remain unchanged.
