@@ -608,3 +608,124 @@ Before this protocol can be treated as accepted, the Policy & Security owner mus
 8. audit ownership, retention/classification and event correlation.
 
 Until those decisions are reviewed and accepted, this remains a design proposal only. It does **not** authorize Approval builders, TaskEvent payloads, TypeScript domain types, persistence, SQL/DDL, migrations, RLS, API routes, workers, queues, provider adapters, live database access, Yandex resources, deployment or production activation. WP-17.2A.8 and the separate WP-17.2B gate remain in force.
+
+
+## 14. Attempt Lifecycle Event Vocabulary — review proposal
+
+**Status:** PROPOSED vocabulary and semantic boundary; not an accepted canonical event contract.  
+**Inputs reconciled:** WP-16.2 Attempt states and reliability invariants; WP-17.1 Task Event Reconciliation Decisions §§2–7; current `attempt.ts` and `canonical-task-event.ts`.  
+**Scope:** Task Runtime facts about one Attempt, carried by the existing canonical TaskEvent envelope. This proposal does not create an AttemptEvent envelope, independent sequence, persistence model or lease subsystem.
+
+### 14.1 Audit result and current gap
+
+The current pure-domain package defines the Attempt lifecycle:
+
+`created → leased → running → (succeeded | failed | timed_out | cancelled | abandoned)`
+
+The implemented Attempt record binds Task, activated Plan/version, Step and per-Step ordinal. `recordAttempt` validates creation; `transitionAttempt` validates allowed state transitions. The canonical TaskEvent envelope already has optional `stepId` and `attemptId`, and Step completion/failure builders validate the matching Attempt.
+
+However:
+
+- The canonical Task event vocabulary currently contains no Attempt-specific event names.
+- There are no dedicated Attempt lifecycle event payload validators/builders.
+- `task.step.completed` and `task.step.failed` are Step facts that reference an Attempt; they are not a complete Attempt history.
+- The current Attempt aggregate does not contain an authoritative lease identity, fencing generation/token, lease expiry, heartbeat history, dispatch receipt or external side-effect receipt.
+- The current Attempt status alone cannot prove that a lease was authoritatively acquired, that a worker actually began execution, or that an external side effect occurred.
+
+Therefore the gap is real, but filling it must not overstate evidence or silently introduce a second event system.
+
+### 14.2 Proposed event names for owner review
+
+The following names are candidates only. They must not be added to `CANONICAL_TASK_EVENT_TYPES`, emitted, or treated as accepted until the Runtime/Event Contract owner approves the vocabulary and payload semantics.
+
+| Candidate event | Attempt fact | Important non-implication |
+|---|---|---|
+| `task.attempt.created` | A new immutable Attempt identity and ordinal were recorded for the exact active Plan Step. | Does not mean a worker has a lease or has started. |
+| `task.attempt.leased` | An authoritative execution lease was acquired for this Attempt. | Cannot be emitted from Attempt.status alone; requires the accepted lease authority contract. |
+| `task.attempt.started` | The trusted executor began this Attempt under the current valid lease/fencing generation. | Does not prove a tool side effect or successful result. |
+| `task.attempt.succeeded` | The Attempt execution returned a trusted succeeded outcome. | Does not complete the Step and does not establish Task success or independent postcondition verification. |
+| `task.attempt.failed` | The Attempt ended with a classified execution failure. | Does not necessarily fail the Step or Task; retry/reconciliation may follow. |
+| `task.attempt.timed_out` | The Attempt reached its timeout terminal state under the authoritative timeout/recovery decision. | Does not prove that an external operation did not occur. |
+| `task.attempt.cancelled` | The Attempt was authoritatively stopped/cancelled. | Does not prove that an already-dispatched external effect was reversed. |
+| `task.attempt.abandoned` | The Attempt was abandoned after its executor/lease could no longer be trusted. | Does not prove absence of side effects; unknown outcomes require reconciliation. |
+
+The `task.attempt.leased` name may be revised to a more explicit `task.attempt.lease.acquired` before acceptance. Select one spelling once; do not support aliases.
+
+### 14.3 Envelope and scope rules
+
+If approved, every candidate remains a specialization of the existing canonical TaskEvent envelope:
+
+- `taskId`, `accountId`, optional `workspaceId`, sequence, actor, correlation and causation come from validated Task/runtime context.
+- `stepId` and `attemptId` identify the exact Step and Attempt. They are envelope fields, not duplicated as caller-controlled payload authority.
+- Plan identity/version and Step key are bounded payload context where needed to make the fact interpretable and auditable.
+- The event uses the existing contiguous per-Task sequence. There is no per-Attempt sequence and no top-level AttemptEvent.
+- Actor type/ID must be established by the trusted execution/lease adapter. A worker-supplied actor string or client assertion is not authoritative.
+- Payloads remain strict, bounded, immutable and schema-versioned. No secrets, raw prompts, unrestricted tool parameters, raw logs, bearer tokens or lease secrets are copied into events.
+
+### 14.4 Proposed payload shape
+
+The common bounded identity context for Attempt lifecycle payloads is:
+
+- `planId`;
+- `planVersion`;
+- `stepKey`;
+- `attemptOrdinal`.
+
+For transition facts, a typed `fromStatus` and `toStatus` may be included to make the transition explicit, but the builder must derive and validate them from the before/after Attempt records. A caller-supplied status pair is never authoritative.
+
+Event-specific additions require separate approval:
+
+- `task.attempt.created`: identity context only; the new Attempt must be in `created`, have the next contiguous ordinal, and belong to the active immutable Plan.
+- `task.attempt.leased`: may include a non-secret lease reference, fencing generation and expiry timestamp only after the authoritative lease contract defines these fields and their trust source. Never include a raw fencing token or reusable lease credential.
+- `task.attempt.started`: identity context plus the validated transition from `leased` to `running`; executor identity is represented by the canonical actor envelope.
+- `task.attempt.succeeded`: identity context and bounded outcome classification/reference if the owning adapter defines one. No raw output or claim of independent verification.
+- `task.attempt.failed`: identity context and bounded `failureCode`; diagnostic references/raw logs remain outside the event payload.
+- `task.attempt.timed_out`, `task.attempt.cancelled`, `task.attempt.abandoned`: identity context and a bounded reason code only after a shared reason vocabulary and evidence source are defined.
+
+The existing `diagnosticReference` field on Attempt is not automatically copied into TaskEvent. Any reference included in an event must be classified, access-controlled and explicitly allowed by the event schema.
+
+### 14.5 Semantic boundaries with Task, Step, Lease and verification
+
+1. **Attempt versus Step:** an Attempt is one execution try. A failed/timed-out/cancelled/abandoned Attempt may be followed by another Attempt while the Step remains eligible for retry or reconciliation. Only a separate Step decision emits `task.step.failed` or `task.step.completed`.
+2. **Attempt versus Task retry:** `task.retrying` records the Task-level retry decision/state transition. `task.attempt.created` records the concrete new Attempt. Neither event substitutes for the other. The accepted ordering and transaction boundary must ensure the Task retry decision and new Attempt cannot diverge.
+3. **Attempt versus lease:** lease acquisition, renewal, expiry and fencing are owned by the execution lease authority. A lease heartbeat is operational coordination telemetry, not a new TaskEvent for every renewal. Lease loss/expiry may produce an Attempt terminal fact only after an authoritative recovery decision.
+4. **Attempt versus external effect:** Attempt success/failure is not a resource-domain receipt. Dispatch and external outcome remain owned by the Tool Gateway/adapter and resource-owning domain, with unknown outcomes explicitly reconciled.
+5. **Attempt versus verification:** an Attempt may succeed while independent postcondition verification is pending or fails. Existing `task.verification.*` and `task.step.completed` semantics remain distinct and unchanged.
+6. **Attempt versus cancellation:** `task.attempt.cancelled` is an Attempt fact; `task.cancel.requested` and Task cancellation/reconciliation remain separate. A cancellation request is not proof that active execution stopped.
+7. **Attempt versus plan activation:** Attempt creation remains possible only against the exact activated Plan version. No Attempt event may imply or replace a Plan activation event.
+
+### 14.6 Required invariants and verification matrix
+
+Before any candidate is accepted, its contract and tests must prove:
+
+| Scenario | Required result |
+|---|---|
+| Attempt created against non-active Plan/version or non-queued Step | Reject event creation |
+| Duplicate Attempt identity or ordinal | Reject |
+| Non-contiguous Attempt ordinal | Reject |
+| Attempt event carries another Task/Account/Workspace/Step scope | Reject; derive scope from validated aggregates |
+| Attempt transition does not match allowed state machine | Reject |
+| Attempt event sequence is not the next Task sequence | Reject |
+| Caller forges actor, lease, worker or status facts | Reject at trusted adapter/builder boundary |
+| Lease event has no authoritative lease receipt/fencing generation | Do not emit |
+| Stale worker reports started/completed after losing lease | Reject |
+| Attempt fails but Step is retryable | Record Attempt fact only; do not fabricate Step failure |
+| Attempt succeeds but verification is pending/failed | Do not emit Step completion or Task success |
+| Attempt is abandoned after uncertain dispatch | Mark outcome unknown and require reconciliation; no blind retry |
+| Duplicate event delivery | Deduplicate by event identity; do not repeat execution |
+| Terminal Attempt receives another transition | Reject |
+
+### 14.7 Acceptance gates and implementation order
+
+The Runtime/Event Contract owner must decide before implementation:
+
+1. whether the eight candidate names above are the canonical Attempt vocabulary, and the final lease-acquired spelling;
+2. whether every Attempt state transition is event-worthy, or whether `leased` is represented only by the authoritative Lease domain;
+3. the lease authority contract: lease identity, fencing generation, expiry, renewal, loss and stale-worker rejection;
+4. the exact transition payloads and bounded reason-code vocabulary;
+5. the ordering/atomicity between `task.retrying`, Attempt creation and TaskEvent sequence allocation;
+6. how Attempt terminal facts correlate with Tool Gateway dispatch/receipt and independent verification without duplicating their authority.
+
+After acceptance, implementation must remain staged: add typed payload validators/builders and tests in the existing canonical TaskEvent module; update the canonical event list only with approved names; update package exports/tests as needed. Each file change is a separate commit followed by full CI before the next change.
+
+This proposal is documentation-only. It does not authorize Attempt persistence, lease/outbox implementation, SQL/DDL, migrations, API routes, workers, queues, provider/device integrations, live database access, Yandex resources or production activation. WP-17.2A.8 and the separate WP-17.2B gate remain in force.
