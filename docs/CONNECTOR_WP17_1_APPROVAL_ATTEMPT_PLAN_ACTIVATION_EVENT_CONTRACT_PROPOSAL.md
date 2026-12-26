@@ -456,3 +456,155 @@ Still open before executable contracts:
 Recommended next design artifact: a narrowly scoped **Action Approval Lifecycle & Execution Authorization Protocol** owned by Policy & Security, defining the action-intent digest, decision freshness, one-time consumption/linearization, revocation/expiry races, actor assurance, audit ownership and unknown side-effect reconciliation. It must consume the accepted WP-17.2A.7 model and this boundary matrix; it must not introduce new Identity, Account, Workspace, Finance or Task ownership.
 
 This addendum is documentation-only. It does not authorize code, SQL/DDL, migrations, persistence, API routes, workers, queues, provider connections, live database access, Yandex resources, deployment or production activation.
+
+
+## 13. Action Approval Lifecycle & Execution Authorization Protocol — review proposal
+
+**Status:** PROPOSED protocol for Policy & Security owner review; not an accepted executable contract.  
+**Inputs reconciled:** Canonical Domain Model §5.2/§7.3; WP-16.2 shared Policy/Approval/Tool Gateway contracts; WP-17.2A.7 authorization order; §12 of this document.  
+**Scope:** exact-action approval and authorization at the trusted execution boundary. This section does not define a new Identity, Account, Workspace, Finance, Task or event aggregate.
+
+### 13.1 Security invariants
+
+1. Approval is evidence of a human/authorized actor's decision for one exact action intent. It is not a capability grant, Policy Decision, execution credential or proof that a side effect occurred.
+2. Execution requires all of: authenticated executor identity; active Principal and scope; active resource ownership and membership; explicit `connector.action.execute` and applicable resource/device capabilities; current positive Policy Decision; required exact-action Approval; current device/session posture; schema and runtime safety validation.
+3. Each check is scoped to the same Account, optional Workspace, Task, Step, action, tool, resource and execution attempt context. No caller-supplied field is authoritative until resolved against trusted domain state.
+4. Approval cannot be transferred to another Task/Step, resource, tool/version, scope, parameter set, executor class or policy context unless a separately specified policy explicitly permits that exact binding. Default is exact binding and denial on mismatch.
+5. An approval decision never bypasses Finance. Money movement remains subject to the existing Finance domain's own authorization, approval, idempotency and ledger invariants.
+6. Models, agents, workers, clients and Local Agents cannot create, approve, consume or attest their own authority. Any explicitly permitted delegated or same-actor exception must be a named policy rule with independent evidence and audit; default is separation of duties.
+7. The executor receives only a narrow, short-lived authorization to perform the one approved operation. It never receives a reusable general permission or the approver's credentials.
+
+### 13.2 Canonical Action Intent and digest proposal
+
+The digest input should be a versioned, typed envelope, not arbitrary JSON assembled by a caller. Proposed logical fields:
+
+- `intent_schema` and `canonicalization_version`;
+- Account ID and optional Workspace ID;
+- Task ID and Step ID;
+- action identifier and action schema/version;
+- tool/adapter identifier and immutable tool contract version;
+- target resource type, stable resource ID and authoritative resource-domain version where available;
+- execution surface/audience (cloud, named managed device/session class, or other explicitly bound target);
+- normalized, schema-validated action parameters;
+- relevant bounded constraints that change the effect (for example destination, amount/currency, publication audience, deletion mode or scope).
+
+Canonicalization requirements:
+
+- Validate against the registered action schema before canonicalization; reject unknown fields, duplicate keys, accessors, non-finite numbers, unsupported values and ambiguous encodings.
+- Define absent versus explicit null, numeric representation, Unicode normalization, string encoding, map-key ordering, array ordering, and treatment of defaulted fields. Defaults must be materialized deterministically before hashing.
+- Include every input that can materially change the external effect. Exclude presentation-only metadata, timestamps unrelated to effect, model reasoning and untrusted descriptions.
+- Never include plaintext credentials, access tokens, passwords, secret values or raw private key material. Bind a stable secret/connection reference plus a safe version/rotation generation where the selected credential affects authority; resolve the secret only inside the trusted adapter.
+- Proposed digest construction: SHA-256 over a domain-separated, version-prefixed canonical byte representation of the complete typed envelope. The canonicalization standard/library and cross-language test vectors must be selected and frozen by the Policy & Security owner before implementation.
+- Persist the digest version with the approval. A version mismatch or unavailable canonicalizer is a hard deny; never silently recompute an old approval under new rules.
+
+**Review question:** choose and pin a canonical serialization standard and publish test vectors for equivalent inputs, null/absent distinctions, Unicode, numeric edge cases, nested collections and rejected ambiguous input. This proposal intentionally does not claim that an algorithm has already been approved.
+
+### 13.3 Approval decision versus one-time execution claim
+
+Keep two concepts distinct:
+
+- **Decision validity:** whether the authoritative Approval decision remains eligible (approved, not expired/revoked, correct actor/binding/policy version).
+- **Consumption/claim:** whether that exact approval has been atomically reserved for one execution identity.
+
+Proposed single-use protocol:
+
+1. The trusted Tool Execution Gateway resolves the immutable action intent and recomputes its digest from authoritative state.
+2. It requests a fresh Policy Decision and Approval validation from Policy & Security. It also rechecks current Principal, membership, resource ownership, capability grants and device/session status.
+3. If approval is required, Policy & Security atomically arbitrates the approval's one-time nonce/claim. At most one execution identity may win. A concurrent duplicate cannot receive a second independent authorization.
+4. The successful claim returns a narrow, audience-bound, short-lived execution authorization reference/token bound to approval reference, digest/version, Task/Step, resource, action/tool version, executor identity/device session and a unique execution/idempotency reference.
+5. Only the winning gateway execution may dispatch the action. Retries of the same delivery may resume/reconcile that same execution identity; they may not create a new claim or change the intent.
+6. The gateway records dispatch and obtains an authoritative domain receipt. A worker string or client callback is not a receipt.
+7. If the result is unknown, the claim remains unavailable to other executions while the owning domain/adapter reconciles the outcome. No blind second execution is permitted.
+
+The atomic claim must be serialized in the authoritative Policy & Security boundary (or an explicitly approved strongly consistent equivalent). A Task Runtime row, in-memory mutex, client lock, queue visibility timeout or worker lease alone cannot enforce global single use.
+
+**Open owner decision:** whether the durable model represents claim/consumption as Approval aggregate state, a separate execution-authorization record, or an idempotent Policy & Security command result. The design must preserve shared aggregate ownership and must not add a competing Approval store to Task Runtime.
+
+### 13.4 Expiry, revocation and race semantics
+
+The following are proposed safety rules requiring owner acceptance:
+
+- **Before claim:** expiry, revocation, suspension, policy change, membership loss, capability revocation, resource ownership change or device/session revocation causes denial.
+- **Concurrent claim and revoke:** the authoritative Policy & Security store defines one linearization order. If revoke wins before claim, claim is denied. If claim wins first, the claim result is recorded and the execution gateway must still apply the pre-dispatch revocation check below.
+- **After claim, before dispatch:** gateway revalidates current emergency-stop, device/session, policy and revocation state immediately before the external side effect. A revoked or emergency-stopped authorization is not dispatched. The already claimed approval is not silently released for another executor; reconciliation/explicit re-approval is required.
+- **After external dispatch begins:** revocation cannot be represented as proof that an external side effect was undone. The adapter must attempt supported cancellation/compensation, report a known or unknown outcome and reconcile. No automatic reuse of the same approval for a second side effect.
+- **Expiry:** approval must be valid at the authoritative claim/authorization linearization point. The execution authorization has its own shorter TTL. If it expires before dispatch, deny dispatch and reconcile the claim; do not mint a fresh token from the same approval without a new authoritative decision.
+- **Unknown outcome or crashed executor:** preserve the same execution identity and idempotency key for reconciliation. A new attempt may be created in Task Runtime, but it must not cause a second external effect unless the owning adapter/domain proves the prior effect did not occur or safely deduplicates it.
+- **Policy or binding change:** a new policy version, action schema/tool version, digest, resource identity, scope or required security posture invalidates the prior authorization unless the owner defines a narrowly safe compatibility rule. Default is re-evaluate and re-approve.
+
+### 13.5 Actor assurance and segregation of duties
+
+Policy & Security must define assurance requirements per action risk class, not globally assume that an authenticated session is sufficient.
+
+At minimum, the policy input should identify:
+- approving Principal and authenticated session assurance/step-up result;
+- executor Principal/service identity and device/session identity;
+- whether approver and requester are the same actor;
+- whether approver and executor are the same actor;
+- delegation chain and its scope/expiry, if delegation is allowed;
+- action risk class, resource classification and required approval quorum, if any.
+
+Default high-impact rule: requester, approver and executor are distinct roles; same-actor approval/execution is denied unless a specific reviewed policy exception is explicitly enabled and audited. No role name (Account Owner, Workspace Owner/Admin or Billing Manager) by itself is sufficient authority to approve or execute CONNECTOR actions. Finance uses its existing domain rules.
+
+### 13.6 Unknown side effects and reconciliation
+
+The Tool Execution Gateway and owning adapter must classify outcomes as:
+
+- `not_dispatched`: evidence proves the external operation was not sent;
+- `accepted_or_in_progress`: provider/domain accepted the operation but final effect is pending;
+- `succeeded`: authoritative receipt confirms the intended effect;
+- `failed_no_effect`: authoritative evidence confirms no effect occurred;
+- `unknown`: timeout, disconnect or crash prevents reliable determination.
+
+Only authoritative evidence may move an outcome out of `unknown`. For `unknown`, the system queries/reconciles by stable external operation/idempotency reference where supported. If the external domain cannot prove absence of effect and cannot deduplicate, the system pauses for human/domain-specific reconciliation rather than retrying blindly.
+
+Task Runtime records execution progress and references to evidence; Policy & Security owns approval/authorization facts; the resource-owning domain owns the side-effect receipt. No subsystem may claim another domain's fact.
+
+### 13.7 Audit and event ownership
+
+The audit trail should correlate, without duplicating authority:
+
+- Policy & Security: approval requested/decided/expired/revoked and execution-claim/authorization decisions;
+- Task Runtime: Task/Step/Attempt lifecycle and references to policy/approval/authorization evidence;
+- Tool Gateway/adapter: dispatch intent, execution identity, idempotency reference and receipt/reconciliation reference;
+- resource-owning domain: authoritative resource mutation or external side-effect receipt.
+
+All records should share correlation/causation identifiers and reference the same action digest/version. Sensitive parameters should be classified and minimized; events carry bounded references and evidence metadata, not secrets or unrestricted payload copies.
+
+Existing TaskEvent envelope and per-Task sequence remain unchanged. The existing names `task.approval.required` and `task.approval.decided` remain the only currently accepted Task approval event names; this proposal does not finalize their payloads. Policy & Security's own event vocabulary remains owned by that domain and must not be inferred from TaskEvent names.
+
+### 13.8 Mandatory verification matrix before contract acceptance
+
+| Scenario | Required result |
+|---|---|
+| Same approval claimed concurrently by two executors | Exactly one claim succeeds |
+| Duplicate delivery by the winning executor | Same execution identity is resumed/deduplicated; no second effect |
+| Changed parameter, resource, scope, tool version or schema | Digest mismatch; deny and require new decision/approval |
+| Expired or revoked approval before claim | Deny |
+| Revocation races with claim | Deterministic authoritative linearization; no dual winner |
+| Revocation/emergency stop after claim but before dispatch | No dispatch; reconcile claim |
+| Revocation after dispatch | Stop/cancel/compensate where possible; reconcile actual outcome |
+| Policy, membership, capability or device grant revoked | Revalidation denies |
+| Wrong, suspended or closed Principal / inactive Workspace | Deny |
+| Requester/approver/executor conflict | Deny unless an explicit policy exception applies |
+| Approval nonce replay or token audience substitution | Deny and audit |
+| Tool/adapter contract version changes | Deny old binding unless reviewed compatibility rule exists |
+| Crash before dispatch | Prove no dispatch or retain claim for reconciliation; no second claim |
+| Crash after dispatch, before receipt | Unknown; reconcile same execution identity; never blind retry |
+| Provider reports success without authoritative receipt | Remain unverified; do not mark Task succeeded |
+| Finance action routed through CONNECTOR generic approval only | Deny; defer to existing Finance authority |
+
+### 13.9 Acceptance gate and implementation boundary
+
+Before this protocol can be treated as accepted, the Policy & Security owner must explicitly decide:
+
+1. canonical serialization standard, digest version and test vectors;
+2. Approval identity/reference and decision lifecycle;
+3. one-time claim state/record, linearization point and idempotent command semantics;
+4. expiry/revocation/policy-change race handling;
+5. actor assurance, delegation and segregation-of-duties policy;
+6. execution authorization token/reference format, audience, TTL and revocation behavior;
+7. unknown-side-effect reconciliation contract and authoritative receipt sources;
+8. audit ownership, retention/classification and event correlation.
+
+Until those decisions are reviewed and accepted, this remains a design proposal only. It does **not** authorize Approval builders, TaskEvent payloads, TypeScript domain types, persistence, SQL/DDL, migrations, RLS, API routes, workers, queues, provider adapters, live database access, Yandex resources, deployment or production activation. WP-17.2A.8 and the separate WP-17.2B gate remain in force.
