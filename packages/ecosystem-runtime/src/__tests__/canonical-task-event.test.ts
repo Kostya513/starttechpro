@@ -4080,9 +4080,13 @@ describe("createTaskReplannedEvent", () => {
 
   const makeFixture = (sequence = 0) => {
     const planning = { ...makePlanningTask(), lastEventSequence: sequence } as Task;
-    const previousPlan = makePlan(planning, 1, "plan-replanned-old", firstPlanAt);
+    const previousPlan = activateExecutionPlan(
+      makePlan(planning, 1, "plan-replanned-old", firstPlanAt), undefined, firstPlanAt
+    );
     const before = activateTaskPlan(planning, previousPlan, planning.revision, firstPlanAt);
-    const nextPlan = makePlan(before, 2, "plan-replanned-new", replannedAt);
+    const nextPlan = activateExecutionPlan(
+      makePlan(before, 2, "plan-replanned-new", replannedAt), 1, replannedAt
+    );
     const after = activateTaskPlan(before, nextPlan, before.revision, replannedAt);
     return { before, after, previousPlan, nextPlan };
   };
@@ -4163,8 +4167,8 @@ describe("createTaskReplannedEvent", () => {
       { ...fixture.previousPlan, id: id("another-old-plan", "PlanId") } as ExecutionPlan,
       fixture.nextPlan, context(), reason
     )).toThrow(DomainError);
-    const skippedVersion = makePlan(
-      fixture.before, 3, "plan-replanned-skipped", replannedAt, replannedAt
+    const skippedVersion = activateExecutionPlan(
+      makePlan(fixture.before, 3, "plan-replanned-skipped", replannedAt), 2, replannedAt
     );
     expect(() => createTaskReplannedEvent(
       fixture.before, fixture.after, fixture.previousPlan, skippedVersion, context(), reason
@@ -4173,12 +4177,17 @@ describe("createTaskReplannedEvent", () => {
 
   it("rejects wrong activation time, Task scope, reason, actor, and malformed context", () => {
     const fixture = makeFixture();
-    const wrongTimePlan = makePlan(
-      fixture.before, 2, "plan-replanned-wrong-time", replannedAt,
-      timestamp("2026-12-22T10:03:01.000Z")
+    const wrongActivationAt = timestamp("2026-12-22T10:03:01.000Z");
+    const wrongTimePlan = activateExecutionPlan(
+      makePlan(fixture.before, 2, "plan-replanned-wrong-time", replannedAt),
+      1,
+      wrongActivationAt
+    );
+    const wrongTimeAfter = activateTaskPlan(
+      fixture.before, wrongTimePlan, fixture.before.revision, wrongActivationAt
     );
     expect(() => createTaskReplannedEvent(
-      fixture.before, fixture.after, fixture.previousPlan, wrongTimePlan, context(), reason
+      fixture.before, wrongTimeAfter, fixture.previousPlan, wrongTimePlan, context(), reason
     )).toThrow(DomainError);
     expect(() => createTaskReplannedEvent(
       fixture.before, fixture.after, fixture.previousPlan,
