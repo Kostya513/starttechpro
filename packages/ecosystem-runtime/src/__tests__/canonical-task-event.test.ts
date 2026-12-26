@@ -627,6 +627,31 @@ describe("createTaskPlanCreatedEvent", () => {
     expect(() => createTaskPlanCreatedEvent(planning, nonPending, context())).toThrow(DomainError);
   });
 
+  it("rejects a non-initial version, an already-bound Task, and mutable Plan snapshots", () => {
+    const task = toPlanning(makeTask());
+
+    const laterVersion = makePlan(task, {
+      version: positiveInteger(2, "PlanVersion") as PlanVersion
+    });
+    expect(() => createTaskPlanCreatedEvent(task, laterVersion, context())).toThrow(DomainError);
+
+    const initialPlan = makePlan(task);
+    const activatedPlan = activateExecutionPlan(initialPlan, undefined, planAt);
+    const alreadyBoundTask = activateTaskPlan(task, activatedPlan, task.revision, planAt);
+    expect(() => createTaskPlanCreatedEvent(alreadyBoundTask, initialPlan, context())).toThrow(DomainError);
+
+    const mutableSnapshot = {
+      ...initialPlan,
+      steps: initialPlan.steps.map(step => ({
+        ...step,
+        dependsOn: [...step.dependsOn],
+        postconditions: [...step.postconditions]
+      })),
+      topologicalOrder: [...initialPlan.topologicalOrder]
+    } as ExecutionPlan;
+    expect(() => createTaskPlanCreatedEvent(task, mutableSnapshot, context())).toThrow(DomainError);
+  });
+
   it("requires principal actor identity to match the Task creator", () => {
     const task = toPlanning(makeTask());
     expect(() => createTaskPlanCreatedEvent(task, makePlan(task), context({
