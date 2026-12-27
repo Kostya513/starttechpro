@@ -33,7 +33,9 @@ At the inspected baseline:
 - `AttemptStatus` is currently: `created`, `leased`, `running`, `succeeded`, `failed`, `timed_out`, `cancelled`, `abandoned`.
 - Attempt transitions are constrained by `transitionAttempt`; terminal Attempt states have no outgoing transitions.
 - `recordAttempt` creates a new Attempt in `created`, binds it to the exact active Plan version and a queued Step, and enforces contiguous per-Step ordinals.
-- `task.step.started`, `task.step.completed` and `task.step.failed` already bind Step facts to validated Attempt context. They must not be duplicated or weakened by a parallel Attempt event model.
+- `task.step.started` validates the Step transition but currently accepts no Attempt argument and emits no `attemptId`.
+- `task.step.completed` and `task.step.failed` validate a matching Attempt and emit both `stepId` and `attemptId`.
+- Therefore, the three Step events do not currently provide uniform Attempt binding. The Step-start binding gap is recorded for an explicit owner decision; this proposal does not authorize changing the builder or adding a parallel Attempt event model.
 
 These are source observations, not a claim that the full durable runtime exists.
 
